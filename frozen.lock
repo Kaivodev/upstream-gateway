@@ -1,0 +1,4 @@
+0b2a7c152f74fa7b544e7d903c04004f502e727bc0863c5cbb1d8945c144569e  crates/plugin-host/src/abi/v3
+f0c24b09ba9e8c408e16ce102e0f12a2ee5f4bf08a62002e515157ac2d121413  guest
+16ba74d5775f99b9204c3712fa86db96271b6c2b12ff7af614301eecbfb4ae12  testdata/corpus/corpus.lock
+71b02353e95a739bdeefa133f798bc1d0752fba235f0621fed7c101ede26780c  wit/kaivo-upstream.wit

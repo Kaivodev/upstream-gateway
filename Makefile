@@ -10,6 +10,8 @@ fmt:
 	cargo fmt --all
 	cd guest && cargo fmt --all
 check: proto-check
+	python3 -B scripts/check-frozen.py
+	python3 -B scripts/test_check_frozen.py
 	python3 -B scripts/test_corpus.py
 	cargo fmt --all -- --check
 	cd guest && cargo fmt --all -- --check
