@@ -1,4 +1,4 @@
 [workspace]
-members = ["crates/plugin-host", "crates/pluginctl", "crates/upstream-gateway"]
+members = ["crates/plugin-host", "crates/plugin-package", "crates/pluginctl", "crates/upstream-gateway"]
 exclude = ["guest"]
 resolver = "3"

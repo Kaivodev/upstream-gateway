@@ -10,6 +10,7 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 | --- | --- |
 | `crates/upstream-gateway` | The service: gRPC, journal, credentials, KMS, egress and migrations |
 | `crates/plugin-host` | Component host: engine, admission, validation and replay. `src/abi/v3` is the frozen ABI v3 host |
+| `crates/plugin-package` | Manifest v4 (release candidate), capability registry and admission. Not used by the gateway yet |
 | `crates/pluginctl` | Build, package, verify, replay, record, calibrate and stress plugins |
 | `wit` | ABI v3 interfaces |
 | `guest` | ABI v3 SDK, plugins and vendored crates, a separate Cargo workspace |

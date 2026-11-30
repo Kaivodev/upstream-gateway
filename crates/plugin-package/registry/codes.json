@@ -1,0 +1,15 @@
+{
+  "standard": [
+    "not_found",
+    "timeout_inferred_close"
+  ],
+  "admission": [
+    "manifest_invalid",
+    "abi_not_frozen",
+    "capability_undeclared",
+    "capability_unknown",
+    "capability_missing",
+    "capability_not_implemented",
+    "capability_not_enabled"
+  ]
+}

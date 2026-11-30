@@ -21,4 +21,5 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 memchr = "2"
 
 [dev-dependencies]
+plugin-package = { path = "../plugin-package" }
 wat = "=1.263.0"

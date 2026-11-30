@@ -4,6 +4,7 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- `plugin-package`: manifest v4 release candidate and capability registry; the gateway does not use it yet.
 - The host crate is `plugin-host` (was `upstream-host`), the frozen v3 code is under `src/abi/v3`, and the host no longer depends on the guest SDK crate.
 - Every released package is replayed on each host commit (`testdata/corpus`), and the frozen v3 content is locked (`frozen.lock`).
 - `scripts/build-plugins.sh` builds plugins for other repositories. Test, script, proto and CI job names follow what they do.

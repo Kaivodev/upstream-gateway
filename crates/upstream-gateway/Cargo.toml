@@ -45,6 +45,7 @@ protox = "0.10"
 tonic-prost-build = { version = "0.14", default-features = false }
 
 [dev-dependencies]
+plugin-package = { path = "../plugin-package" }
 tonic = { version = "0.14", features = ["channel", "tls-ring"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 tempfile = "3"

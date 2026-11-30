@@ -659,3 +659,12 @@ Paths in the sections above are the ones at the time. The host crate is now `cra
 - `make bindings check replay repro bench calibrate stress` and an offline `make vet` passed on aarch64-apple-darwin with Rust 1.99.1, and bindings did not drift. `make integration` passed with PostgreSQL 18.7: 25 service tests and 17 real-process tests.
 - The file sets copied by this repository's Dockerfile and by servicekit's `dev/Dockerfile.gateway` (which still copies `guest/sdk`) each built the gateway in release mode, offline and locked. The plugin steps of deploy's `images/demo-stack/Dockerfile` ran on a clone and left it clean. Docker itself was not run.
 
+## Manifest v4 RC1 and admission (S3a)
+
+`plugin-package` validates v4 manifests, config and capabilities. Its only consumer is the host parity test. The gateway does not load v4 packages.
+Development admission checks declared capabilities before the RC1 schema so newer packages can identify the host support they need.
+Frozen v3 remains enabled by default to preserve existing packages, including those that can issue refunds.
+List sizes are bounded by the 64 KiB manifest, except credentials (32) and secret placements (64), which every operation or request pays for. Currency codes follow the v3 money rule. Hosts in a package are public: DNS names of at least two labels outside the special-use zones, or IPv4 addresses outside the ranges that direct egress refuses. New vocabulary needs a capability name, so an older host reports what it lacks.
+
+On Rust 1.99.1, `cargo test -p plugin-package`, `cargo test -p plugin-host --test package_parity --test corpus` and `python3 -B scripts/check-frozen.py` passed. Parity covered all 53 released packages.
+`make check plugins replay repro deny` and offline `make vet` passed. All six plugins reproduced byte for byte. `make bindings` in a temporary copy reproduced both frozen SDK bindings.

@@ -1,0 +1,455 @@
+{
+  "capabilities": [
+    {
+      "name": "abi.v3@1",
+      "tier": "implemented",
+      "risk": "R2",
+      "summary": "Execute frozen ABI v3 components.",
+      "frozen_generation": true
+    },
+    {
+      "name": "callback.any-ack-status@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Acknowledge a callback with a status other than 2xx."
+    },
+    {
+      "name": "callback.any-body@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Receive a callback body of any or no media type."
+    },
+    {
+      "name": "callback.any-method@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Receive callbacks with a method other than GET or POST."
+    },
+    {
+      "name": "callback.dynamic-ack@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Generate a callback acknowledgement dynamically."
+    },
+    {
+      "name": "callback.event-dispute@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Receive dispute events."
+    },
+    {
+      "name": "callback.event-payment@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Receive payment events."
+    },
+    {
+      "name": "callback.event-refund@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Receive refund events."
+    },
+    {
+      "name": "callback.header-authorization@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Forward the Authorization header of a callback to the plugin."
+    },
+    {
+      "name": "callback.route-content@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Route a callback by its content."
+    },
+    {
+      "name": "callback.route-sealed@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Route a sealed callback."
+    },
+    {
+      "name": "callback.route-url@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Route a callback by its URL."
+    },
+    {
+      "name": "create.deferred@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return a pending payment without instructions."
+    },
+    {
+      "name": "create.late-upstream-id@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Create a payment before an upstream ID is available."
+    },
+    {
+      "name": "create.offline@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Create payment instructions without an exchange."
+    },
+    {
+      "name": "crypto.aead-open@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Open authenticated ciphertext."
+    },
+    {
+      "name": "crypto.aes-cbc@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use AES-CBC encryption."
+    },
+    {
+      "name": "crypto.digest@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Compute a message digest."
+    },
+    {
+      "name": "crypto.ecdsa-p256@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use P-256 ECDSA signatures."
+    },
+    {
+      "name": "crypto.ed25519@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use Ed25519 signatures."
+    },
+    {
+      "name": "crypto.hmac@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Authenticate a message with HMAC."
+    },
+    {
+      "name": "crypto.rsa-pss@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use RSA-PSS signatures."
+    },
+    {
+      "name": "crypto.rsa-sign@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Sign a message with RSA."
+    },
+    {
+      "name": "crypto.rsa-verify@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Verify an RSA signature."
+    },
+    {
+      "name": "crypto.seal@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Seal authenticated plaintext."
+    },
+    {
+      "name": "crypto.signer@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Delegate signing."
+    },
+    {
+      "name": "crypto.sm4@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use SM4 encryption."
+    },
+    {
+      "name": "crypto.sm@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Use SM cryptography."
+    },
+    {
+      "name": "http.redirect-response@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Inspect HTTP redirect responses."
+    },
+    {
+      "name": "http.secret-basic@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Authenticate with HTTP Basic credentials."
+    },
+    {
+      "name": "http.secret-form@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Place a shared credential in a form field."
+    },
+    {
+      "name": "http.secret-header@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Place a shared credential in a request header."
+    },
+    {
+      "name": "http.secret-json@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Place a shared credential at a JSON pointer."
+    },
+    {
+      "name": "http.secret-query@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Place a shared credential in a query parameter."
+    },
+    {
+      "name": "identifier.allocated@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Allocate short merchant order numbers from a mapping table."
+    },
+    {
+      "name": "instruction.app-params@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return application parameters."
+    },
+    {
+      "name": "instruction.bank-transfer@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return bank transfer instructions."
+    },
+    {
+      "name": "instruction.collect@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Request additional input."
+    },
+    {
+      "name": "instruction.crypto-address@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return a cryptocurrency address."
+    },
+    {
+      "name": "instruction.deep-link@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return a deep link."
+    },
+    {
+      "name": "instruction.display@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return display instructions."
+    },
+    {
+      "name": "instruction.form-post@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return a form submission instruction."
+    },
+    {
+      "name": "instruction.qr@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return a QR instruction."
+    },
+    {
+      "name": "instruction.redirect@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Return a redirect instruction."
+    },
+    {
+      "name": "op.advance_payment@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Advance a payment."
+    },
+    {
+      "name": "op.callback@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Receive upstream callbacks."
+    },
+    {
+      "name": "op.capture_payment@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Capture a payment."
+    },
+    {
+      "name": "op.close_payment@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Close a payment."
+    },
+    {
+      "name": "op.create_payment@1",
+      "tier": "stub",
+      "risk": "R1",
+      "summary": "Create a payment."
+    },
+    {
+      "name": "op.create_refund@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Create a refund."
+    },
+    {
+      "name": "op.fetch_statement@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Fetch a statement."
+    },
+    {
+      "name": "op.list_disputes@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "List disputes."
+    },
+    {
+      "name": "op.list_payments@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "List payments."
+    },
+    {
+      "name": "op.open_session@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Open an upstream session."
+    },
+    {
+      "name": "op.query_balance@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Query a balance."
+    },
+    {
+      "name": "op.query_dispute@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Query a dispute."
+    },
+    {
+      "name": "op.query_payment@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Query a payment."
+    },
+    {
+      "name": "op.query_refund@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Query a refund."
+    },
+    {
+      "name": "op.reauthorize_payment@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Reauthorize a payment."
+    },
+    {
+      "name": "op.reverse_payment@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Reverse a payment."
+    },
+    {
+      "name": "op.void_payment@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Void a payment."
+    },
+    {
+      "name": "order.state@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Store per-order plugin state."
+    },
+    {
+      "name": "query.inferred-close@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Infer closure from the unpaid timeout."
+    },
+    {
+      "name": "query.replay@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Replay a query."
+    },
+    {
+      "name": "resource.large@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Request the large resource class."
+    },
+    {
+      "name": "runtime.sequence@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Use a runtime sequence."
+    },
+    {
+      "name": "session.token@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Use a session token."
+    },
+    {
+      "name": "transport.client-cert@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Authenticate with a client certificate."
+    },
+    {
+      "name": "transport.file@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Transfer a file."
+    },
+    {
+      "name": "transport.private-ca@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Trust a private certificate authority."
+    },
+    {
+      "name": "transport.stream@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Stream a response."
+    },
+    {
+      "name": "transport.tlcp@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use TLCP transport."
+    },
+    {
+      "name": "transport.websocket@1",
+      "tier": "reserved",
+      "risk": "R3",
+      "summary": "Use WebSocket transport."
+    },
+    {
+      "name": "type.signer@1",
+      "tier": "stub",
+      "risk": "R3",
+      "summary": "Supply a signing package."
+    },
+    {
+      "name": "type.statement@1",
+      "tier": "stub",
+      "risk": "R0",
+      "summary": "Supply a statement package."
+    }
+  ]
+}

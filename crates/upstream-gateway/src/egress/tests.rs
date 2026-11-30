@@ -114,6 +114,50 @@ fn direct_egress_checks_every_address_for_each_scheme_and_switch() {
         }
     }
 }
+/// A v4 manifest names exactly the IPv4 hosts that a direct connection may reach.
+#[test]
+fn manifest_hosts_match_the_public_address_policy() {
+    let accepts = |hosts: &[String]| {
+        let manifest = serde_json::json!({
+            "type":"verification","code":"sample","version":"1.0.0","abi_version":4,
+            "abi_rc":plugin_package::ABI_RC,"operations":["query_payment"],"requires":[],
+            "endpoints":{"api":{"config":"base","hosts":hosts}},"credentials":{},
+            "secret_placements":[],"config":{"base":{"type":"base_url","required":true}},
+            "attributes":{},"payment_methods":[],"currencies":{"USD":2},"instructions":[],
+            "resource_class":"standard","critical":[],
+            "build":{"builder":"b/1","sdk":"1.0.0","rust":"1.0.0","wasm_tools":"1.0.0",
+                "target":"wasm32-unknown-unknown","source_commit":"uncommitted",
+                "source_tree_sha256":"0".repeat(64)}
+        });
+        plugin_package::Manifest::parse(&plugin_package::json::canonical(&manifest)).is_ok()
+    };
+    let mut addresses = Vec::new();
+    for a in 0..=255u8 {
+        for b in 0..=255u8 {
+            let thirds = match (a, b) {
+                (192, 0 | 88) | (198, 51) | (203, 0) => 0..=255,
+                _ => 1..=1,
+            };
+            addresses.extend(thirds.map(|c| std::net::Ipv4Addr::new(a, b, c, 1)));
+        }
+    }
+    let (good, bad): (Vec<_>, Vec<_>) = addresses
+        .into_iter()
+        .partition(|ip| public(IpAddr::V4(*ip)));
+    assert!(good.len() > 50_000 && bad.len() > 9_000);
+    for chunk in good.chunks(2000) {
+        let hosts: Vec<_> = chunk.iter().map(ToString::to_string).collect();
+        assert!(
+            accepts(&hosts),
+            "{} to {}",
+            hosts[0],
+            hosts[hosts.len() - 1]
+        );
+    }
+    for ip in bad {
+        assert!(!accepts(&[ip.to_string()]), "{ip}");
+    }
+}
 #[test]
 fn public_address_policy() {
     for s in [
