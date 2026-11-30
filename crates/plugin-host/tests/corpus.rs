@@ -1,5 +1,10 @@
 //! Re-run the release's recorded packages through the current public host API.
 use anyhow::{Context, Result, bail, ensure};
+use plugin_host::{
+    json,
+    package::{Manifest, Package, digest, file},
+    replay::Replay,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -9,11 +14,6 @@ use std::{
     sync::Mutex,
     thread,
     time::Instant,
-};
-use upstream_host::{
-    json,
-    package::{Manifest, Package, digest, file},
-    replay::Replay,
 };
 
 fn corpus_root() -> PathBuf {

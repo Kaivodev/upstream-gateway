@@ -1,16 +1,16 @@
 mod build;
 mod record;
 use anyhow::{Context, Result, bail, ensure};
+use plugin_host::{
+    json,
+    package::{Package, digest},
+    replay::Replay,
+};
 use std::{
     collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
     sync::Arc,
-};
-use upstream_host::{
-    json,
-    package::{Package, digest},
-    replay::Replay,
 };
 fn component_identity(p: &Package) {
     println!(

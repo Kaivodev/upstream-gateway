@@ -2,6 +2,13 @@
 use super::{build, copy_probe_checkout, root};
 use anyhow::{Result, bail};
 use base64::prelude::*;
+use plugin_host::{
+    engine::{Host, Loaded, Options},
+    environment::{Cancellation, CapturedResponse, Environment, Incoming, Transport, WireIncoming},
+    execute::Execution,
+    package::{Package, hex},
+    types::HttpRequest,
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -12,13 +19,6 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
-};
-use upstream_host::{
-    engine::{Host, Loaded, Options},
-    environment::{Cancellation, CapturedResponse, Environment, Incoming, Transport, WireIncoming},
-    execute::Execution,
-    package::{Package, hex},
-    types::HttpRequest,
 };
 use zeroize::Zeroizing;
 

@@ -1,4 +1,11 @@
 use anyhow::{Result, ensure};
+use plugin_host::{
+    engine::{Host, Options},
+    environment::{Cancellation, Environment, Incoming, Transport},
+    package::{Package, hex},
+    replay::Replay,
+    types::HttpRequest,
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -13,13 +20,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::tempdir;
-use upstream_host::{
-    engine::{Host, Options},
-    environment::{Cancellation, Environment, Incoming, Transport},
-    package::{Package, hex},
-    replay::Replay,
-    types::HttpRequest,
-};
 use zeroize::Zeroizing;
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -268,15 +268,15 @@ impl Environment for Services {
         &self,
         _: usize,
         template: &HttpRequest,
-    ) -> upstream_host::environment::Dispatch {
+    ) -> plugin_host::environment::Dispatch {
         self.check_template(template);
-        upstream_host::environment::Dispatch::Granted
+        plugin_host::environment::Dispatch::Granted
     }
     fn record_attempt(
         &self,
         _: usize,
         template: &HttpRequest,
-        response: Option<&upstream_host::environment::CapturedResponse>,
+        response: Option<&plugin_host::environment::CapturedResponse>,
         code: &str,
     ) -> Result<()> {
         self.check_template(template);
@@ -324,7 +324,7 @@ impl Transport for Services {
         c: &Cancellation,
     ) -> Result<Incoming> {
         if self.mode == "missing_response" {
-            return Err(upstream_host::environment::MissingResponse.into());
+            return Err(plugin_host::environment::MissingResponse.into());
         }
         assert_eq!(
             self.logs.load(Ordering::Relaxed),
@@ -368,7 +368,7 @@ fn sandbox_boundaries() -> Result<()> {
     // Invoke the undeclared entry directly through the component ABI. The default
     // SDK path needs no imports, so any host access here is also a test failure.
     {
-        use upstream_host::{trade::TradePlugin, types::*};
+        use plugin_host::{trade::TradePlugin, types::*};
         use wasmtime::{
             Engine, Store,
             component::{Component, Linker},
@@ -495,8 +495,8 @@ fn sandbox_boundaries() -> Result<()> {
 
 #[test]
 fn reject_unsafe_package_inputs() -> Result<()> {
+    use plugin_host::package::fixtures;
     use std::os::unix::fs::symlink;
-    use upstream_host::package::fixtures;
     let root = tempdir()?;
     let dir = root.path().join("fixtures");
     fs::create_dir(&dir)?;

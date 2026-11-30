@@ -1452,6 +1452,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-host"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "getrandom 0.4.3",
+ "hmac",
+ "kaivo-upstream-sdk",
+ "md-5",
+ "memchr",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.11.1",
+ "subtle",
+ "wasmtime",
+ "wat",
+ "zeroize",
+]
+
+[[package]]
 name = "pluginctl"
 version = "0.8.0"
 dependencies = [
@@ -1460,11 +1482,11 @@ dependencies = [
  "getrandom 0.4.3",
  "kaivo-upstream-sdk",
  "md-5",
+ "plugin-host",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
- "upstream-host",
  "wasmtime",
  "zeroize",
 ]
@@ -2530,6 +2552,7 @@ dependencies = [
  "libc",
  "md-5",
  "num-bigint",
+ "plugin-host",
  "prost",
  "prost-reflect",
  "prost-types",
@@ -2552,32 +2575,9 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "tower",
- "upstream-host",
  "uuid",
  "webpki-roots",
  "x509-parser",
- "zeroize",
-]
-
-[[package]]
-name = "upstream-host"
-version = "0.8.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "getrandom 0.4.3",
- "hmac",
- "kaivo-upstream-sdk",
- "md-5",
- "memchr",
- "rsa",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.11.1",
- "subtle",
- "wasmtime",
- "wat",
  "zeroize",
 ]
 

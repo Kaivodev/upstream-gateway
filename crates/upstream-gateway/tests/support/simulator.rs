@@ -6,6 +6,10 @@ use http_body_util::{BodyExt, Full};
 use hyper::{Response, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use kaivo_upstream_sdk::form;
+use plugin_host::{
+    package::Package,
+    replay::{Ephemeral, TestCredentials},
+};
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -17,10 +21,6 @@ use std::{
     },
 };
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
-use upstream_host::{
-    package::Package,
-    replay::{Ephemeral, TestCredentials},
-};
 
 #[derive(Default)]
 struct Hooks {
@@ -63,8 +63,7 @@ impl SigningKey {
                     .chain_update(&**key)
                     .finalize();
                 ensure!(
-                    form::get(&values, "sign")
-                        == Some(upstream_host::package::hex(&digest).as_str())
+                    form::get(&values, "sign") == Some(plugin_host::package::hex(&digest).as_str())
                 );
             }
             Self::Rsa(key) => {
@@ -194,7 +193,7 @@ impl PackageCase {
             .await?;
         ensure!(
             credentials.credentials_sha256
-                == Sha256::digest(upstream_host::json::canonical(&json!(values))).as_slice()
+                == Sha256::digest(plugin_host::json::canonical(&json!(values))).as_slice()
         );
         let verify = name.ends_with("_verify");
         ensure!(credentials.credentials_ref.starts_with(if verify {
@@ -278,7 +277,7 @@ impl PackageCase {
             credentials_sha256: credentials.credentials_sha256,
             credentials_ref: credentials.credentials_ref,
             package_sha256: digest,
-            config_json: upstream_host::json::canonical(
+            config_json: plugin_host::json::canonical(
                 &json!({"account_id":account,"gateway":gateway}),
             ),
         };

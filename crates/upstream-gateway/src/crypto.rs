@@ -145,7 +145,7 @@ pub(crate) fn strings(input: &[u8]) -> Result<BTreeMap<String, String>, Status> 
 
 /// Canonical control-character escapes can be longer than the admitted input.
 pub(crate) fn stored_strings(input: &[u8]) -> Result<BTreeMap<String, String>, Status> {
-    let value = upstream_host::json::object(input).map_err(|_| invalid())?;
+    let value = plugin_host::json::object(input).map_err(|_| invalid())?;
     serde_json::from_value(value).map_err(|_| invalid())
 }
 pub(crate) fn credentials(input: &[u8]) -> Result<Credentials, Status> {

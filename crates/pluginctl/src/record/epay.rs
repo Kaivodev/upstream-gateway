@@ -6,18 +6,18 @@ use anyhow::{Context, Result, ensure};
 use base64::prelude::*;
 use kaivo_upstream_sdk::{form, time};
 use md5::{Digest, Md5};
+use plugin_host::{
+    engine::{Host, Options},
+    execute::Execution,
+    package::{Package, hex},
+    replay::{MARK, Scanner, SeedStream, SignedQuery, TestCredentials},
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
-};
-use upstream_host::{
-    engine::{Host, Options},
-    execute::Execution,
-    package::{Package, hex},
-    replay::{MARK, Scanner, SeedStream, SignedQuery, TestCredentials},
 };
 use zeroize::Zeroizing;
 
@@ -50,7 +50,7 @@ impl Account {
     pub fn fetch(sim: &Simulator, token: &str) -> Result<Self> {
         let response = sim.request("GET", "/__test/credentials", Some(token), None, &[])?;
         ensure!(response.status == 200, "test credentials unavailable");
-        let credentials = upstream_host::json::object(&response.body)?;
+        let credentials = plugin_host::json::object(&response.body)?;
         let account = &credentials["epay-demo"];
         let pid = account["pid"]
             .as_str()
@@ -97,7 +97,7 @@ impl Account {
             &form::encode_bytes(&form),
         )?;
         ensure!(response.status == 200, "simulator purchase failed");
-        let result = upstream_host::json::object(&response.body)?;
+        let result = plugin_host::json::object(&response.body)?;
         ensure!(result["code"] == 1, "simulator rejected purchase");
         let path = sim.target(
             result["payurl"]
@@ -310,7 +310,7 @@ pub(super) fn record(
     let listener = Listener::start()?;
     for &operation in operations {
         let optional = (operation == "query_payment").then_some("unpaid_closed");
-        for scenario in upstream_host::replay::required_scenarios(operation)
+        for scenario in plugin_host::replay::required_scenarios(operation)
             .iter()
             .copied()
             .chain(optional)

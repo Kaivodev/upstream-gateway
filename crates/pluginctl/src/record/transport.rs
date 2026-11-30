@@ -2,17 +2,17 @@
 use super::http::{FORM, Simulator};
 use anyhow::{Context, Result, ensure};
 use base64::prelude::*;
+use plugin_host::{
+    environment::{Cancellation, Incoming, Transport},
+    replay::{Scanner, SignedQuery, normalized_exchange},
+    types::HttpRequest,
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::{self, Cursor},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
-};
-use upstream_host::{
-    environment::{Cancellation, Incoming, Transport},
-    replay::{Scanner, SignedQuery, normalized_exchange},
-    types::HttpRequest,
 };
 
 pub(super) struct CaptureTransport {
@@ -143,12 +143,12 @@ impl Transport for CaptureTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plugin_host::replay::{MARK, normalized};
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
         thread,
     };
-    use upstream_host::replay::{MARK, normalized};
     fn transport(origin: &str) -> CaptureTransport {
         CaptureTransport {
             sim: Simulator::parse(origin).unwrap(),
@@ -197,7 +197,7 @@ mod tests {
         template.body.extend_from_slice(b"&key={{secret:shared}}");
         let mut random = [0; 16];
         getrandom::fill(&mut random).unwrap();
-        let value = upstream_host::package::hex(&random);
+        let value = plugin_host::package::hex(&random);
         let mut r = request(format!("{origin}/mapi.php?key={value}"));
         r.body.extend_from_slice(format!("&key={value}").as_bytes());
         let server = thread::spawn(move || {
@@ -258,7 +258,7 @@ mod tests {
             t.corrupt_signature = corrupt;
             let mut random = [0; 16];
             getrandom::fill(&mut random).unwrap();
-            let key = format!("{}%2B%2F", upstream_host::package::hex(&random));
+            let key = format!("{}%2B%2F", plugin_host::package::hex(&random));
             let url = |key: &str| {
                 format!("{origin}/api.php?act=order&key={key}&out_trade_no=A%2fb&pid=42")
             };

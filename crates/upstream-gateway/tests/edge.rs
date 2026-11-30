@@ -683,7 +683,7 @@ async fn create_classifies_refused_port_and_close_after_request() -> Result<()> 
         let mut config: serde_json::Value = serde_json::from_slice(&context.config_json)?;
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         config["gateway"] = format!("http://{}", listener.local_addr()?).into();
-        context.config_json = upstream_host::json::canonical(&config);
+        context.config_json = plugin_host::json::canonical(&config);
         drop(listener);
         let refused: CreatePaymentResponse = rpc.call(create).await?;
         let x = refused.execution.unwrap();

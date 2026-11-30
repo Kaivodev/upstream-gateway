@@ -13,6 +13,11 @@ use anyhow::{Result, ensure};
 use base64::prelude::*;
 use deadpool_postgres::Pool;
 use kaivo_upstream_sdk::form;
+use plugin_host::{
+    environment::{Cancellation, CapturedResponse, Connection, Dispatch, Incoming, Transport},
+    package::{Package, hex},
+    types::HttpRequest,
+};
 use prost::Message;
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -28,11 +33,6 @@ use std::{
 };
 use tokio_postgres::Config;
 use tonic::Code;
-use upstream_host::{
-    environment::{Cancellation, CapturedResponse, Connection, Dispatch, Incoming, Transport},
-    package::{Package, hex},
-    types::HttpRequest,
-};
 use uuid::Uuid;
 
 fn uid() -> String {
@@ -301,7 +301,7 @@ fn read_plugin(name: &str) -> Result<PluginPackage> {
         .join("dist/packages")
         .join(name);
     let p = Package::read(&path)?;
-    let manifest_json = upstream_host::json::canonical(&json!(p.manifest));
+    let manifest_json = plugin_host::json::canonical(&json!(p.manifest));
     let mut pkg = PluginPackage {
         manifest_json,
         plugin_wasm: p.wasm,
@@ -447,7 +447,7 @@ impl Suite {
             channel_account_id: channel,
             verification_account_id: (role == Role::Verification).then(uid),
             control_version: 1,
-            config_json: upstream_host::json::canonical(&fixtures["query_payment"]["config"]),
+            config_json: plugin_host::json::canonical(&fixtures["query_payment"]["config"]),
             credentials_ref: cred.credentials_ref,
             credentials_sha256: cred.credentials_sha256,
         };
@@ -887,7 +887,7 @@ async fn write_only_credentials_and_admission() -> Result<()> {
         ensure!(
             c.credentials_ref == s.ctx.credentials_ref
                 && c.credentials_sha256
-                    == hash(&upstream_host::json::canonical(&json!({"shared":s.secret})))
+                    == hash(&plugin_host::json::canonical(&json!({"shared":s.secret})))
         );
         r.credentials_json = serde_json::to_vec(&json!({"shared":uid()}))?;
         ensure!(
@@ -1323,7 +1323,7 @@ async fn revoke_unknown_digest_before_publication() -> Result<()> {
         let mut p = s.pkg.clone();
         let mut m: Value = serde_json::from_slice(&p.manifest_json)?;
         m["version"] = json!("0.3.1");
-        p.manifest_json = upstream_host::json::canonical(&m);
+        p.manifest_json = plugin_host::json::canonical(&m);
         p.package_sha256 = sha2::Sha256::new()
             .chain_update(&p.manifest_json)
             .chain_update(&p.plugin_wasm)
@@ -1502,7 +1502,7 @@ async fn independent_package_replay_and_immutable_publication() -> Result<()> {
         let mut p = s.pkg.clone();
         let mut manifest: Value = serde_json::from_slice(&p.manifest_json)?;
         manifest["build"]["source_tree_sha256"] = json!("1".repeat(64));
-        p.manifest_json = upstream_host::json::canonical(&manifest);
+        p.manifest_json = plugin_host::json::canonical(&manifest);
         p.package_sha256 = sha2::Sha256::new()
             .chain_update(&p.manifest_json)
             .chain_update(&p.plugin_wasm)
@@ -1747,7 +1747,7 @@ async fn register_rsa_route(s: &Suite) -> Result<RouteCallbackRequest> {
             channel_account_id: channel,
             credentials_ref: credentials.credentials_ref,
             credentials_sha256: credentials.credentials_sha256,
-            config_json: upstream_host::json::canonical(&fixture["config"]),
+            config_json: plugin_host::json::canonical(&fixture["config"]),
             ..s.ctx.clone()
         }),
         input: Some(CallbackPayload {
@@ -1894,10 +1894,10 @@ async fn historical_toolchain_loads_but_cannot_be_admitted() -> Result<()> {
         manifest["version"] = json!("0.0.1");
         manifest["build"]["rust_version"] = json!("1.98.0");
         manifest["build"]["wasm_tools_version"] = json!("1.262.0");
-        pkg.manifest_json = upstream_host::json::canonical(&manifest);
+        pkg.manifest_json = plugin_host::json::canonical(&manifest);
         rehash(&mut pkg);
         let historical = Package {
-            manifest: upstream_host::package::Manifest::parse(&pkg.manifest_json)?,
+            manifest: plugin_host::package::Manifest::parse(&pkg.manifest_json)?,
             wasm: pkg.plugin_wasm.clone(),
             fixtures: pkg
                 .fixtures
@@ -1905,14 +1905,14 @@ async fn historical_toolchain_loads_but_cannot_be_admitted() -> Result<()> {
                 .map(|f| (f.path.clone(), f.content.clone()))
                 .collect(),
         };
-        let report = upstream_host::replay::Replay::new(&historical)?.run()?;
+        let report = plugin_host::replay::Replay::new(&historical)?.run()?;
         assert_eq!(report["passed"], true);
         let mut reg = s.publication.clone();
         reg.idempotency_key = uid();
         reg.package = Some(pkg.clone());
         let approved = reg.approved_digests.as_mut().unwrap();
         approved.package_sha256 = pkg.package_sha256.clone();
-        approved.regression_report_sha256 = hash(&upstream_host::json::canonical(&report));
+        approved.regression_report_sha256 = hash(&plugin_host::json::canonical(&report));
         let approval = reg.publication.as_ref().unwrap();
         let mut binding = encoding::Encoder::default();
         binding.package(&pkg);

@@ -9,14 +9,14 @@ use crate::{
     wire::{MESSAGE_LIMIT, invalid},
 };
 use deadpool_postgres::Pool;
-use prost::Message;
-use std::{collections::BTreeMap, sync::Arc};
-use tonic::Status;
-use upstream_host::{
+use plugin_host::{
     engine::{Host, Loaded},
     package::{Manifest, Package, hex},
     replay::Replay,
 };
+use prost::Message;
+use std::{collections::BTreeMap, sync::Arc};
+use tonic::Status;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -40,7 +40,7 @@ fn unpack(v: &PluginPackage) -> Result<Package, Status> {
         return Err(precondition());
     }
     let manifest = Manifest::parse(&v.manifest_json).map_err(|_| precondition())?;
-    if upstream_host::json::canonical(&serde_json::json!(manifest)) != v.manifest_json {
+    if plugin_host::json::canonical(&serde_json::json!(manifest)) != v.manifest_json {
         return Err(precondition());
     }
     let fixtures = v
@@ -112,7 +112,7 @@ impl Gateway {
                 PackageDigests {
                     package_sha256: v.package_sha256,
                     fixtures_sha256,
-                    regression_report_sha256: hash(&upstream_host::json::canonical(&report)),
+                    regression_report_sha256: hash(&plugin_host::json::canonical(&report)),
                 },
             ))
         })

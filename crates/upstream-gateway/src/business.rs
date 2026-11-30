@@ -6,11 +6,11 @@ use crate::{
     wire::invalid,
 };
 use base64::prelude::*;
+use plugin_host::{execute::Execution, http};
 use prost::Message;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use tonic::Status;
-use upstream_host::{execute::Execution, http};
 use uuid::Uuid;
 
 pub(crate) fn id(s: &str) -> bool {
@@ -66,7 +66,7 @@ fn order(
 }
 fn callback(v: &CallbackPayload) -> Result<Value, Status> {
     if v.method.is_empty()
-        || !upstream_host::package::token(&v.method)
+        || !plugin_host::package::token(&v.method)
         || v.raw_query.len() > 16384
         || v.body.len() > 65536
         || v.source_ip
@@ -134,7 +134,7 @@ impl Input {
             return Err(invalid());
         }
         let config = strings(&ctx.config_json)?;
-        if upstream_host::json::canonical(&json!(config)) != ctx.config_json {
+        if plugin_host::json::canonical(&json!(config)) != ctx.config_json {
             return Err(invalid());
         }
         let method = format!("/aipay.upstream.v1.UpstreamService/{rpc}");

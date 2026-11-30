@@ -1,10 +1,10 @@
 //! Write-time keyed fingerprints let routing detect reflected input without
 //! opening a credential envelope or interpreting a credential as a key.
 use base64::prelude::*;
+use plugin_host::package::hex;
 use ring::hmac;
 use std::collections::{BTreeMap, BTreeSet};
 use tonic::Status;
-use upstream_host::package::hex;
 use zeroize::Zeroizing;
 
 const PREFIX: usize = 16;
@@ -93,7 +93,7 @@ impl Fingerprints {
         }
         fields.extend(config.values().map(String::as_bytes));
         Ok(fields.into_iter().any(|field| {
-            matches(field) || upstream_host::json::escaped_strings_match(field, matches)
+            matches(field) || plugin_host::json::escaped_strings_match(field, matches)
         }))
     }
 }

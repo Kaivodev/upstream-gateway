@@ -21,7 +21,7 @@ check: proto-check
 	cd guest && set -e; for p in $(PROTOCOLS); do for w in trade verification; do cargo clippy --locked --target wasm32-unknown-unknown -p $$p --features $$w -- -D warnings; cargo test --locked -p $$p --features $$w; done; done
 corpus:
 	python3 scripts/corpus.py check
-	cargo test --locked -p upstream-host --test corpus
+	cargo test --locked -p plugin-host --test corpus
 bindings:
 	sh scripts/bindings.sh
 ctl:

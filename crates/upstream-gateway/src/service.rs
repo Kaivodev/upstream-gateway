@@ -9,6 +9,11 @@ use crate::{
 };
 use anyhow::Result as AnyResult;
 use deadpool_postgres::Pool;
+use plugin_host::{
+    engine::{Host, Loaded, Options},
+    environment::{Cancellation, CapturedResponse, Dispatch, Environment, Transport},
+    types::HttpRequest,
+};
 use prost::Message;
 use rsa::{
     pkcs8::{DecodePrivateKey, DecodePublicKey},
@@ -21,11 +26,6 @@ use std::{
 };
 use tokio::runtime::Handle;
 use tonic::Status;
-use upstream_host::{
-    engine::{Host, Loaded, Options},
-    environment::{Cancellation, CapturedResponse, Dispatch, Environment, Transport},
-    types::HttpRequest,
-};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -157,7 +157,7 @@ impl Gateway {
         }
         for (digest, state) in &cache {
             if matches!(state, PackageState::Unavailable) {
-                events.package_event("package_unavailable", &upstream_host::package::hex(digest));
+                events.package_event("package_unavailable", &plugin_host::package::hex(digest));
             }
         }
         let executor = Uuid::now_v7().to_string();

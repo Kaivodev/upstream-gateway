@@ -6,13 +6,13 @@ use crate::{
     db::{self, Db, unavailable},
     encoding::{Encoder, hash},
 };
-use prost::Message;
-use tokio_postgres::{Row, Transaction};
-use tonic::Status;
-use upstream_host::{
+use plugin_host::{
     environment::{CapturedResponse, Dispatch},
     types::HttpRequest,
 };
+use prost::Message;
+use tokio_postgres::{Row, Transaction};
+use tonic::Status;
 use uuid::Uuid;
 
 pub(crate) enum Claim {

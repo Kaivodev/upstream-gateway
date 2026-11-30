@@ -3,10 +3,10 @@ use super::{
     encoding::{Encoder, hash},
     *,
 };
+use plugin_host::environment::CapturedResponse;
+use plugin_host::package::hex;
+use plugin_host::types::HttpRequest;
 use prost::Message;
-use upstream_host::environment::CapturedResponse;
-use upstream_host::package::hex;
-use upstream_host::types::HttpRequest;
 
 #[test]
 fn inferred_close_code_survives_projection_and_selects_a_distinct_event() {

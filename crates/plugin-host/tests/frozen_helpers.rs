@@ -1,7 +1,7 @@
 //! Host-facing v3 values used in request validation and replay projections.
 use kaivo_upstream_sdk::{form, time, valid_money};
+use plugin_host::json::{canonical, object, projected_len};
 use serde_json::json;
-use upstream_host::json::{canonical, object, projected_len};
 
 #[test]
 fn frozen_money() {

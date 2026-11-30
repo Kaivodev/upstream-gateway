@@ -4,6 +4,10 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::{Request, Response, Uri, body::Incoming as Body, client::conn::http1};
 use hyper_util::rt::TokioIo;
+use plugin_host::{
+    environment::{AddressForbidden, Cancellation, Connection, Incoming, Transport, WireIncoming},
+    types::HttpRequest,
+};
 use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use std::{
     future::Future,
@@ -19,10 +23,6 @@ use tokio::{
     task::JoinHandle,
 };
 use tokio_rustls::TlsConnector;
-use upstream_host::{
-    environment::{AddressForbidden, Cancellation, Connection, Incoming, Transport, WireIncoming},
-    types::HttpRequest,
-};
 
 const HEAD_LIMIT: usize = 16 << 10;
 const BODY_LIMIT: usize = 256 << 10;
@@ -163,7 +163,7 @@ impl TryFrom<String> for ProxyAddress {
         }
         let dns = host.strip_suffix('.').unwrap_or(host);
         if address.parse::<SocketAddr>().is_err()
-            && !upstream_host::package::domain(&dns.to_ascii_lowercase())
+            && !plugin_host::package::domain(&dns.to_ascii_lowercase())
         {
             return Err(invalid);
         }
@@ -206,7 +206,7 @@ struct Origin {
 }
 impl Origin {
     fn parse(url: &str, allow_http: bool) -> Result<(Self, Uri)> {
-        let host = upstream_host::http::url(url, allow_http).map_err(|_| AddressForbidden)?;
+        let host = plugin_host::http::url(url, allow_http).map_err(|_| AddressForbidden)?;
         let uri: Uri = url.parse()?;
         let tls = uri.scheme_str() == Some("https");
         let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });

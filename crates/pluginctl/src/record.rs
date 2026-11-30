@@ -7,6 +7,12 @@ use anyhow::{Context, Result, ensure};
 use base64::prelude::*;
 use http::{Callback, Simulator, TIMEOUT};
 use kaivo_upstream_sdk::{form, time};
+use plugin_host::{
+    environment::{Cancellation, Environment},
+    execute::Execution,
+    package::{Package, entry_path},
+    replay::{Fixture, Replay, Scanner, SeedStream, TestCredentials},
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -23,12 +29,6 @@ use std::{
     time::{Duration, Instant},
 };
 use transport::CaptureTransport;
-use upstream_host::{
-    environment::{Cancellation, Environment},
-    execute::Execution,
-    package::{Package, entry_path},
-    replay::{Fixture, Replay, Scanner, SeedStream, TestCredentials},
-};
 use zeroize::Zeroizing;
 
 const SEED: &str = "b25seS10ZXN0LXJlY29yZGVkLWVudHJvcHktMzJieXQ=";
@@ -117,7 +117,7 @@ struct CaptureEnv {
     random: Mutex<SeedStream>,
 }
 impl Environment for CaptureEnv {
-    fn transport(&self) -> Option<&dyn upstream_host::environment::Transport> {
+    fn transport(&self) -> Option<&dyn plugin_host::environment::Transport> {
         self.transport.as_ref().map(|t| t as _)
     }
     fn observe_signature(&self, signature: &str) {
@@ -257,8 +257,8 @@ pub fn run(plugin: &Path, origin: &str, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plugin_host::package::hex;
     use serde_json::json;
-    use upstream_host::package::hex;
 
     #[test]
     fn listener_ignores_other_orders_and_accepts_a_fragmented_request() {

@@ -1,5 +1,10 @@
 //! Locked component build, source-closure hashing and clean-commit verification.
 use anyhow::{Context, Result, bail, ensure};
+use plugin_host::{
+    engine::{Host, Options},
+    json as wire,
+    package::{Fixtures, Manifest, Package, entry_path, file, fixtures, hex, safe_path},
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,11 +14,6 @@ use std::{
     process::{Command, Output},
 };
 use tempfile::{TempDir, tempdir_in};
-use upstream_host::{
-    engine::{Host, Options},
-    json as wire,
-    package::{Fixtures, Manifest, Package, entry_path, file, fixtures, hex, safe_path},
-};
 fn checked(c: &mut Command) -> Result<Output> {
     let o = c
         .output()
@@ -333,7 +333,7 @@ impl Builder {
                     .context("unapproved registry crate")?;
                 let index = file(&self.root, &dir.join(".cargo-checksum.json"), 1 << 20)?;
                 ensure!(
-                    pin["vendor_index_sha256"] == upstream_host::package::digest(&index),
+                    pin["vendor_index_sha256"] == plugin_host::package::digest(&index),
                     "vendor checksum index differs from release configuration"
                 );
                 let checksum = wire::object(&index)?;
@@ -367,7 +367,7 @@ impl Builder {
                         let bytes = file(&self.root, path, usize::MAX - 1)?;
                         ensure!(
                             expected.get(name)
-                                == Some(&json!(upstream_host::package::digest(&bytes))),
+                                == Some(&json!(plugin_host::package::digest(&bytes))),
                             "vendor file checksum mismatch"
                         );
                     }
@@ -561,7 +561,7 @@ impl Builder {
         &self,
         commit: String,
         closure: Closure,
-        recordings: upstream_host::package::Fixtures,
+        recordings: plugin_host::package::Fixtures,
     ) -> Result<Package> {
         let units = self.selected_features()?;
         let target = self.cfg["target"].as_str().unwrap();

@@ -1,11 +1,11 @@
 //! Single-exchange HTTP/1.1 transport for the test control plane and callback listener.
 use anyhow::{Context, Result, ensure};
+use plugin_host::{environment::Cancellation, package::token, types::Headers as WireHeaders};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
     time::{Duration, Instant},
 };
-use upstream_host::{environment::Cancellation, package::token, types::Headers as WireHeaders};
 
 pub(super) const TIMEOUT: Duration = Duration::from_secs(5);
 const HEADER_LIMIT: usize = 16 << 10;

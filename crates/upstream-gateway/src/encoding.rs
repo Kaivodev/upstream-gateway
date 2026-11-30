@@ -1,8 +1,8 @@
 use crate::api::*;
+use plugin_host::{environment::CapturedResponse, types::HttpRequest};
 use prost_types::Timestamp;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use upstream_host::{environment::CapturedResponse, types::HttpRequest};
 
 pub(crate) fn hash(bytes: &[u8]) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
