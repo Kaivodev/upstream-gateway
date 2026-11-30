@@ -1,4 +1,4 @@
-use super::{
+use crate::{
     api::*,
     encoding::{Encoder, hash},
     *,
@@ -12,7 +12,7 @@ use prost::Message;
 fn inferred_close_code_survives_projection_and_selects_a_distinct_event() {
     let query = "/aipay.upstream.v1.UpstreamService/QueryPayment";
     let fixture: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../guest/plugins/epay_v1_verify/fixtures/query_payment_unpaid_closed.json"
+        "../../../../guest/plugins/epay_v1_verify/fixtures/query_payment_unpaid_closed.json"
     ))
     .unwrap();
     let expected = &fixture["expected"];
@@ -39,7 +39,7 @@ fn inferred_close_code_survives_projection_and_selects_a_distinct_event() {
 fn not_found_event_requires_a_rejected_payment_query() {
     let query = "/aipay.upstream.v1.UpstreamService/QueryPayment";
     let fixture: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../guest/plugins/epay_v1_verify/fixtures/query_payment_rejected.json"
+        "../../../../guest/plugins/epay_v1_verify/fixtures/query_payment_rejected.json"
     ))
     .unwrap();
     let mut out =

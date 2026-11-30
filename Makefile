@@ -1,5 +1,5 @@
-PLUGINS = sim_form_md5 sim_form_md5_verify sim_json_rsa sim_json_rsa_verify epay_v1 epay_v1_verify
-PROTOCOLS = epay-v1-protocol sim-form-md5-protocol sim-json-rsa-protocol
+PLUGINS := $(sort $(notdir $(patsubst %/manifest.json,%,$(wildcard guest/plugins/*/manifest.json))))
+PROTOCOLS := $(sort $(notdir $(wildcard guest/*-protocol)))
 CTL = target/debug/pluginctl
 RELEASE_CTL = target/release/pluginctl
 VET_FLAGS ?= --locked
@@ -36,7 +36,7 @@ replay: package
 	@mkdir -p dist/reports
 	@set -e; for p in $(PLUGINS); do $(CTL) replay --dir dist/packages/$$p --out dist/reports/$$p.json; done
 repro: ctl
-	python3 scripts/repro.py
+	python3 scripts/check-reproducible.py
 bench calibrate stress: package release-ctl
 	@set -e; for p in $(PLUGINS); do $(RELEASE_CTL) $@ --dir dist/packages/$$p; done
 deny:
@@ -50,12 +50,12 @@ vendor:
 .PHONY: proto-sync proto-check integration
 export PROTOBUF_DIR PROTOBUF_VERSION
 proto-sync:
-	python3 proto/sync.py sync
+	python3 scripts/sync-proto.py sync
 proto-check:
-	python3 proto/sync.py check
+	python3 scripts/sync-proto.py check
 .PHONY: integration-env
 integration-env:
 	@test -n "$$AIPAY_TEST_DATABASE_URL" || { echo "integration requires AIPAY_TEST_DATABASE_URL" >&2; exit 1; }
 integration: integration-env package
 	cargo test --locked -p upstream-gateway --lib -- --ignored --test-threads=2
-	cargo test --release --locked -p upstream-gateway --test edge -- --ignored --nocapture --test-threads=2
+	cargo test --release --locked -p upstream-gateway --test server -- --ignored --nocapture --test-threads=2

@@ -1,7 +1,7 @@
-#[path = "../tests/support/catalog.rs"]
+#[path = "../../tests/support/catalog.rs"]
 mod catalog;
 
-use super::{
+use crate::{
     api::*,
     business::{Input, Material},
     crypto::{Kms, LocalKms},
@@ -198,7 +198,7 @@ async fn migration_preserves_v07_identity() -> Result<()> {
         let tx = c.transaction().await?;
         tx.batch_execute("CREATE TABLE gateway_migrations (version integer PRIMARY KEY)")
             .await?;
-        tx.batch_execute(include_str!("../migrations/001_gateway.sql"))
+        tx.batch_execute(include_str!("../../migrations/001_gateway.sql"))
             .await?;
         tx.execute("INSERT INTO gateway_migrations VALUES (1)", &[])
             .await?;
@@ -207,7 +207,7 @@ async fn migration_preserves_v07_identity() -> Result<()> {
             &[&role.name(), &sealed],
         )
         .await?;
-        tx.batch_execute(include_str!("../migrations/002_audit_times.sql"))
+        tx.batch_execute(include_str!("../../migrations/002_audit_times.sql"))
             .await?;
         tx.execute("INSERT INTO gateway_migrations VALUES (2)", &[])
             .await?;

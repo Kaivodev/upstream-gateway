@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1] / "proto"
 FILES = ("aipay/upstream/v1/upstream_service.proto", "aipay/authz/v1/policy.proto")
 
 

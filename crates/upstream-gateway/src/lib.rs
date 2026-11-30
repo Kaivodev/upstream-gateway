@@ -91,6 +91,4 @@ mod service;
 pub use service::{Events, Gateway};
 
 #[cfg(test)]
-mod integration;
-#[cfg(test)]
 mod tests;

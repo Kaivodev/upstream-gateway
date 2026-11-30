@@ -20,10 +20,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build_client(false)
         .build_transport(false)
         .compile_fds_with_config(compiler.file_descriptor_set(), config)?;
-    println!("cargo:rerun-if-changed=health.proto");
+    let health = root.join("grpc/health/v1/health.proto");
+    println!("cargo:rerun-if-changed={}", health.display());
     tonic_prost_build::configure()
         .build_client(false)
         .build_transport(false)
-        .compile_fds(protox::compile(["health.proto"], ["."])?)?;
+        .compile_fds(protox::compile([&health], [&root])?)?;
     Ok(())
 }
