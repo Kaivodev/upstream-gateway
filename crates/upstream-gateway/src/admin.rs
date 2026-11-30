@@ -5,13 +5,15 @@ use crate::{
     crypto::{aad, credentials},
     db::{self, Db, precondition},
     encoding::{Encoder, hash},
+    service::{PackageState, retry_storage},
     wire::{MESSAGE_LIMIT, invalid},
 };
+use deadpool_postgres::Pool;
 use prost::Message;
 use std::{collections::BTreeMap, sync::Arc};
 use tonic::Status;
 use upstream_host::{
-    engine::Loaded,
+    engine::{Host, Loaded},
     package::{Manifest, Package, hex},
     replay::Replay,
 };
@@ -72,12 +74,23 @@ fn admin_digest(caller: &str, method: &str, key: &str) -> Encoder {
     e
 }
 impl Gateway {
+    fn cache_registered(&self, digest: Vec<u8>, loaded: Arc<Loaded>) {
+        self.0
+            .cache
+            .write()
+            .unwrap()
+            .insert(digest, PackageState::Loaded(loaded));
+    }
+
     async fn replay_material(&self, v: PluginPackage) -> Result<(Package, PackageDigests), Status> {
         digest(&v.package_sha256)?;
         let role = self.0.role;
         let mode = self.0.mode;
         tokio::task::spawn_blocking(move || {
             let p = unpack(&v)?;
+            p.manifest
+                .validate_toolchain()
+                .map_err(|_| precondition())?;
             if p.manifest.r#type != role.world()
                 || !mode.allow_uncommitted() && p.manifest.build.source_commit == "uncommitted"
             {
@@ -206,7 +219,9 @@ impl Gateway {
         let mut c = self.0.pool.get().await.db()?;
         let tx = c.transaction().await.db()?;
         if let Some(old) = db::command(&tx, caller, name, key, &binding).await? {
-            return decoded(&old);
+            let response = decoded(&old)?;
+            self.cache_registered(digest.clone(), loaded);
+            return Ok(response);
         }
         if db::gate(&tx, digest).await? {
             return Err(precondition());
@@ -220,7 +235,7 @@ impl Gateway {
         };
         db::complete_command(&tx, caller, name, key, result.encode_to_vec()).await?;
         tx.commit().await.db()?;
-        self.0.cache.write().unwrap().insert(digest.clone(), loaded);
+        self.cache_registered(digest.clone(), loaded);
         Ok(result)
     }
     pub async fn revoke_package(
@@ -376,34 +391,104 @@ impl Gateway {
             evidence_sha256: digest,
         })
     }
-    pub(crate) async fn load_package(&self, digest: &[u8]) -> Result<Arc<Loaded>, Status> {
-        if let Some(p) = self.0.cache.read().unwrap().get(digest).cloned() {
-            return Ok(p);
-        }
-        let c = self.0.pool.get().await.db()?;
-        let row = c
-            .query_opt(
-                "SELECT material FROM packages WHERE ready AND digest=$1",
-                &[&digest],
-            )
-            .await
-            .db()?
-            .ok_or_else(precondition)?;
-        let wire = decoded::<PluginPackage>(row.get(0))?;
-        if wire.package_sha256 != digest {
-            return Err(precondition());
-        }
-        let host = self.0.host.clone();
+    pub(crate) async fn load_package(
+        pool: &Pool,
+        host: &Arc<Host>,
+        digest: &[u8],
+        retry_reads: bool,
+    ) -> Result<Option<PackageState>, Status> {
+        let read = || async {
+            pool.get()
+                .await
+                .db()?
+                .query_opt(
+                    "SELECT material FROM packages WHERE ready AND digest=$1",
+                    &[&digest],
+                )
+                .await
+                .db()
+        };
+        // The storage retry deadline covers the query. Compilation has its own failure outcome.
+        let row = if retry_reads {
+            retry_storage(read).await?
+        } else {
+            read().await?
+        };
+        let Some(row) = row else { return Ok(None) };
+        let digest = digest.to_vec();
+        let host = host.clone();
         let loaded = tokio::task::spawn_blocking(move || {
-            host.load(&unpack(&wire)?).map_err(|_| precondition())
+            let wire = PluginPackage::decode(row.try_get::<_, &[u8]>(0).ok()?).ok()?;
+            if wire.package_sha256 != digest {
+                return None;
+            }
+            host.load(&unpack(&wire).ok()?).ok()
         })
         .await
-        .map_err(|_| precondition())??;
-        self.0
+        .ok()
+        .flatten();
+        Ok(Some(
+            loaded.map_or(PackageState::Unavailable, PackageState::Loaded),
+        ))
+    }
+
+    pub(crate) async fn cached_package(
+        &self,
+        digest: &[u8],
+        retry: bool,
+    ) -> Result<Option<Arc<Loaded>>, Status> {
+        match self.0.cache.read().unwrap().get(digest) {
+            Some(PackageState::Loaded(p)) => return Ok(Some(p.clone())),
+            Some(PackageState::Unavailable) if !retry => return Ok(None),
+            None if retry => return Ok(None),
+            _ => (),
+        }
+        let state = Self::load_package(&self.0.pool, &self.0.host, digest, !retry).await?;
+        Ok(self.cache_read(digest, state, retry))
+    }
+
+    pub(crate) fn cache_read(
+        &self,
+        digest: &[u8],
+        state: Option<PackageState>,
+        retry: bool,
+    ) -> Option<Arc<Loaded>> {
+        let mut cache = self.0.cache.write().unwrap();
+        // Registration may have installed a working component while this read was in flight.
+        if let Some(PackageState::Loaded(p)) = cache.get(digest) {
+            return Some(p.clone());
+        }
+        let Some(state) = state else {
+            if retry {
+                cache.remove(digest);
+            }
+            return None;
+        };
+        let (loaded, event) = match &state {
+            PackageState::Loaded(p) => (Some(p.clone()), retry.then_some("package_recovered")),
+            PackageState::Unavailable => (None, Some("package_unavailable")),
+        };
+        cache.insert(digest.to_vec(), state);
+        drop(cache);
+        if let Some(code) = event {
+            self.0.events.package_event(code, &hex(digest));
+        }
+        loaded
+    }
+
+    pub(crate) async fn retry_packages(&self) {
+        let marked: Vec<_> = self
+            .0
             .cache
-            .write()
+            .read()
             .unwrap()
-            .insert(digest.to_vec(), loaded.clone());
-        Ok(loaded)
+            .iter()
+            .filter(|(_, state)| matches!(state, PackageState::Unavailable))
+            .map(|(digest, _)| digest.clone())
+            .collect();
+        for digest in marked {
+            // Storage errors leave the mark in place for the next pass.
+            let _ = self.cached_package(&digest, true).await;
+        }
     }
 }

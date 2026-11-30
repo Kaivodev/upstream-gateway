@@ -58,6 +58,9 @@ fn run() -> Result<()> {
     }
     let dir = path("--dir")?;
     let p = Package::read(&dir)?;
+    if matches!(cmd.as_str(), "verify" | "package") {
+        p.manifest.validate_toolchain()?;
+    }
     match cmd.as_str() {
         "verify" => {
             let repo = opts.remove("--repo").unwrap_or_else(|| ".".into());

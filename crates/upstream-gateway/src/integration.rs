@@ -1,3 +1,6 @@
+#[path = "../tests/support/catalog.rs"]
+mod catalog;
+
 use super::{
     api::*,
     business::{Input, Material},
@@ -49,6 +52,12 @@ impl Events for Observer {
     }
     fn log(&self, v: &Value) {
         self.logs.lock().unwrap().push(v.to_string())
+    }
+    fn package_event(&self, code: &'static str, digest: &str) {
+        self.alerts
+            .lock()
+            .unwrap()
+            .push(format!("{code} package={digest}"));
     }
 }
 struct CountingKms {
@@ -241,30 +250,133 @@ async fn concurrent_identity_initialization_uses_one_key() -> Result<()> {
     .await
 }
 
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn schema_range_checks_every_newer_migration() -> Result<()> {
+    with_schema(|p| async move {
+        assert_eq!(crate::schema::apply(&p, None).await?, 2);
+        let c = p.get().await?;
+        for (change, version, readable) in [
+            ("INSERT INTO gateway_migrations VALUES (3)", 3, false),
+            ("ALTER TABLE gateway_migrations ADD COLUMN min_reader integer", 3, false),
+            ("UPDATE gateway_migrations SET min_reader=1 WHERE version=3", 3, true),
+            ("UPDATE gateway_migrations SET min_reader=2 WHERE version=3", 3, true),
+            ("INSERT INTO gateway_migrations(version) VALUES (4)", 4, false),
+            ("UPDATE gateway_migrations SET min_reader=2 WHERE version=4", 4, true),
+            ("UPDATE gateway_migrations SET min_reader=3 WHERE version=3", 4, false),
+            ("UPDATE gateway_migrations SET min_reader=2 WHERE version=3;
+              INSERT INTO gateway_migrations(version,min_reader) VALUES (5,2),(6,1),(7,2),(8,1)", 8, true),
+            ("UPDATE gateway_migrations SET min_reader=3 WHERE version=6", 8, false),
+        ] {
+            c.batch_execute(change).await?;
+            let history = async || -> Result<Vec<(i32, String)>> {
+                Ok(c.query("SELECT version, xmin::text FROM gateway_migrations ORDER BY version", &[]).await?
+                    .iter().map(|row| (row.get(0), row.get(1))).collect())
+            };
+            let before = history().await?;
+            let serve = crate::schema::require_current(&p).await;
+            let structure = catalog::snapshot(&c).await?;
+            let migrate = crate::schema::apply(&p, None).await;
+            assert_eq!(catalog::snapshot(&c).await?, structure, "{change}");
+            if readable {
+                serve?;
+                assert_eq!(migrate?, version);
+            } else {
+                for status in [serve.unwrap_err(), migrate.unwrap_err()] {
+                    assert_eq!(status.code(), Code::FailedPrecondition);
+                    assert_eq!(status.message(), format!("database schema version {version}, expected 2. Please run upstream-gateway migrate"));
+                }
+            }
+            assert_eq!(history().await?, before);
+        }
+        Ok(())
+    }).await
+}
+
+fn read_plugin(name: &str) -> Result<PluginPackage> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .join("dist/packages")
+        .join(name);
+    let p = Package::read(&path)?;
+    let manifest_json = upstream_host::json::canonical(&json!(p.manifest));
+    let mut pkg = PluginPackage {
+        manifest_json,
+        plugin_wasm: p.wasm,
+        fixtures: p
+            .fixtures
+            .into_iter()
+            .map(|(path, content)| PluginFixture { path, content })
+            .collect(),
+        ..Default::default()
+    };
+    rehash(&mut pkg);
+    Ok(pkg)
+}
+
+fn rehash(pkg: &mut PluginPackage) {
+    pkg.package_sha256 = sha2::Sha256::new()
+        .chain_update(&pkg.manifest_json)
+        .chain_update(&pkg.plugin_wasm)
+        .finalize()
+        .to_vec();
+}
+
+async fn publish(g: &Gateway, pkg: &PluginPackage, key: &str) -> Result<RegisterPackageRequest> {
+    let role = g.0.role;
+    let replay = g
+        .replay_package(
+            caller(role),
+            ReplayPackageRequest {
+                package: Some(pkg.clone()),
+            },
+        )
+        .await?;
+    let publication = RegisterPackageRequest {
+        idempotency_key: key.into(),
+        package: Some(pkg.clone()),
+        approved_digests: replay.digests,
+        publication: Some(ApprovalReference {
+            approval_request_id: uid(),
+            request_digest: vec![7; 32],
+        }),
+    };
+    g.register_package(caller(role), publication.clone())
+        .await?;
+    Ok(publication)
+}
+
+async fn package_snapshot(
+    pool: &Pool,
+    table: &str,
+    ready: &[(&[u8], bool)],
+) -> Result<Vec<String>> {
+    let sql = format!("SELECT digest, ready, xmin::text FROM {table} ORDER BY digest");
+    let rows = pool.get().await?.query(&sql, &[]).await?;
+    let states: BTreeMap<_, _> = rows
+        .iter()
+        .map(|r| (r.get::<_, &[u8]>(0), r.get::<_, bool>(1)))
+        .collect();
+    assert_eq!(states, ready.iter().copied().collect());
+    Ok(rows.iter().map(|r| r.get(2)).collect())
+}
+
 impl Suite {
     async fn new(role: Role, pool: Pool) -> Result<Self> {
-        let name = if role == Role::Trade {
+        let pkg = read_plugin(if role == Role::Trade {
             "sim_form_md5"
         } else {
             "sim_form_md5_verify"
-        };
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .unwrap()
-            .join("dist/packages")
-            .join(name);
-        let p = Package::read(&path)?;
-        let mut bytes = std::fs::read(path.join("manifest.json"))?;
-        let mut package_input = bytes.clone();
-        package_input.extend(&p.wasm);
+        })?;
         let mut fixtures = BTreeMap::new();
         let mut responses = BTreeMap::new();
-        for (k, data) in &p.fixtures {
-            if !k.ends_with("_success.json") {
+        for fixture in &pkg.fixtures {
+            if !fixture.path.ends_with("_success.json") {
                 continue;
             }
-            let f: Value = serde_json::from_slice(data)?;
+            let f: Value = serde_json::from_slice(&fixture.content)?;
             if let Some(x) = f["exchanges"].as_array().unwrap().first() {
                 let b = BASE64_STANDARD.decode(x["response"]["body"].as_str().unwrap())?;
                 let mut value: Value = serde_json::from_slice(&b)?;
@@ -278,16 +390,6 @@ impl Suite {
             }
             fixtures.insert(f["operation"].as_str().unwrap().into(), f);
         }
-        let pkg = PluginPackage {
-            manifest_json: std::mem::take(&mut bytes),
-            plugin_wasm: p.wasm,
-            fixtures: p
-                .fixtures
-                .into_iter()
-                .map(|(path, content)| PluginFixture { path, content })
-                .collect(),
-            package_sha256: hash(&package_input),
-        };
         let kms = Arc::new(CountingKms {
             local: LocalKms::ephemeral(),
             credential_reads: 0.into(),
@@ -307,6 +409,7 @@ impl Suite {
             allow_private_http: false,
             allow_uncommitted: true,
         };
+        package_snapshot(&pool, "packages", &[]).await?;
         let g = Gateway::init(
             pool.clone(),
             role,
@@ -316,26 +419,8 @@ impl Suite {
             events.clone(),
         )
         .await?;
-        let digests = g
-            .replay_package(
-                caller(role),
-                ReplayPackageRequest {
-                    package: Some(pkg.clone()),
-                },
-            )
-            .await?
-            .digests;
-        let publication = RegisterPackageRequest {
-            idempotency_key: "publish".into(),
-            package: Some(pkg.clone()),
-            approved_digests: digests,
-            publication: Some(ApprovalReference {
-                approval_request_id: uid(),
-                request_digest: vec![7; 32],
-            }),
-        };
-        g.register_package(caller(role), publication.clone())
-            .await?;
+        package_snapshot(&pool, "packages", &[]).await?;
+        let publication = publish(&g, &pkg, "publish").await?;
         let mut random = [0; 32];
         getrandom::fill(&mut random).unwrap();
         let secret = BASE64_STANDARD.encode(random);
@@ -453,15 +538,31 @@ impl Suite {
         }
     }
     async fn restart(&self) -> Result<Gateway> {
-        Ok(Gateway::init(
+        Ok(self.start_with(Default::default()).await?)
+    }
+    async fn start_with(&self, timing: config::Timing) -> Result<Gateway, tonic::Status> {
+        Gateway::initialize(
             self.pool.clone(),
             self.g.0.role,
             self.g.0.mode,
             self.kms.clone(),
             self.up.clone(),
             self.events.clone(),
+            timing,
         )
-        .await?)
+        .await
+    }
+    async fn checked_start(
+        &self,
+        table: &str,
+        ready: &[(&[u8], bool)],
+        timing: config::Timing,
+    ) -> Result<Result<Gateway, tonic::Status>> {
+        let snapshot = || package_snapshot(&self.pool, table, ready);
+        let before = snapshot().await?;
+        let result = self.start_with(timing).await;
+        assert_eq!(snapshot().await?, before);
+        Ok(result)
     }
     async fn revoke(&self) -> Result<()> {
         self.g
@@ -1456,4 +1557,505 @@ async fn transient_terminal_write_preserves_executor() -> Result<()> {
         ensure!(c.query_one("SELECT created_at <= dispatched_at AND dispatched_at <= received_at AND received_at <= completed_at FROM operations JOIN attempts USING(exchange) WHERE exchange=$1",&[&x.exchange_id]).await?.get::<_,bool>(0));
         Ok(())
     }).await
+}
+
+async fn replace_material(
+    s: &Suite,
+    old_digest: &[u8],
+    digest: &[u8],
+    material: &[u8],
+) -> Result<()> {
+    let mut c = s.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.batch_execute("ALTER TABLE packages DISABLE TRIGGER immutable_package")
+        .await?;
+    assert_eq!(
+        tx.execute(
+            "UPDATE packages SET digest=$2, material=$3 WHERE digest=$1",
+            &[&old_digest, &digest, &material]
+        )
+        .await?,
+        1
+    );
+    tx.batch_execute("ALTER TABLE packages ENABLE TRIGGER immutable_package")
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn not_sent(x: Option<ExecutionResult>, code: &str) {
+    let x = x.unwrap();
+    assert_eq!(x.category, ExecutionCategory::NotSent as i32);
+    assert_eq!(x.error_code, code);
+    assert_eq!((x.requests, x.responses), (0, 0));
+    assert!(x.package_sha256.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn startup_establishes_identity_before_reading_packages() -> Result<()> {
+    with_schema(|p| async move {
+        crate::schema::apply(&p, None).await?;
+        let c = p.get().await?;
+        c.batch_execute("ALTER TABLE packages RENAME TO stored_packages")
+            .await?;
+        let kms = Arc::new(LocalKms::ephemeral());
+        let events = Arc::new(Observer::default());
+        for (role, code, message) in [
+            (
+                Role::Trade,
+                Code::Unavailable,
+                "gateway storage unavailable",
+            ),
+            (
+                Role::Verification,
+                Code::FailedPrecondition,
+                "database role mismatch",
+            ),
+        ] {
+            let before = package_snapshot(&p, "stored_packages", &[]).await?;
+            let error = Gateway::start(
+                p.clone(),
+                role,
+                Mode::Development {
+                    allow_loopback_http: false,
+                    allow_private_http: false,
+                    allow_uncommitted: false,
+                },
+                kms.clone(),
+                None,
+                egress::Egress::public_roots(),
+                events.clone(),
+            )
+            .await
+            .err()
+            .unwrap();
+            assert_eq!((error.code(), error.message()), (code, message));
+            assert_eq!(package_snapshot(&p, "stored_packages", &[]).await?, before);
+            assert_eq!(
+                c.query_one("SELECT role FROM gateway_identity", &[])
+                    .await?
+                    .get::<_, &str>(0),
+                "trade"
+            );
+            assert_eq!(
+                c.query_one("SELECT count(*) FROM executors", &[])
+                    .await?
+                    .get::<_, i64>(0),
+                0
+            );
+        }
+        assert!(events.alerts.lock().unwrap().is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn startup_propagates_storage_errors_without_changing_registration() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let c = s.pool.get().await?;
+        let ready = [(s.pkg.package_sha256.as_slice(), true)];
+        c.batch_execute(
+            "ALTER TABLE packages RENAME TO stored_packages;
+            CREATE FUNCTION fail_read(bytea) RETURNS bytea LANGUAGE plpgsql STABLE AS $$
+            BEGIN RAISE EXCEPTION 'temporary read failure' USING ERRCODE='40001'; END $$",
+        )
+        .await?;
+        for (digest, material) in [
+            ("digest", "fail_read(material)"),
+            ("fail_read(digest)", "material"),
+        ] {
+            c.batch_execute(&format!(
+                "CREATE VIEW packages AS SELECT {digest} AS digest, ready,
+                {material} AS material FROM stored_packages"
+            ))
+            .await?;
+            let listing = c
+                .query("SELECT digest FROM packages WHERE ready", &[])
+                .await;
+            if digest == "digest" {
+                assert_eq!(listing?[0].get::<_, &[u8]>(0), s.pkg.package_sha256);
+            } else {
+                assert_eq!(
+                    listing.unwrap_err().code(),
+                    Some(&tokio_postgres::error::SqlState::T_R_SERIALIZATION_FAILURE)
+                );
+            }
+            let error = s
+                .checked_start("stored_packages", &ready, Default::default())
+                .await?
+                .err()
+                .unwrap();
+            assert!(db::retryable(&error));
+            assert_eq!(error.code(), Code::Unavailable);
+            assert_eq!(
+                c.query_one("SELECT count(*) FROM executors", &[])
+                    .await?
+                    .get::<_, i64>(0),
+                1
+            );
+            assert!(s.events.alerts.lock().unwrap().is_empty());
+            c.batch_execute("DROP VIEW packages").await?;
+        }
+        c.batch_execute("ALTER TABLE stored_packages RENAME TO packages")
+            .await?;
+        let g = s
+            .checked_start("packages", &ready, Default::default())
+            .await??;
+        success(
+            g.query_payment(s.caller(), s.query("after-fault"))
+                .await?
+                .execution,
+        )?;
+        Ok(())
+    })
+    .await
+}
+
+async fn register_rsa_route(s: &Suite) -> Result<RouteCallbackRequest> {
+    use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
+    let pkg = read_plugin("sim_json_rsa")?;
+    publish(&s.g, &pkg, "publish-rsa").await?;
+    let key = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048)?;
+    let channel = uid();
+    let credentials =
+        s.g.store_credentials(
+            s.caller(),
+            StoreCredentialsRequest {
+                idempotency_key: uid(),
+                channel_account_id: channel.clone(),
+                channel_code: "sim_json_rsa".into(),
+                credentials_json: serde_json::to_vec(&json!({
+                    "platform_private": key.to_pkcs8_pem(LineEnding::LF)?.as_str(),
+                    "upstream_public": key.to_public_key().to_public_key_pem(LineEnding::LF)?,
+                }))?,
+            },
+        )
+        .await?;
+    let fixture = pkg
+        .fixtures
+        .iter()
+        .find(|f| f.path.ends_with("route_callback_success.json"))
+        .unwrap();
+    let fixture: Value = serde_json::from_slice(&fixture.content)?;
+    Ok(RouteCallbackRequest {
+        context: Some(OperationContext {
+            idempotency_key: uid(),
+            package_sha256: pkg.package_sha256,
+            channel_account_id: channel,
+            credentials_ref: credentials.credentials_ref,
+            credentials_sha256: credentials.credentials_sha256,
+            config_json: upstream_host::json::canonical(&fixture["config"]),
+            ..s.ctx.clone()
+        }),
+        input: Some(CallbackPayload {
+            method: "POST".into(),
+            headers: vec![HttpHeader {
+                name: "Content-Type".into(),
+                values: vec!["application/json".into()],
+            }],
+            body: BASE64_STANDARD.decode(fixture["input"]["body"].as_str().unwrap())?,
+            ..Default::default()
+        }),
+    })
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn bad_stored_packages_are_isolated_and_retried() -> Result<()> {
+    for truncated in [false, true] {
+        schema(Role::Trade, move |s| async move {
+            let route = register_rsa_route(&s).await?;
+            let mut pkg = s.pkg.clone();
+            let material = if truncated {
+                pkg.plugin_wasm.truncate(7);
+                rehash(&mut pkg);
+                pkg.encode_to_vec()
+            } else {
+                vec![0xff]
+            };
+            let digest = &pkg.package_sha256;
+            replace_material(&s, &s.pkg.package_sha256, digest, &material).await?;
+            let ready = [
+                (digest.as_slice(), true),
+                (
+                    route.context.as_ref().unwrap().package_sha256.as_slice(),
+                    true,
+                ),
+            ];
+            let timing = config::Timing {
+                package_retry_ms: 1000,
+                ..Default::default()
+            };
+            let g = s.checked_start("packages", &ready, timing).await??;
+            let alert = format!("package_unavailable package={}", hex(digest));
+            assert_eq!(
+                s.events.alerts.lock().unwrap().as_slice(),
+                std::slice::from_ref(&alert)
+            );
+            success(g.route_callback(s.caller(), route).await?.execution)?;
+            let query = async || {
+                let mut req = s.query(&uid());
+                req.context.as_mut().unwrap().package_sha256 = digest.clone();
+                g.query_payment(s.caller(), req).await
+            };
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while s.events.alerts.lock().unwrap().len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?;
+            assert!(s.events.alerts.lock().unwrap().iter().all(|e| e == &alert));
+            for _ in 0..3 {
+                not_sent(query().await?.execution, "package_unavailable");
+            }
+            assert!(!g.needs_restart());
+            if !truncated {
+                replace_material(&s, digest, digest, &s.pkg.encode_to_vec()).await?;
+                let recovered = format!("package_recovered package={}", hex(digest));
+                tokio::time::timeout(Duration::from_secs(30), async {
+                    while !s.events.alerts.lock().unwrap().contains(&recovered) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await?;
+                success(query().await?.execution)?;
+                assert_eq!(
+                    s.events
+                        .alerts
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|e| *e == &recovered)
+                        .count(),
+                    1
+                );
+            }
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn on_demand_failure_stays_marked_until_registration() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let c = s.pool.get().await?;
+        let digest = s.pkg.package_sha256.as_slice();
+        c.execute("UPDATE packages SET ready=false WHERE digest=$1", &[&digest]).await?;
+        replace_material(&s, digest, digest, &[0xff]).await?;
+        let timing = config::Timing { package_retry_ms: 3_600_000, ..Default::default() };
+        let g = s.checked_start("packages", &[(digest, false)], timing).await??;
+        not_sent(g.query_payment(s.caller(), s.query(&uid())).await?.execution, "package_unavailable");
+        assert!(s.events.alerts.lock().unwrap().is_empty());
+        c.execute("UPDATE packages SET ready=true WHERE digest=$1", &[&digest]).await?;
+        not_sent(g.query_payment(s.caller(), s.query(&uid())).await?.execution, "package_unavailable");
+        let alert = format!("package_unavailable package={}", hex(digest));
+        assert_eq!(s.events.alerts.lock().unwrap().as_slice(), std::slice::from_ref(&alert));
+        // Sequence increments survive the injected error, exposing every material read.
+        c.batch_execute("ALTER TABLE packages RENAME TO stored_packages;
+            CREATE SEQUENCE material_reads;
+            CREATE FUNCTION fail_material() RETURNS bytea LANGUAGE plpgsql STABLE AS $$
+            BEGIN PERFORM nextval('material_reads'); RAISE EXCEPTION 'read fault'; END $$;
+            CREATE VIEW packages AS SELECT digest, ready, fail_material() AS material FROM stored_packages").await?;
+        for _ in 0..3 {
+            not_sent(g.query_payment(s.caller(), s.query(&uid())).await?.execution, "package_unavailable");
+        }
+        assert!(!c.query_one("SELECT is_called FROM material_reads", &[]).await?.get::<_, bool>(0));
+        g.retry_packages().await;
+        assert!(c.query_one("SELECT is_called FROM material_reads", &[]).await?.get::<_, bool>(0));
+        assert!(matches!(g.0.cache.read().unwrap().get(digest), Some(service::PackageState::Unavailable)));
+        assert_eq!(*s.events.alerts.lock().unwrap(), [alert]);
+        c.batch_execute("UPDATE stored_packages SET ready=false").await?;
+        g.retry_packages().await;
+        assert!(!g.0.cache.read().unwrap().contains_key(digest));
+        c.batch_execute("DROP VIEW packages; ALTER TABLE stored_packages RENAME TO packages").await?;
+        c.batch_execute("UPDATE packages SET ready=true").await?;
+        not_sent(g.query_payment(s.caller(), s.query(&uid())).await?.execution, "package_unavailable");
+        let mut publication = s.publication.clone();
+        publication.idempotency_key = uid();
+        g.register_package(s.caller(), publication).await?;
+        success(g.query_payment(s.caller(), s.query(&uid())).await?.execution)?;
+        assert!(!g.needs_restart());
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn historical_toolchain_loads_but_cannot_be_admitted() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let mut pkg = s.pkg.clone();
+        let mut manifest: Value = serde_json::from_slice(&pkg.manifest_json)?;
+        manifest["version"] = json!("0.0.1");
+        manifest["build"]["rust_version"] = json!("1.98.0");
+        manifest["build"]["wasm_tools_version"] = json!("1.262.0");
+        pkg.manifest_json = upstream_host::json::canonical(&manifest);
+        rehash(&mut pkg);
+        let historical = Package {
+            manifest: upstream_host::package::Manifest::parse(&pkg.manifest_json)?,
+            wasm: pkg.plugin_wasm.clone(),
+            fixtures: pkg
+                .fixtures
+                .iter()
+                .map(|f| (f.path.clone(), f.content.clone()))
+                .collect(),
+        };
+        let report = upstream_host::replay::Replay::new(&historical)?.run()?;
+        assert_eq!(report["passed"], true);
+        let mut reg = s.publication.clone();
+        reg.idempotency_key = uid();
+        reg.package = Some(pkg.clone());
+        let approved = reg.approved_digests.as_mut().unwrap();
+        approved.package_sha256 = pkg.package_sha256.clone();
+        approved.regression_report_sha256 = hash(&upstream_host::json::canonical(&report));
+        let approval = reg.publication.as_ref().unwrap();
+        let mut binding = encoding::Encoder::default();
+        binding.package(&pkg);
+        binding.digests(approved);
+        binding.string(&approval.approval_request_id);
+        binding.bytes(&approval.request_digest);
+        let c = s.pool.get().await?;
+        c.execute(
+            "INSERT INTO packages(digest,code,version,material,approval,binding,ready)
+            VALUES ($1,$2,$3,$4,$5,$6,true)",
+            &[
+                &pkg.package_sha256,
+                &historical.manifest.code,
+                &historical.manifest.version,
+                &pkg.encode_to_vec(),
+                &approval.encode_to_vec(),
+                &hash(&binding.0),
+            ],
+        )
+        .await?;
+        let ready = [
+            (s.pkg.package_sha256.as_slice(), true),
+            (pkg.package_sha256.as_slice(), true),
+        ];
+        let g = s
+            .checked_start("packages", &ready, Default::default())
+            .await??;
+        let mut req = s.query("historical-query");
+        req.context.as_mut().unwrap().package_sha256 = pkg.package_sha256.clone();
+        success(g.query_payment(s.caller(), req).await?.execution)?;
+        assert!(s.events.alerts.lock().unwrap().is_empty());
+        let replay = g
+            .replay_package(s.caller(), ReplayPackageRequest { package: Some(pkg) })
+            .await
+            .unwrap_err();
+        let register = g.register_package(s.caller(), reg).await.unwrap_err();
+        for status in [replay, register] {
+            assert_eq!(status.code(), Code::FailedPrecondition);
+            assert_eq!(status.message(), "package admission failed");
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn revoked_bad_package_preserves_role_precedence() -> Result<()> {
+    for role in [Role::Trade, Role::Verification] {
+        schema(role, move |s| async move {
+            s.revoke().await?;
+            let digest = s.pkg.package_sha256.as_slice();
+            replace_material(&s, digest, digest, &[0xff]).await?;
+            let g = s
+                .checked_start("packages", &[(digest, true)], Default::default())
+                .await??;
+            if role == Role::Trade {
+                assert_eq!(
+                    *s.events.alerts.lock().unwrap(),
+                    [format!("package_unavailable package={}", hex(digest))]
+                );
+                not_sent(
+                    g.create_payment(s.caller(), s.create(&uid()))
+                        .await?
+                        .execution,
+                    "package_revoked",
+                );
+                not_sent(
+                    g.query_payment(s.caller(), s.query(&uid()))
+                        .await?
+                        .execution,
+                    "package_unavailable",
+                );
+            } else {
+                assert!(g.0.cache.read().unwrap().is_empty());
+                not_sent(
+                    g.query_payment(s.caller(), s.query(&uid()))
+                        .await?
+                        .execution,
+                    "package_revoked",
+                );
+                assert!(s.events.alerts.lock().unwrap().is_empty());
+            }
+            assert!(!g.needs_restart());
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn registration_wins_over_an_in_flight_bad_read() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let digest = s.pkg.package_sha256.as_slice();
+        replace_material(&s, digest, digest, &[0xff]).await?;
+        let timing = config::Timing {
+            package_retry_ms: 3_600_000,
+            ..Default::default()
+        };
+        let g = s
+            .checked_start("packages", &[(digest, true)], timing)
+            .await??;
+        let c = s.pool.get().await?;
+        let stored = c.query_one(
+            "SELECT response FROM commands WHERE caller=$1 AND method='RegisterPackage' AND key=$2",
+            &[&s.g.0.role.caller(), &s.publication.idempotency_key],
+        ).await?;
+        let replay = g
+            .register_package(s.caller(), s.publication.clone())
+            .await?;
+        assert_eq!(
+            replay,
+            RegisterPackageResponse::decode(stored.get::<_, &[u8]>(0))?
+        );
+        assert!(matches!(
+            g.0.cache.read().unwrap().get(digest),
+            Some(service::PackageState::Unavailable)
+        ));
+        // A retry and an on-demand load both read the bad row before registration commits.
+        let mut stale = Vec::new();
+        for retry in [true, false] {
+            let state = Gateway::load_package(&s.pool, &g.0.host, digest, false).await?;
+            assert!(matches!(state, Some(service::PackageState::Unavailable)));
+            stale.push((retry, state));
+        }
+        let mut publication = s.publication.clone();
+        publication.idempotency_key = uid();
+        g.register_package(s.caller(), publication).await?;
+        for (retry, state) in stale.into_iter().chain([(true, None)]) {
+            assert!(g.cache_read(digest, state, retry).is_some());
+        }
+        assert_eq!(
+            *s.events.alerts.lock().unwrap(),
+            [format!("package_unavailable package={}", hex(digest))]
+        );
+        success(
+            g.query_payment(s.caller(), s.query(&uid()))
+                .await?
+                .execution,
+        )?;
+        Ok(())
+    })
+    .await
 }

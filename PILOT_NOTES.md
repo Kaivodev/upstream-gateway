@@ -596,7 +596,7 @@ The owner runs `upstream-gateway migrate --config <path> --app-role <name>`. The
 
 ## v0.9.0
 
-v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT, protobuf and host code are unchanged, so the gateway binary behaves as in v0.8.0. Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
+v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT and protobuf are unchanged, and guest execution behaves as in v0.8.0. The release also contains the startup change described in the next section. Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
 
 | Plugin packages | Allowed hosts |
 | --- | --- |
@@ -620,3 +620,11 @@ Three component digests changed. Rebuilding the baseline with only the plugin Ca
 | `sim_json_rsa_verify` | 10 | `00bd464344627cc311d08d1a010d5cbced238e0b823b47edc66d9a09f6eb5fb2` | `3990090cae96d82d6f3be180146b84214504089829a3cf45eff72b4f1fa50faf` | `ea422021b85216fa141fe26337158f0d39278b9a77b64460dfe143186b58d262` |
 | `epay_v1` | 15 | `d57a4bdded2fe2d00a4fc19962c8bfa4f7c2d4e779da2b39b658c6b59ec3ea3f` | `d57a4bdded2fe2d00a4fc19962c8bfa4f7c2d4e779da2b39b658c6b59ec3ea3f` | `d89cfbe559ff030c4f0f7186074378470eab79fe6b924d0675fa598d1d66ee0d` |
 | `epay_v1_verify` | 6 | `a8a42bfd1ba7d894411808b434af51b969ce448bc425d6efe5862f1537731db5` | `a8a42bfd1ba7d894411808b434af51b969ce448bc425d6efe5862f1537731db5` | `1c0d9669ff7025629d37be02117f98003c4664c831134a1bc749628b0302d4ba` |
+
+### v0.9.0 startup and package loading
+
+v0.8.0 and earlier stored `ready=false` for any package whose load returned an error at startup, including a transient database error or a toolchain version change, and nothing restored it. Startup no longer writes to `packages`. Storage errors fail startup. Package errors mark the package unavailable in process memory, raise `package_unavailable` with the digest, and are retried every `timing.package_retry_ms`. Exact toolchain versions are checked by replay, registration and `pluginctl build`, `package` and `verify`, not on load. The schema check accepts a newer database only through `min_reader`, which no migration records yet. `packages` rows already stored as `ready=false` are not repaired.
+
+- `make integration` passed on aarch64-apple-darwin with Rust 1.99.1 and PostgreSQL 18.7 on a temporary cluster: 25 service tests and 17 real-process tests. They compare `ready` and `xmin` across startup for a failing package read, a failing listing, undecodable and truncated packages, a historical toolchain, and revoked bad packages in both roles, and cover background recovery, on-demand failure, registration during an in-flight retry, and a `migrate` on readable and unreadable newer databases with a catalog comparison.
+- `make check plugins replay repro bench calibrate stress` and an offline `make vet` passed, and bindings did not drift. All six packages reproduced byte for byte. Offline `make deny` passed bans, licenses and sources. The advisory check had no local database and runs in CI.
+- An upgrade from v0.8.0 to a different toolchain was not rehearsed on a deployed environment.

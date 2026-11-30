@@ -14,7 +14,7 @@ pub(super) fn manifest() -> Value {
         "../../../guest/plugins/sim_form_md5/manifest.json"
     ))
     .unwrap();
-    v["build"] = json!({"rust_version":"1.99.1","wasm_tools_version":"1.263.0","target":"wasm32-unknown-unknown","source_commit":"uncommitted","source_tree_sha256":"0".repeat(64)});
+    v["build"] = json!({"rust_version":RUST_VERSION,"wasm_tools_version":WASM_TOOLS_VERSION,"target":"wasm32-unknown-unknown","source_commit":"uncommitted","source_tree_sha256":"0".repeat(64)});
     v
 }
 #[test]
@@ -38,6 +38,28 @@ fn strict_and_canonical() {
         json::canonical(&json!({"z":[true,"<&>\u{2028}"],"a":"\n\"\\\0"})),
         b"{\"a\":\"\\u000a\\\"\\\\\\u0000\",\"z\":[true,\"<&>\xe2\x80\xa8\"]}"
     );
+}
+#[test]
+fn admission_toolchain_matches_build_config() {
+    let config = json::object(include_bytes!("../../../build-config.json")).unwrap();
+    assert_eq!(RUST_VERSION, config["rust_version"]);
+    assert_eq!(WASM_TOOLS_VERSION, config["wasm_tools_version"]);
+}
+#[test]
+fn stored_manifests_accept_other_valid_toolchain_versions() {
+    let mut v = manifest();
+    Manifest::parse(&json::canonical(&v))
+        .unwrap()
+        .validate_toolchain()
+        .unwrap();
+    for field in ["rust_version", "wasm_tools_version"] {
+        v = manifest();
+        v["build"][field] = json!("1.0.0-rc.1+historical");
+        let m = Manifest::parse(&json::canonical(&v)).unwrap();
+        assert!(m.validate_toolchain().is_err());
+        v["build"][field] = json!("1.0.0-01");
+        assert!(Manifest::parse(&json::canonical(&v)).is_err());
+    }
 }
 #[test]
 fn manifest_permissions() {

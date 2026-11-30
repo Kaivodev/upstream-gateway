@@ -9,6 +9,8 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
+pub(crate) const RUST_VERSION: &str = "1.99.1";
+pub(crate) const WASM_TOOLS_VERSION: &str = "1.263.0";
 pub const OPS: [&str; 7] = [
     "create_payment",
     "query_payment",
@@ -318,13 +320,21 @@ impl Manifest {
         }
         let b = &self.build;
         ensure!(
-            b.rust_version == "1.99.1"
-                && b.wasm_tools_version == "1.263.0"
+            valid_version(&b.rust_version)
+                && valid_version(&b.wasm_tools_version)
                 && b.target == "wasm32-unknown-unknown"
                 && b.source_tree_sha256.len() == 64
                 && lower_hex(&b.source_tree_sha256)
                 && (b.source_commit == "uncommitted"
                     || matches!(b.source_commit.len(), 40 | 64) && lower_hex(&b.source_commit)),
+            "invalid build provenance"
+        );
+        Ok(())
+    }
+    pub fn validate_toolchain(&self) -> Result<()> {
+        ensure!(
+            self.build.rust_version == RUST_VERSION
+                && self.build.wasm_tools_version == WASM_TOOLS_VERSION,
             "invalid build provenance"
         );
         Ok(())

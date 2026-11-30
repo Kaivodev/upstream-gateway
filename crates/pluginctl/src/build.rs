@@ -646,6 +646,7 @@ impl Builder {
             wasm: file(self.scratch.path(), &comp, 4 << 20)?,
             fixtures: recordings,
         };
+        p.manifest.validate_toolchain()?;
         Host::new(Options::replay(&p.manifest.r#type))?.load(&p)?;
         Ok(p)
     }

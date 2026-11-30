@@ -250,7 +250,8 @@ impl Host {
             "component size limit"
         );
         let digest = p.hash();
-        let mut cache = self.cache.lock().unwrap();
+        // A compiler panic leaves the previously loaded components intact.
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = cache.get(&digest) {
             return Ok(v.clone());
         }

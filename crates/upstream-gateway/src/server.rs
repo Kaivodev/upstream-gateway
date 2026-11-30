@@ -210,6 +210,9 @@ impl Events for Observer {
         eprintln!("gateway event {code}");
     }
     fn log(&self, _: &serde_json::Value) {}
+    fn package_event(&self, code: &'static str, digest: &str) {
+        eprintln!("gateway event {code} package={digest}");
+    }
     fn authentication_rejected(&self, reason: &'static str, method: &str) {
         eprintln!("gateway rejection {reason} {method}");
     }

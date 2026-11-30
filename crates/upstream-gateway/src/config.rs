@@ -15,12 +15,14 @@ use std::{
 pub(crate) struct Timing {
     pub heartbeat_ms: u64,
     pub fence_ms: i64,
+    pub package_retry_ms: u64,
 }
 impl Default for Timing {
     fn default() -> Self {
         Self {
             heartbeat_ms: 3000,
             fence_ms: 30000,
+            package_retry_ms: 60000,
         }
     }
 }
@@ -261,7 +263,8 @@ impl Config {
         }
         ensure!(
             (50..=60000).contains(&c.timing.heartbeat_ms)
-                && (3 * c.timing.heartbeat_ms as i64..=600000).contains(&c.timing.fence_ms),
+                && (3 * c.timing.heartbeat_ms as i64..=600000).contains(&c.timing.fence_ms)
+                && c.timing.package_retry_ms > 0,
             "invalid executor timing"
         );
         let mode = c.startup.mode()?;
@@ -318,6 +321,13 @@ mod tests {
         let (trade, _) = Config::read(&path).unwrap();
         assert_eq!(trade.role, Role::Trade);
         assert!(trade.startup.migrate_on_start);
+        assert_eq!(trade.timing.package_retry_ms, 60000);
+        std::fs::write(
+            &path,
+            TEMPLATE.replace("[timing]", "[timing]\npackage_retry_ms = 500"),
+        )
+        .unwrap();
+        assert_eq!(Config::read(&path).unwrap().0.timing.package_retry_ms, 500);
         std::fs::write(&path, TEMPLATE.replace("migrate_on_start = true", "")).unwrap();
         assert!(!Config::read(&path).unwrap().0.startup.migrate_on_start);
         assert_eq!(trade.startup.database_max_connections, 16);
@@ -352,6 +362,7 @@ mod tests {
             ("[tls]", "database_max_connections = 3\n[tls]"),
             ("[tls]", "database_max_connections = 65\n[tls]"),
             ("3000\n", "49\n"),
+            ("[timing]", "[timing]\npackage_retry_ms = 0"),
         ] {
             let input = TEMPLATE.replace(from, to);
             assert_ne!(input, TEMPLATE);

@@ -12,7 +12,7 @@ Use `target/debug/pluginctl verify --dir PACKAGE --repo CHECKOUT` to verify a co
 
 ## Plugin package versions
 
-v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT, protobuf and host code are unchanged, so the gateway binary behaves as in v0.8.0. Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
+v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT and protobuf are unchanged, and guest execution behaves as in v0.8.0. The gateway's startup, package loading and schema check do change: see [Package loading](#package-loading) and the schema rule under [upgrading](#upgrading-and-schema-versions). Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
 
 | Plugin packages | Allowed hosts |
 | --- | --- |
@@ -57,6 +57,7 @@ Choose the [mTLS example](config/development.example.toml) or the [Kubernetes pl
 | `allow_uncommitted` | Permits development packages built from uncommitted sources. Defaults to false. Production rejects enabled development switches and the local KMS. |
 | `egress_ca_file`, `egress_proxy` | Optional plugin HTTPS trust bundle and trusted plugin CONNECT proxy in `host:port` form. Both proxy settings accept Kubernetes Service DNS names, IPv4 and bracketed IPv6. The gateway resolves the proxy at connection time and permits private proxy addresses. With a proxy, the gateway sends `CONNECT <URL hostname>:<explicit or default port>`. The proxy owns DNS resolution, host allowlisting and destination address policy. TLS still verifies the URL hostname. Direct connections use local DNS and check every returned address before connecting. The default trust store uses Mozilla roots. |
 | `timing.heartbeat_ms`, `timing.fence_ms` | Defaults of 3,000 and 30,000 ms. Heartbeats accept 50–60,000 ms. The fence threshold must be at least three heartbeats and at most 600,000 ms. |
+| `timing.package_retry_ms` | Default of 60,000 ms. Interval for retrying packages that failed to load. Must be positive. |
 
 For verification, set `role = "verification"` and `allowed_peers = ["reconciliation"]`. Give it independent storage, a KEK and a listener address. Configure its verification certificate for mTLS or map the reconciliation ServiceAccount to its namespace for plaintext. Start either instance with the same command.
 
@@ -91,6 +92,10 @@ For each trade or verification instance, provision a schema owned by the migrati
 | `operations`, `attempts` | SELECT, INSERT, UPDATE | Journal dispatches and receipts, recover operations and read sealed evidence |
 
 Schema 2 uses no sequences. The Job adds the listed privileges to the role's existing grants. Provision a dedicated application login with the intended baseline privileges.
+
+#### Upgrading and schema versions
+
+A gateway serves a database at its own schema version. It also serves a newer one when every migration newer than its own recorded, in the `min_reader` column of its `gateway_migrations` row, a version no higher than the gateway's. No migration records it yet, and a missing or NULL value means the migration's own version, so a newer database is refused until one does. On an accepted newer database, `migrate` applies no migration, reapplies the grants and reports the database's version, so a rolled-back release's Job succeeds. It fails without changes on any other newer database, and an older one still needs `migrate`.
 
 **Upgrading from v0.7.0 or earlier.** Keep the original schema, gateway role and KEK, and run the migration before the first v0.8.0 start. In production, run the migration Job with the existing table owner and pass the new application login with `--app-role`; it installs the grants and preserves the sealed fingerprint key. In development, run the same command, or set `migrate_on_start = true` as the development example does (the Kubernetes example uses the Job). Any database last started by an earlier gateway release reports schema 2, but a database created or restored by other means can report schema 1 (seen on a local development stack). v0.8.0 refuses to serve until such a database is migrated, so do not skip the migration on upgrade. To migrate a single-login development database explicitly, omit `--app-role` and leave startup migration disabled.
 
@@ -135,7 +140,7 @@ Cloud KMS primary key-version rotation requires no file change. Keep the KMS ver
 
 ### Service lifecycle
 
-Startup validates configuration and the selected identity material, checks the schema version, then reads the singleton gateway identity. On first start it seals a fresh fingerprint key, inserts it with conflict handling, and reads back the stored row. Concurrent replicas use the same winning key. Each replica checks the stored gateway role and opens the key before registering its executor, starting maintenance and loading components. Listener mTLS files are reread every 30 seconds. A changed bundle must validate as a whole and preserve its authentication usages before new handshakes adopt it. Established connections keep their original peer identity.
+Startup validates configuration and the selected identity material, checks the schema version, then reads the singleton gateway identity. On first start it seals a fresh fingerprint key, inserts it with conflict handling, and reads back the stored row. Concurrent replicas use the same winning key. Each replica checks the stored gateway role and opens the key before loading components, registering its executor and starting maintenance. Listener mTLS files are reread every 30 seconds. A changed bundle must validate as a whole and preserve its authentication usages before new handshakes adopt it. Established connections keep their original peer identity.
 
 SIGTERM closes admission and allows up to 75 seconds for active RPCs and detached journal workers to finish. Once the executor requires restart, new requests receive Unavailable while the listener drains, and the process exits unsuccessfully. Run under a supervisor that starts a new process identity on failure. The new executor seals a previously dispatched, interrupted operation as UNKNOWN with `dispatch_interrupted`. An operation without a dispatch marker can execute when its owner retries the original key.
 
@@ -144,3 +149,9 @@ The gateway opens the upstream connection before it journals a dispatch. A URL o
 StoreCredentials returns an immutable reference and a digest. RegisterPackage requires the approved digests computed by replay. GetExchange returns authenticated evidence to the original caller. Callback screening fingerprints all stored credential values, including registered public keys. A callback reflecting one of these values can therefore produce `secret_leak` and quarantined evidence. The caller still receives the exchange ID and digest.
 
 Run `make integration` with `AIPAY_TEST_DATABASE_URL` in the environment for PostgreSQL-backed service tests and real-process mTLS and projected-token acceptance. The test database login must be able to create disposable schemas and application logins. The tests use generated certificates and keys, and loopback HTTP simulators.
+
+### Package loading
+
+Startup loads every ready package and never changes a package's registration. A database error while listing or reading packages fails startup without writing to `packages`, so the supervisor retries. A package that cannot be decoded, verified or compiled is marked unavailable in that process only: the gateway prints `gateway event package_unavailable package=<digest>`, keeps serving the other packages, answers operations on the marked one with NOT_SENT and `package_unavailable`, and retries it every `timing.package_retry_ms`. A later success prints `package_recovered`, and a new registration of the same package also clears the mark. The same applies to a package first read during an operation. Releases up to v0.8.0 instead stored `ready=false` after any such error, and that value stays until the package is registered again under a new idempotency key.
+
+The exact Rust and wasm-tools versions are an admission rule: ReplayPackage, RegisterPackage and `pluginctl build`, `package` and `verify` refuse other versions. Loading a package that is already registered requires only well-formed versions, so a toolchain upgrade does not disable packages registered earlier.

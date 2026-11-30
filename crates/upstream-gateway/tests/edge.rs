@@ -1,3 +1,5 @@
+#[path = "support/catalog.rs"]
+mod catalog;
 mod support;
 use anyhow::{Context, Result, ensure};
 use prost::Message;
@@ -106,9 +108,11 @@ fn production_migration_requires_verified_database_tls() -> Result<()> {
 async fn serve_requires_the_expected_schema() -> Result<()> {
     instances(&["trade"], async |rows| {
         let instance = &mut rows[0];
-        let config =
-            std::fs::read_to_string(instance.config())?.replace("migrate_on_start=true", "");
-        std::fs::write(instance.config(), config)?;
+        let config = std::fs::read_to_string(instance.config())?;
+        std::fs::write(
+            instance.config(),
+            config.replace("migrate_on_start=true", ""),
+        )?;
         let owner = instance.db.get().await?;
         for (sql, actual) in [
             ("", "none (unmigrated)"),
@@ -118,12 +122,43 @@ async fn serve_requires_the_expected_schema() -> Result<()> {
                 "1",
             ),
             ("INSERT INTO gateway_migrations VALUES (3)", "3"),
+            (
+                "ALTER TABLE gateway_migrations ADD COLUMN min_reader integer;
+              UPDATE gateway_migrations SET min_reader=3 WHERE version=3",
+                "3",
+            ),
+            (
+                "UPDATE gateway_migrations SET min_reader=2 WHERE version=3;
+              INSERT INTO gateway_migrations(version) VALUES (4)",
+                "4",
+            ),
         ] {
             owner.batch_execute(sql).await?;
             let error = instance.startup_error().await?;
             ensure!(error.contains(&format!("database schema version {actual}, expected 2")));
             ensure!(error.contains("run upstream-gateway migrate"));
         }
+        // Start with both real migrations, then roll this binary back onto a readable schema.
+        owner.batch_execute("DROP TABLE gateway_migrations").await?;
+        ensure!(instance.command(&["migrate"]).output()?.status.success());
+        owner
+            .batch_execute(
+                "ALTER TABLE gateway_migrations ADD COLUMN min_reader integer;
+            INSERT INTO gateway_migrations VALUES (3, 2)",
+            )
+            .await?;
+        let history = "SELECT array_agg(xmin::text ORDER BY version) FROM gateway_migrations";
+        let before: Vec<String> = owner.query_one(history, &[]).await?.get(0);
+        std::fs::write(instance.config(), config)?;
+        instance.start().await?.check_serving().await?;
+        instance.stop(true).await?;
+        ensure!(
+            owner
+                .query_one(history, &[])
+                .await?
+                .get::<_, Vec<String>>(0)
+                == before
+        );
         Ok(())
     })
     .await
@@ -153,20 +188,22 @@ async fn owner_migrates_application_login_serves() -> Result<()> {
             .await?;
         ensure!(absent.get::<_, bool>(0));
 
-        let migrate = || -> Result<()> {
+        let migrate = |version: i32| -> Result<()> {
             let output = instance
                 .command(&["migrate", "--app-role", &role])
                 .output()?;
             ensure!(output.status.success());
-            ensure!(output.stdout == b"schema version 2, grants applied\n");
+            ensure!(
+                output.stdout == format!("schema version {version}, grants applied\n").as_bytes()
+            );
             Ok(())
         };
-        migrate()?;
+        migrate(2)?;
         let history = "SELECT array_agg(version ORDER BY version),
                               array_agg(xmin::text ORDER BY version) FROM gateway_migrations";
         let first = owner.query_one(history, &[]).await?;
         ensure!(first.get::<_, Vec<i32>>(0) == [1, 2]);
-        migrate()?;
+        migrate(2)?;
         let second = owner.query_one(history, &[]).await?;
         ensure!(first.get::<_, Vec<i32>>(0) == second.get::<_, Vec<i32>>(0));
         ensure!(first.get::<_, Vec<String>>(1) == second.get::<_, Vec<String>>(1));
@@ -187,7 +224,40 @@ async fn owner_migrates_application_login_serves() -> Result<()> {
             )
             .await?;
         ensure!(!can_insert.get::<_, bool>(0));
-        migrate()?;
+        owner
+            .batch_execute(
+                "ALTER TABLE gateway_migrations ADD COLUMN min_reader integer;
+            INSERT INTO gateway_migrations VALUES (3, 2);
+            CREATE TABLE later_table (id integer)",
+            )
+            .await?;
+        let before = owner.query_one(history, &[]).await?;
+        let structure = catalog::snapshot(&owner).await?;
+        let failed = instance
+            .command(&["migrate", "--app-role", &role])
+            .output()?;
+        ensure!(!failed.status.success());
+        ensure!(
+            String::from_utf8(failed.stderr)?
+                .contains("tables without an application grant: later_table")
+        );
+        assert_eq!(catalog::snapshot(&owner).await?, structure);
+        owner
+            .batch_execute(&format!("GRANT SELECT ON later_table TO {role}"))
+            .await?;
+        migrate(3)?;
+        assert_eq!(catalog::snapshot(&owner).await?, structure);
+        let after = owner.query_one(history, &[]).await?;
+        ensure!(before.get::<_, Vec<i32>>(0) == [1, 2, 3]);
+        ensure!(before.get::<_, Vec<i32>>(0) == after.get::<_, Vec<i32>>(0));
+        ensure!(before.get::<_, Vec<String>>(1) == after.get::<_, Vec<String>>(1));
+        let grant = owner
+            .query_one(
+                "SELECT has_table_privilege($1::name, 'credentials', 'INSERT')",
+                &[&role],
+            )
+            .await?;
+        ensure!(grant.get::<_, bool>(0));
 
         let app_pool = upstream_gateway::pool(app_url.parse()?)?;
         let app = app_pool.get().await?;

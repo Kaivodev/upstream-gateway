@@ -4,12 +4,16 @@ use std::{path::Path, str::FromStr};
 use tokio_postgres::error::SqlState;
 use tonic::Status;
 
+// An additive migration may record the oldest compatible binary schema version in
+// its row's integer min_reader column. An omitted or NULL value requires its own version.
 const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../migrations/001_gateway.sql")),
     (2, include_str!("../migrations/002_audit_times.sql")),
 ];
 const VERSION: i32 = MIGRATIONS.last().unwrap().0;
-const READ_VERSION: &str = "SELECT max(version) FROM gateway_migrations";
+const READ_VERSION: &str = "SELECT max(version),
+    max(COALESCE((to_jsonb(m)->>'min_reader')::integer, version)) FILTER (WHERE version > $1)
+    FROM gateway_migrations m";
 
 /// A plain PostgreSQL identifier suitable for a quoted grant target.
 pub struct AppRole(String);
@@ -33,8 +37,7 @@ impl FromStr for AppRole {
 /// Apply the schema as its owner. Only the database settings and CA are needed.
 pub async fn migrate(path: &Path, app_role: Option<&AppRole>) -> anyhow::Result<i32> {
     let pool = StartupConfig::migration_pool(path)?;
-    apply(&pool, app_role).await?;
-    Ok(VERSION)
+    Ok(apply(&pool, app_role).await?)
 }
 
 fn mismatch(actual: Option<i32>) -> Status {
@@ -44,20 +47,31 @@ fn mismatch(actual: Option<i32>) -> Status {
     ))
 }
 
+fn readable_version(row: tokio_postgres::Row) -> Result<Option<i32>, Status> {
+    let version = row.get(0);
+    if row
+        .get::<_, Option<i32>>(1)
+        .is_some_and(|min| min > VERSION)
+    {
+        return Err(mismatch(version));
+    }
+    Ok(version)
+}
+
 pub(crate) async fn require_current(pool: &Pool) -> Result<(), Status> {
     let c = pool.get().await.db()?;
-    let version = match c.query_one(READ_VERSION, &[]).await {
-        Ok(row) => row.get(0),
+    let version = match c.query_one(READ_VERSION, &[&VERSION]).await {
+        Ok(row) => readable_version(row)?,
         Err(e) if e.code() == Some(&SqlState::UNDEFINED_TABLE) => None,
         Err(e) => return Err(e).db(),
     };
-    if version != Some(VERSION) {
+    if version.is_none_or(|v| v < VERSION) {
         return Err(mismatch(version));
     }
     Ok(())
 }
 
-pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<(), Status> {
+pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<i32, Status> {
     let mut c = pool.get().await.db()?;
     let tx = c
         .build_transaction()
@@ -82,8 +96,8 @@ pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<(),
     tx.batch_execute("CREATE TABLE IF NOT EXISTS gateway_migrations (version integer PRIMARY KEY)")
         .await
         .db()?;
-    let version: Option<i32> = tx.query_one(READ_VERSION, &[]).await.db()?.get(0);
-    if version.is_some_and(|v| !MIGRATIONS.iter().any(|&(n, _)| n == v)) {
+    let version = readable_version(tx.query_one(READ_VERSION, &[&VERSION]).await.db()?)?;
+    if version.is_some_and(|v| v < VERSION && !MIGRATIONS.iter().any(|&(n, _)| n == v)) {
         return Err(mismatch(version));
     }
     for &(n, sql) in MIGRATIONS {
@@ -139,5 +153,6 @@ pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<(),
             )));
         }
     }
-    tx.commit().await.db()
+    tx.commit().await.db()?;
+    Ok(version.unwrap_or(0).max(VERSION))
 }

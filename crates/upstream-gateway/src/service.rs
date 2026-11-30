@@ -43,6 +43,9 @@ impl Mode {
 pub trait Events: Send + Sync {
     fn alert(&self, code: &'static str);
     fn log(&self, event: &serde_json::Value);
+    fn package_event(&self, code: &'static str, digest: &str) {
+        self.log(&serde_json::json!({"event": code, "package": digest}));
+    }
     fn authentication_rejected(&self, reason: &'static str, method: &str) {
         self.log(&serde_json::json!({"reason": reason, "method": method}));
     }
@@ -59,6 +62,10 @@ pub trait Events: Send + Sync {
 }
 #[derive(Clone)]
 pub struct Gateway(pub(crate) Arc<Inner>);
+pub(crate) enum PackageState {
+    Loaded(Arc<Loaded>),
+    Unavailable,
+}
 pub(crate) struct Inner {
     pub pool: Pool,
     pub role: Role,
@@ -69,7 +76,7 @@ pub(crate) struct Inner {
     pub workers: tokio::sync::watch::Sender<usize>,
     pub lifecycle: tokio::sync::watch::Sender<health::Lifecycle>,
     pub host: Arc<Host>,
-    pub cache: RwLock<HashMap<Vec<u8>, Arc<Loaded>>>,
+    pub cache: RwLock<HashMap<Vec<u8>, PackageState>>,
     pub executor: String,
     transport: Arc<dyn Transport>,
     pub events: Arc<dyn Events>,
@@ -130,6 +137,29 @@ impl Gateway {
             .await
             .db()?
             .map_err(|_| Status::internal("host unavailable"))?;
+        let host = Arc::new(host);
+        let c = pool.get().await.db()?;
+        let rows = c
+            .query(
+                "SELECT digest FROM packages WHERE ready AND (NOT EXISTS (SELECT 1 FROM
+         revocations r WHERE r.digest=packages.digest) OR $1)",
+                &[&(role == Role::Trade)],
+            )
+            .await
+            .db()?;
+        drop(c);
+        let mut cache = HashMap::new();
+        for row in rows {
+            let digest: Vec<u8> = row.try_get(0).db()?;
+            if let Some(state) = Self::load_package(&pool, &host, &digest, false).await? {
+                cache.insert(digest, state);
+            }
+        }
+        for (digest, state) in &cache {
+            if matches!(state, PackageState::Unavailable) {
+                events.package_event("package_unavailable", &upstream_host::package::hex(digest));
+            }
+        }
         let executor = Uuid::now_v7().to_string();
         let g = Self(Arc::new(Inner {
             pool,
@@ -142,8 +172,8 @@ impl Gateway {
             timing,
             workers: tokio::sync::watch::channel(0).0,
             lifecycle: tokio::sync::watch::channel(health::Lifecycle::Serving).0,
-            host: Arc::new(host),
-            cache: Default::default(),
+            host,
+            cache: RwLock::new(cache),
             executor,
             #[cfg(test)]
             unconfirm: Default::default(),
@@ -174,32 +204,15 @@ impl Gateway {
                 }
             });
         }
-        let c = g.0.pool.get().await.db()?;
-        let rows = c
-            .query(
-                "SELECT digest FROM packages WHERE ready AND (NOT EXISTS (SELECT 1 FROM
-         revocations r WHERE r.digest=packages.digest) OR $1)",
-                &[&(role == Role::Trade)],
-            )
-            .await
-            .db()?;
-        drop(c);
-        for row in rows {
-            let digest: Vec<u8> = row.get(0);
-            if g.load_package(&digest).await.is_err() {
-                let mut c = g.0.pool.get().await.db()?;
-                let tx = c.transaction().await.db()?;
-                tx.execute(
-                    "UPDATE packages SET ready=false WHERE digest=$1",
-                    &[&digest],
-                )
-                .await
-                .db()?;
-                tx.commit().await.db()?;
-                g.0.events.alert("package_unavailable");
-            }
-        }
         g.maintain().await?;
+        let weak = Arc::downgrade(&g.0);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(timing.package_retry_ms)).await;
+                let Some(inner) = weak.upgrade() else { break };
+                Self(inner).retry_packages().await;
+            }
+        });
         Ok(g)
     }
     /// A fenced executor needs a fresh process identity to accept new work.
@@ -319,12 +332,8 @@ impl Gateway {
             if let Some(code) = retry_storage(|| self.availability(digest, lease.blocked)).await? {
                 return Ok(Outcome::failure(code));
             }
-            let p = match retry_storage(|| self.load_package(digest)).await {
-                Ok(p) => p,
-                Err(status) if status.code() == tonic::Code::FailedPrecondition => {
-                    return Ok(Outcome::failure("package_unavailable"));
-                }
-                Err(s) => return Err(s),
+            let Some(p) = self.cached_package(digest, false).await? else {
+                return Ok(Outcome::failure("package_unavailable"));
             };
             if let Some(code) = retry_storage(|| lease.select(self, digest)).await? {
                 return Ok(Outcome::failure(code));
@@ -528,7 +537,7 @@ business!(
     true
 );
 
-async fn retry_storage<T, F: Future<Output = Result<T, Status>>>(
+pub(crate) async fn retry_storage<T, F: Future<Output = Result<T, Status>>>(
     mut operation: impl FnMut() -> F,
 ) -> Result<T, Status> {
     tokio::time::timeout(Duration::from_secs(10), async {
