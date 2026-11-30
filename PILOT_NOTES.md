@@ -593,3 +593,30 @@ The owner runs `upstream-gateway migrate --config <path> --app-role <name>`. The
 ## v0.8.0 upgrade note (2026-11-26)
 
 - A local development stack database reported schema version 1 when v0.8.0 first started, so the gateway refused it with the "run upstream-gateway migrate" message. The README upgrade section now requires running the migration (or `migrate_on_start` in development) before the first v0.8.0 start. servicekit's native and Compose gateway configs set `migrate_on_start = true`.
+
+## v0.9.0
+
+v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT, protobuf and host code are unchanged, so the gateway binary behaves as in v0.8.0. Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
+
+| Plugin packages | Allowed hosts |
+| --- | --- |
+| `sim_form_md5` 0.3.2, `sim_form_md5_verify` 0.3.2, `sim_json_rsa` 0.3.2, `sim_json_rsa_verify` 0.3.2 | `127.0.0.1`, `sim.beta.012100.xyz`, `upstream-sim.kaivo-beta-sim.svc.cluster.local`, `upstream-sim.kaivo-dev-sim.svc.cluster.local`, `upstream-sim.kaivo-sim.svc.cluster.local` |
+| `epay_v1` 0.4.1, `epay_v1_verify` 0.3.1 | `127.0.0.1`, `niuniuapi.qihongmy.cn`, `upstream-sim.kaivo-dev-sim.svc.cluster.local`, `upstream-sim.kaivo-sim.svc.cluster.local` |
+
+- `make bindings` and `git diff --exit-code -- guest/sdk/src` passed on aarch64-apple-darwin with Rust 1.99.1. `make check plugins replay repro` passed all standard checks and all 101 replay cases, and reproduced all six complete packages byte for byte across two independent paths.
+- The default `make deny vet` stopped at the read-only advisory database lock. The documented frozen fallback passed advisories, bans, licenses and sources for both workspaces with their existing policies, a temporary lock directory and RustSec snapshot `c9f6c91a44dbad9d71742329e9df061279f9c4be`. The host reported duplicate-version warnings. Guest vet passed with `--locked --frozen` and 12 fully audited packages.
+- `make bench calibrate stress` ran alone and passed for all six plugins. Across 100 iterations per plugin, operation p99 ranged from 107,042 to 1,347,500 ns. All peaked at 1,179,648 guest bytes. The largest calibrated step used 24,152,683 fuel for `sim_form_md5`. Each plugin produced 16 concurrent reports identical to its serial replay.
+- Live DNS, cluster egress, package publication and order routing were outside this local run. The separate PostgreSQL integration suite was not run. The standard suite skipped 17 database-backed service tests and 17 real-process edge tests.
+
+An archive of `c1f3a79` and a copy with the package changes were built and packaged in separate temporary directories with the same builder and `uncommitted` provenance. The candidate packages matched the working checkout byte for byte. In every packaged manifest, exactly `domains`, `version` and `build.source_tree_sha256` differed. Every fixture path and byte matched.
+
+Three component digests changed. Rebuilding the baseline with only the plugin Cargo version bumps and guest lockfile changes reproduced all three new components byte for byte. Only the main core module's function, element and code sections changed. In `sim_form_md5`, `sim_json_rsa` and `sim_json_rsa_verify`, respectively, 55, 56 and 23 function definitions moved. Restoring their order and remapping direct calls and element-table indices made the complete component disassemblies identical. All custom sections, including metadata, were byte-identical.
+
+| Plugin | Fixtures | Component SHA-256 at `c1f3a79` | Component SHA-256 at v0.9.0 | Fixture-set SHA-256 in both builds |
+| --- | ---: | --- | --- | --- |
+| `sim_form_md5` | 30 | `308169a050fe34660ee58c85f538f10d1369b250171476ed8e727bbecdd03db1` | `4576b180aee36d2a6d0e68602dbaf7d3901bfc79c28217c3af620d80ddd4d6a9` | `6fa220ad2cc0ca5787c6a9ad07e480e227172f715d24687ac664cf05fdd3104f` |
+| `sim_form_md5_verify` | 10 | `32ff97d5f420bfdb65da48b1f491c3972ba54f6a2569e2dc763f60d6dd795513` | `32ff97d5f420bfdb65da48b1f491c3972ba54f6a2569e2dc763f60d6dd795513` | `fe1720960f3109f0dca94972b4645e6c25b0bcebed537285bc850a7cd4dcf5c0` |
+| `sim_json_rsa` | 30 | `65319b01b15532c9f38a24cb58e8172c8d380222f7c15cee8eeb8d9ecb064a9b` | `02b5a8db6dad51e3ee4f41dd188a236a80bb44788245a9d9c00ca0e8487c5fb6` | `0825720e59c8a58ec16fa62dd84fdeaf5f09de287905f269ae750b92440a50f4` |
+| `sim_json_rsa_verify` | 10 | `00bd464344627cc311d08d1a010d5cbced238e0b823b47edc66d9a09f6eb5fb2` | `3990090cae96d82d6f3be180146b84214504089829a3cf45eff72b4f1fa50faf` | `ea422021b85216fa141fe26337158f0d39278b9a77b64460dfe143186b58d262` |
+| `epay_v1` | 15 | `d57a4bdded2fe2d00a4fc19962c8bfa4f7c2d4e779da2b39b658c6b59ec3ea3f` | `d57a4bdded2fe2d00a4fc19962c8bfa4f7c2d4e779da2b39b658c6b59ec3ea3f` | `d89cfbe559ff030c4f0f7186074378470eab79fe6b924d0675fa598d1d66ee0d` |
+| `epay_v1_verify` | 6 | `a8a42bfd1ba7d894411808b434af51b969ce448bc425d6efe5862f1537731db5` | `a8a42bfd1ba7d894411808b434af51b969ce448bc425d6efe5862f1537731db5` | `1c0d9669ff7025629d37be02117f98003c4664c831134a1bc749628b0302d4ba` |

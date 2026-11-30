@@ -10,6 +10,15 @@ To refresh the vendored contract, set `PROTOBUF_DIR` to a protobuf checkout and 
 
 Use `target/debug/pluginctl verify --dir PACKAGE --repo CHECKOUT` to verify a committed package. Host callers provide a role, credentials and a deadline-aware transport. See [PILOT_NOTES.md](PILOT_NOTES.md) for measured limits, audit status and remaining work.
 
+## Plugin package versions
+
+v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT, protobuf and host code are unchanged, so the gateway binary behaves as in v0.8.0. Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
+
+| Plugin packages | Allowed hosts |
+| --- | --- |
+| `sim_form_md5` 0.3.2, `sim_form_md5_verify` 0.3.2, `sim_json_rsa` 0.3.2, `sim_json_rsa_verify` 0.3.2 | `127.0.0.1`, `sim.beta.012100.xyz`, `upstream-sim.kaivo-beta-sim.svc.cluster.local`, `upstream-sim.kaivo-dev-sim.svc.cluster.local`, `upstream-sim.kaivo-sim.svc.cluster.local` |
+| `epay_v1` 0.4.1, `epay_v1_verify` 0.3.1 | `127.0.0.1`, `niuniuapi.qihongmy.cn`, `upstream-sim.kaivo-dev-sim.svc.cluster.local`, `upstream-sim.kaivo-sim.svc.cluster.local` |
+
 ## Gateway service
 
 Run one gateway instance per role. Give each instance its own database or PostgreSQL schema, KEK, service identity and outbound network policy. The gateway returns protocol facts, dispatch counts and encrypted exchange evidence. On QueryPayment, a REJECTED result with upstream code `not_found` means the upstream explicitly reported that the order does not exist. Payment and reconciliation own approval, settlement and order state.

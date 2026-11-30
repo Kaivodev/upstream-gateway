@@ -1,10 +1,13 @@
 {
   "type": "payment",
   "code": "sim_form_md5",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "abi_version": 3,
   "domains": [
     "127.0.0.1",
+    "sim.beta.012100.xyz",
+    "upstream-sim.kaivo-beta-sim.svc.cluster.local",
+    "upstream-sim.kaivo-dev-sim.svc.cluster.local",
     "upstream-sim.kaivo-sim.svc.cluster.local"
   ],
   "secrets": {
