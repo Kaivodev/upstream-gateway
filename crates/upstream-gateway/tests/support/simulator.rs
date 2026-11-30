@@ -5,7 +5,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::{Response, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
-use kaivo_upstream_sdk::form;
+use plugin_host::form;
 use plugin_host::{
     package::Package,
     replay::{Ephemeral, TestCredentials},

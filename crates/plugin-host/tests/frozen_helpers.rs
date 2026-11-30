@@ -1,6 +1,6 @@
 //! Host-facing v3 values used in request validation and replay projections.
-use kaivo_upstream_sdk::{form, time, valid_money};
 use plugin_host::json::{canonical, object, projected_len};
+use plugin_host::{form, time, valid_money};
 use serde_json::json;
 
 #[test]

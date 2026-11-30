@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::fmt::Write;
 pub fn object(b: &[u8]) -> Result<Value> {
-    kaivo_upstream_sdk::json::object(b).context("invalid strict JSON object")
+    crate::abi::v3::values::json::object(b).context("invalid strict JSON object")
 }
 pub fn decode<T: DeserializeOwned>(b: &[u8]) -> Result<T> {
     Ok(serde_json::from_value(object(b)?)?)

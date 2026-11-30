@@ -5,7 +5,6 @@ WORKDIR /build
 RUN cargo install --locked wasm-tools@1.263.0
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
-COPY guest/sdk/ guest/sdk/
 COPY wit/ wit/
 COPY proto/ proto/
 RUN cargo fetch --locked

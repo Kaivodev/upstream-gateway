@@ -23,7 +23,7 @@ impl Scanner {
     pub fn add(&mut self, b: &[u8]) {
         self.0.push(Zeroizing::new(b.to_vec()));
         // Upstreams can reflect the exact encoded query or form bytes they received.
-        let escaped = Zeroizing::new(kaivo_upstream_sdk::form::query_escape(b).into_bytes());
+        let escaped = Zeroizing::new(crate::abi::v3::values::form::query_escape(b).into_bytes());
         if escaped.as_slice() != b {
             self.0.push(escaped);
         }
@@ -390,7 +390,7 @@ impl imports::Host for State {
             .env
             .now(self.deadline, &self.cancel)
             .ok()
-            .filter(|t| kaivo_upstream_sdk::time::valid(*t))
+            .filter(|t| crate::abi::v3::values::time::valid(*t))
         else {
             return self.fail("host_service");
         };

@@ -1,5 +1,6 @@
 //! Deterministic offline replay. Only credential resolution and signature generation
 //! are replaceable. Requests, recorded config, clock and entropy are owned here.
+use crate::abi::v3::values::{form, time};
 use crate::{
     abi::v3::{
         execute::{Execution, headers_from, headers_value, request_value},
@@ -12,7 +13,6 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::prelude::*;
-use kaivo_upstream_sdk::{form, time};
 use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use serde::Deserialize;
 use serde_json::{Value, json};

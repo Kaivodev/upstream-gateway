@@ -1051,14 +1051,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kaivo-upstream-sdk"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1459,7 +1451,6 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac",
- "kaivo-upstream-sdk",
  "md-5",
  "memchr",
  "rsa",
@@ -1480,7 +1471,6 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "getrandom 0.4.3",
- "kaivo-upstream-sdk",
  "md-5",
  "plugin-host",
  "serde",
@@ -2548,7 +2538,6 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "kaivo-upstream-sdk",
  "libc",
  "md-5",
  "num-bigint",

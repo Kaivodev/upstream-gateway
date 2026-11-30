@@ -1,6 +1,6 @@
 //! Decoded fields and the original byte range of an EPay query signature.
+use crate::abi::v3::values::form;
 use anyhow::{Context, Result, ensure};
-use kaivo_upstream_sdk::form;
 use std::{collections::BTreeMap, ops::Range};
 
 pub struct SignedQuery<'a> {

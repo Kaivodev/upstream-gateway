@@ -1,6 +1,6 @@
 use crate::abi::v3::types::{Headers, HttpRequest};
+use crate::abi::v3::values::time::Timestamp;
 use anyhow::{Result, bail};
-use kaivo_upstream_sdk::time::Timestamp;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,

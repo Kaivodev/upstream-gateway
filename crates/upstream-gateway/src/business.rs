@@ -51,7 +51,7 @@ fn order(
         return Err(invalid());
     }
     let m = money.ok_or_else(invalid)?;
-    if !kaivo_upstream_sdk::valid_money(&m.amount, &m.currency) || m.amount == "0" {
+    if !plugin_host::valid_money(&m.amount, &m.currency) || m.amount == "0" {
         return Err(invalid());
     }
     e.string(order);
@@ -302,7 +302,7 @@ impl Outcome {
         fn time(v: &Value) -> Result<Option<prost_types::Timestamp>, Status> {
             v.as_str()
                 .map(|s| {
-                    kaivo_upstream_sdk::time::parse(s)
+                    plugin_host::time::parse(s)
                         .map(|(seconds, n)| prost_types::Timestamp {
                             seconds,
                             nanos: n as i32,

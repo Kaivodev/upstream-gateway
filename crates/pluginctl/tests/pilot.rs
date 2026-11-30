@@ -335,10 +335,7 @@ impl Transport for Services {
         let mut body = Vec::new();
         let mut headers = vec![];
         if matches!(self.mode.as_str(), "reflect_query" | "reflect_form") {
-            let expected = format!(
-                "key={}",
-                kaivo_upstream_sdk::form::query_escape(&self.material)
-            );
+            let expected = format!("key={}", plugin_host::form::query_escape(&self.material));
             assert!(request.url.split_once('?').unwrap().1 == expected);
             assert!(request.body == expected.as_bytes());
             if self.mode == "reflect_query" {

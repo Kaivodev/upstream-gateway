@@ -6,13 +6,13 @@ mod transport;
 use anyhow::{Context, Result, ensure};
 use base64::prelude::*;
 use http::{Callback, Simulator, TIMEOUT};
-use kaivo_upstream_sdk::{form, time};
 use plugin_host::{
     environment::{Cancellation, Environment},
     execute::Execution,
     package::{Package, entry_path},
     replay::{Fixture, Replay, Scanner, SeedStream, TestCredentials},
 };
+use plugin_host::{form, time};
 use serde::Serialize;
 use serde_json::Value;
 use std::{

@@ -4,7 +4,6 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 use base64::prelude::*;
-use kaivo_upstream_sdk::{form, time};
 use md5::{Digest, Md5};
 use plugin_host::{
     engine::{Host, Options},
@@ -12,6 +11,7 @@ use plugin_host::{
     package::{Package, hex},
     replay::{MARK, Scanner, SeedStream, SignedQuery, TestCredentials},
 };
+use plugin_host::{form, time};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,

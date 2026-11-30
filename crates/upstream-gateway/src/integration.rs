@@ -12,7 +12,7 @@ use super::{
 use anyhow::{Result, ensure};
 use base64::prelude::*;
 use deadpool_postgres::Pool;
-use kaivo_upstream_sdk::form;
+use plugin_host::form;
 use plugin_host::{
     environment::{Cancellation, CapturedResponse, Connection, Dispatch, Incoming, Transport},
     package::{Package, hex},
