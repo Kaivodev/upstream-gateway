@@ -1,17 +1,17 @@
 use super::{
-    engine::{Host, Options},
     http, json,
     package::*,
     replay::{Fixture, SeedStream},
     state::Scanner,
 };
+use crate::engine::{Host, Options};
 use base64::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-pub(super) fn manifest() -> Value {
+pub(crate) fn manifest() -> Value {
     let mut v = json::object(include_bytes!(
-        "../../../guest/plugins/sim_form_md5/manifest.json"
+        "../../../../../guest/plugins/sim_form_md5/manifest.json"
     ))
     .unwrap();
     v["build"] = json!({"rust_version":RUST_VERSION,"wasm_tools_version":WASM_TOOLS_VERSION,"target":"wasm32-unknown-unknown","source_commit":"uncommitted","source_tree_sha256":"0".repeat(64)});
@@ -41,7 +41,7 @@ fn strict_and_canonical() {
 }
 #[test]
 fn admission_toolchain_matches_build_config() {
-    let config = json::object(include_bytes!("../../../build-config.json")).unwrap();
+    let config = json::object(include_bytes!("../../../../../build-config.json")).unwrap();
     assert_eq!(RUST_VERSION, config["rust_version"]);
     assert_eq!(WASM_TOOLS_VERSION, config["wasm_tools_version"]);
 }
@@ -225,8 +225,9 @@ fn entropy_and_fixtures() {
             .finalize();
         assert_eq!(out[i * 32..i * 32 + 32], expected[..])
     }
-    let fixture =
-        include_bytes!("../../../guest/plugins/sim_form_md5/fixtures/query_payment_timeout.json");
+    let fixture = include_bytes!(
+        "../../../../../guest/plugins/sim_form_md5/fixtures/query_payment_timeout.json"
+    );
     assert!(Fixture::decode(fixture).is_ok());
     let mut bad = json::object(fixture).unwrap();
     bad["exchanges"][0]["error"] = json!("other");
@@ -234,8 +235,9 @@ fn entropy_and_fixtures() {
 }
 #[test]
 fn unpaid_closed_is_optional_and_requires_query_closure_evidence() {
-    let fixture =
-        include_bytes!("../../../guest/plugins/epay_v1/fixtures/query_payment_unpaid_closed.json");
+    let fixture = include_bytes!(
+        "../../../../../guest/plugins/epay_v1/fixtures/query_payment_unpaid_closed.json"
+    );
     assert!(Fixture::decode(fixture).is_ok());
     assert!(!super::replay::required_scenarios("query_payment").contains(&"unpaid_closed"));
     let original = json::object(fixture).unwrap();
@@ -294,9 +296,11 @@ fn exact_component_surface() {
 #[test]
 fn cryptographic_imports() {
     use crate::{
+        abi::v3::{
+            imports::{Host as _, Part},
+            state::State,
+        },
         environment::{Cancellation, Environment},
-        imports::{Host as _, Part},
-        state::State,
     };
     use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
     use std::{
@@ -399,7 +403,7 @@ fn component_rejects_small_predecoded_private_key() {
         fn record_attempt(
             &self,
             _: usize,
-            _: &crate::types::HttpRequest,
+            _: &crate::abi::v3::types::HttpRequest,
             _: Option<&crate::environment::CapturedResponse>,
             _: &str,
         ) -> anyhow::Result<()> {
@@ -444,7 +448,7 @@ fn component_memory_and_transfer_errors() {
         fn record_attempt(
             &self,
             _: usize,
-            _: &crate::types::HttpRequest,
+            _: &crate::abi::v3::types::HttpRequest,
             _: Option<&crate::environment::CapturedResponse>,
             _: &str,
         ) -> anyhow::Result<()> {

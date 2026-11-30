@@ -1,4 +1,4 @@
-use crate::types::{Headers, HttpRequest};
+use crate::abi::v3::types::{Headers, HttpRequest};
 use anyhow::{Result, bail};
 use kaivo_upstream_sdk::time::Timestamp;
 use serde_json::Value;

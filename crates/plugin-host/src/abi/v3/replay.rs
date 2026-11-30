@@ -1,12 +1,14 @@
 //! Deterministic offline replay. Only credential resolution and signature generation
 //! are replaceable. Requests, recorded config, clock and entropy are owned here.
 use crate::{
+    abi::v3::{
+        execute::{Execution, headers_from, headers_value, request_value},
+        http, json,
+        package::{Manifest, Package, digest, hex},
+        types::HttpRequest,
+    },
     engine::{Host, Loaded, Options},
     environment::{Cancellation, Environment, Incoming, Transport},
-    execute::{Execution, headers_from, headers_value, request_value},
-    http, json,
-    package::{Manifest, Package, digest, hex},
-    types::HttpRequest,
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::prelude::*;
@@ -23,7 +25,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 mod query;
-pub use crate::state::Scanner;
+pub use crate::abi::v3::state::Scanner;
 pub use query::SignedQuery;
 
 pub const MARK: &str = "TEST_SIGNATURE_REGENERATED_AT_REPLAY";
@@ -65,7 +67,7 @@ pub struct Fixture {
     expected: Execution,
 }
 fn validate_expected_result(r: &Value, op: &str, category: &str) -> Result<()> {
-    use crate::execute::only;
+    use crate::abi::v3::execute::only;
     ensure!(
         r.get("code")
             .is_none_or(|c| c.as_str().is_some_and(|s| s.len() <= 128)),
@@ -153,7 +155,8 @@ impl Fixture {
                 && BASE64_STANDARD.decode(&f.random_seed)?.len() == 32,
             "invalid fixture"
         );
-        crate::execute::input_schema(&f.operation, &f.input).map_err(anyhow::Error::msg)?;
+        crate::abi::v3::execute::input_schema(&f.operation, &f.input)
+            .map_err(anyhow::Error::msg)?;
         if let Some(r) = &f.expected.result {
             validate_expected_result(r, &f.operation, &f.expected.category)?;
         }
@@ -324,7 +327,7 @@ fn resign(
     f: &mut Fixture,
     manifest: &Manifest,
     keys: &dyn TestCredentials,
-    protected: &mut crate::state::Scanner,
+    protected: &mut crate::abi::v3::state::Scanner,
 ) -> Result<()> {
     if !f.test_only_resign_callback {
         return Ok(());
@@ -402,7 +405,7 @@ pub fn normalized_exchange(r: &HttpRequest, other: &HttpRequest) -> Value {
     }
     let types = http::values(&r.headers, "Content-Type");
     let form_body = if substituted {
-        matches!(types, [s] if crate::package::media(s).as_deref() == Some("application/x-www-form-urlencoded"))
+        matches!(types, [s] if crate::abi::v3::package::media(s).as_deref() == Some("application/x-www-form-urlencoded"))
     } else {
         types
             .first()
@@ -430,7 +433,7 @@ struct Recorded {
     random: Mutex<SeedStream>,
     clock: time::Timestamp,
     position: Mutex<(usize, bool)>,
-    signatures: Mutex<crate::state::Scanner>,
+    signatures: Mutex<crate::abi::v3::state::Scanner>,
 }
 impl Environment for Recorded {
     fn observe_signature(&self, sig: &str) {
@@ -566,7 +569,7 @@ impl Replay {
         })
     }
     fn case(&self, mut f: Fixture, keys: Arc<dyn TestCredentials>) -> Result<(Execution, bool)> {
-        let mut protected = crate::state::Scanner::default();
+        let mut protected = crate::abi::v3::state::Scanner::default();
         resign(&mut f, self.loaded.manifest(), &*keys, &mut protected)?;
         let random = Mutex::new(SeedStream::new(
             BASE64_STANDARD
@@ -642,7 +645,7 @@ mod tests {
 
     fn query_fixture(query: &[u8]) -> Fixture {
         let mut f = Fixture::decode(include_bytes!(
-            "../../../guest/plugins/sim_form_md5/fixtures/verify_callback_success.json"
+            "../../../../../guest/plugins/sim_form_md5/fixtures/verify_callback_success.json"
         ))
         .unwrap();
         f.input["body"] = json!("");
@@ -653,7 +656,7 @@ mod tests {
 
     #[test]
     fn query_resigning_preserves_wire_bytes_and_protects_the_signature() {
-        let mut m: Manifest = serde_json::from_value(crate::tests::manifest()).unwrap();
+        let mut m: Manifest = serde_json::from_value(crate::abi::v3::tests::manifest()).unwrap();
         m.secrets = BTreeMap::from([("merchant_key".into(), "shared".into())]);
         let mut f =
             query_fixture(b"name=%E8%8C%B6+shop&%73ign=old&sign_type=MD5&empty=&Z=a%2Fb&_key=0");
@@ -695,7 +698,7 @@ mod tests {
     }
     #[test]
     fn recorded_fields_expand_with_the_replay_key_and_match_other_bytes_exactly() {
-        let mut v = crate::tests::manifest();
+        let mut v = crate::abi::v3::tests::manifest();
         v["secret_fields"] = json!({"query":["key"],"form":["key", "sign"]});
         let m = Arc::new(Manifest::parse(&json::canonical(&v)).unwrap());
         let keys = Arc::new(Ephemeral::new(&m).unwrap());
@@ -726,7 +729,7 @@ mod tests {
                 template.body.extend_from_slice(padding.as_bytes());
             }
             let mut f = Fixture::decode(include_bytes!(
-                "../../../guest/plugins/sim_form_md5/fixtures/query_payment_success.json"
+                "../../../../../guest/plugins/sim_form_md5/fixtures/query_payment_success.json"
             ))
             .unwrap();
             let recording = normalized_exchange(&template, &wire);

@@ -1,9 +1,11 @@
 use crate::{
+    abi::v3::{
+        http::Check,
+        imports::{self, Part, UtcTime},
+        json::projected_len,
+        package::{Manifest, hex},
+    },
     environment::{Cancellation, Environment},
-    http::Check,
-    imports::{self, Part, UtcTime},
-    json::projected_len,
-    package::{Manifest, hex},
 };
 use base64::prelude::*;
 use hmac::{Hmac, KeyInit, Mac};
@@ -53,7 +55,7 @@ impl Scanner {
         if self.raw(b) {
             return true;
         }
-        !self.0.is_empty() && crate::json::escaped_strings_match(b, |s| self.raw(s))
+        !self.0.is_empty() && crate::abi::v3::json::escaped_strings_match(b, |s| self.raw(s))
     }
 }
 pub(crate) struct State {

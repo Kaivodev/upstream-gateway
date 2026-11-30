@@ -368,7 +368,7 @@ fn sandbox_boundaries() -> Result<()> {
     // Invoke the undeclared entry directly through the component ABI. The default
     // SDK path needs no imports, so any host access here is also a test failure.
     {
-        use plugin_host::{trade::TradePlugin, types::*};
+        use plugin_host::{abi::v3::trade::TradePlugin, types::*};
         use wasmtime::{
             Engine, Store,
             component::{Component, Linker},

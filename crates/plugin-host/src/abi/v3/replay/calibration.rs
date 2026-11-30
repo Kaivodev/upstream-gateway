@@ -357,8 +357,9 @@ impl Replay {
                     let field = if mapi { "callback_url" } else { "method" };
                     let prefix = if mapi { "http://127.0.0.1/" } else { "" };
                     boundary.input[field] = json!(prefix);
-                    let size =
-                        crate::json::projected_len(&json!({"input":boundary.input,"responses":[]}));
+                    let size = crate::abi::v3::json::projected_len(
+                        &json!({"input":boundary.input,"responses":[]}),
+                    );
                     boundary.input[field] =
                         json!(format!("{prefix}{}", "m".repeat((1 << 20) - size)));
                     boundary.exchanges.clear();

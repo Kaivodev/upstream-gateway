@@ -1,4 +1,4 @@
-use crate::json;
+use crate::abi::v3::json;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

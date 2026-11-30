@@ -13,10 +13,10 @@ fn expand_request(
 }
 
 fn manifest() -> Manifest {
-    let mut v = crate::tests::manifest();
+    let mut v = crate::abi::v3::tests::manifest();
     v["secret_fields"] = json!({"query":["key"],"form":["key"]});
     v["secrets"]["signer"] = json!("rsa-private");
-    Manifest::parse(&crate::json::canonical(&v)).unwrap()
+    Manifest::parse(&crate::abi::v3::json::canonical(&v)).unwrap()
 }
 
 fn request(query: &str, body: &[u8], types: &[&str]) -> HttpRequest {
@@ -33,7 +33,10 @@ fn request(query: &str, body: &[u8], types: &[&str]) -> HttpRequest {
 
 #[test]
 fn requests_without_secret_fields_preserve_opaque_query_and_form_bytes() {
-    let m = Manifest::parse(&crate::json::canonical(&crate::tests::manifest())).unwrap();
+    let m = Manifest::parse(&crate::abi::v3::json::canonical(
+        &crate::abi::v3::tests::manifest(),
+    ))
+    .unwrap();
     let pairs = "tag=one&tag=two&bad%zz=%zz&encoded=%7B%7Bsecret%3Ashared%7D%7D";
     let r = request(pairs, pairs.as_bytes(), &[FORM]);
     assert_eq!(url(&r.url, false), Ok("example.test"));

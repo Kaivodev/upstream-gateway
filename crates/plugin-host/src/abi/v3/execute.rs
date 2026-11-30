@@ -1,11 +1,13 @@
 use crate::{
+    abi::v3::{
+        http::{self, Check},
+        json::{object, projected_len},
+        package::{media, token},
+        state::{Scanner, State},
+        types::*,
+    },
     engine::{Host, Input, Loaded, Metric},
     environment::{AddressForbidden, Cancellation, CapturedResponse, Dispatch, Environment},
-    http::{self, Check},
-    json::{object, projected_len},
-    package::{media, token},
-    state::{Scanner, State},
-    types::*,
 };
 use base64::prelude::*;
 use kaivo_upstream_sdk::{time, valid_money};
@@ -667,7 +669,10 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{engine::Options, imports::UtcTime, package::Manifest};
+    use crate::{
+        abi::v3::{imports::UtcTime, package::Manifest},
+        engine::Options,
+    };
     struct Clock;
     impl Environment for Clock {
         fn now(&self, _: Instant, _: &Cancellation) -> anyhow::Result<time::Timestamp> {
@@ -676,7 +681,7 @@ mod tests {
     }
     #[test]
     fn buyer_metadata_stays_out_of_plugin_logs() {
-        use crate::imports::Host as _;
+        use crate::abi::v3::imports::Host as _;
         #[derive(Default)]
         struct Events(std::sync::Mutex<Vec<Value>>);
         impl Environment for Events {
@@ -685,7 +690,10 @@ mod tests {
             }
         }
         let events = Arc::new(Events::default());
-        let manifest = Manifest::parse(&crate::json::canonical(&crate::tests::manifest())).unwrap();
+        let manifest = Manifest::parse(&crate::abi::v3::json::canonical(
+            &crate::abi::v3::tests::manifest(),
+        ))
+        .unwrap();
         let mut state = State::new(
             Arc::new(manifest),
             events.clone(),
@@ -714,7 +722,10 @@ mod tests {
 
     #[test]
     fn create_validates_json_before_passing_buyer_fields_to_wit() {
-        let manifest = Manifest::parse(&crate::json::canonical(&crate::tests::manifest())).unwrap();
+        let manifest = Manifest::parse(&crate::abi::v3::json::canonical(
+            &crate::abi::v3::tests::manifest(),
+        ))
+        .unwrap();
         let state = State::new(
             Arc::new(manifest),
             Arc::new(Clock),
@@ -760,7 +771,10 @@ mod tests {
     #[test]
     fn payment_time_and_instruction_boundaries() {
         let host = Host::new(Options::production("payment")).unwrap();
-        let m = Manifest::parse(&crate::json::canonical(&crate::tests::manifest())).unwrap();
+        let m = Manifest::parse(&crate::abi::v3::json::canonical(
+            &crate::abi::v3::tests::manifest(),
+        ))
+        .unwrap();
         let s = State::new(
             Arc::new(m),
             Arc::new(Clock),
@@ -821,7 +835,7 @@ mod dispatch_tests;
 #[cfg(test)]
 mod callback_input_tests {
     use super::*;
-    use crate::{environment::SystemEnvironment, package::Manifest};
+    use crate::{abi::v3::package::Manifest, environment::SystemEnvironment};
 
     #[test]
     fn media_type_exception_requires_an_allowed_bodyless_get() {
@@ -848,7 +862,8 @@ mod callback_input_tests {
                 ("POST", true, "", None, Some("callback_content_type")),
                 ("GET", false, "", None, Some("callback_request")),
             ] {
-                let mut m: Manifest = serde_json::from_value(crate::tests::manifest()).unwrap();
+                let mut m: Manifest =
+                    serde_json::from_value(crate::abi::v3::tests::manifest()).unwrap();
                 let rules = m.callback.as_mut().unwrap();
                 rules.methods.push("HEAD".into());
                 if allow_get {

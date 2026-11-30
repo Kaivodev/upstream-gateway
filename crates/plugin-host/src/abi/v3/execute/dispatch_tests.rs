@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
+    abi::v3::package::Manifest,
     environment::{Connection, Dispatch, Incoming, Transport, WireIncoming},
-    package::Manifest,
 };
 use std::{io::Cursor, sync::Mutex, time::Duration};
 
@@ -119,7 +119,10 @@ fn trial(scenario: Scenario) -> (Arc<Fixture>, Execution) {
         secret,
         receipts: Default::default(),
     });
-    let m = Manifest::parse(&crate::json::canonical(&crate::tests::manifest())).unwrap();
+    let m = Manifest::parse(&crate::abi::v3::json::canonical(
+        &crate::abi::v3::tests::manifest(),
+    ))
+    .unwrap();
     let mut state = State::new(
         Arc::new(m),
         env.clone(),
