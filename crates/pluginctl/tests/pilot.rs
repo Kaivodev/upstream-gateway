@@ -27,6 +27,33 @@ fn root() -> PathBuf {
         .canonicalize()
         .unwrap()
 }
+fn copy(p: &Path, q: &Path) -> Result<()> {
+    if p.is_dir() {
+        fs::create_dir_all(q)?;
+        for e in fs::read_dir(p)? {
+            let e = e?;
+            if e.file_name() != "target" {
+                copy(&e.path(), &q.join(e.file_name()))?
+            }
+        }
+    } else {
+        fs::copy(p, q)?;
+    }
+    Ok(())
+}
+fn copy_probe_checkout(root: &Path, repo: &Path) -> Result<()> {
+    for name in [
+        "guest",
+        "wit",
+        "scripts",
+        "rust-toolchain.toml",
+        "build-config.json",
+        ".gitignore",
+    ] {
+        copy(&root.join(name), &repo.join(name))?;
+    }
+    Ok(())
+}
 fn cli(args: &[&str], paths: &[&Path]) -> Result<()> {
     let mut c = Command::new(env!("CARGO_BIN_EXE_pluginctl"));
     for (i, arg) in args.iter().enumerate() {
@@ -145,30 +172,7 @@ fn real_packages_replay_and_verify() -> Result<()> {
     std::os::unix::fs::symlink(&physical, &alias)?;
     let repo = alias.join("source checkout");
     fs::create_dir(&repo)?;
-    fn copy(p: &Path, q: &Path) -> Result<()> {
-        if p.is_dir() {
-            fs::create_dir_all(q)?;
-            for e in fs::read_dir(p)? {
-                let e = e?;
-                if e.file_name() != "target" {
-                    copy(&e.path(), &q.join(e.file_name()))?
-                }
-            }
-        } else {
-            fs::copy(p, q)?;
-        }
-        Ok(())
-    }
-    for name in [
-        "guest",
-        "wit",
-        "scripts",
-        "rust-toolchain.toml",
-        "build-config.json",
-        ".gitignore",
-    ] {
-        copy(&root.join(name), &repo.join(name))?;
-    }
+    copy_probe_checkout(&root, &repo)?;
     let git = |args: &[&str]| -> Result<()> {
         let o = Command::new("git")
             .arg("-C")
@@ -518,3 +522,6 @@ fn reject_unsafe_package_inputs() -> Result<()> {
     assert!(fixtures(root.path()).is_err());
     Ok(())
 }
+
+#[path = "support/admission.rs"]
+mod admission;

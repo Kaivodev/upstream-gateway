@@ -188,3 +188,20 @@ fn field_expansion_preserves_bytes_and_obeys_wire_limits() {
         Some("request_limit")
     );
 }
+
+#[test]
+fn instruction_ipv6_errors() {
+    // Instruction admission only exposes a boolean to its caller.
+    for raw in [
+        "https://[::1",
+        "https://[invalid]/pay",
+        "https://[::1]:65536/pay",
+    ] {
+        assert_eq!(parse_url(raw, false, false), Err("request_url"), "{raw}");
+        assert!(!instruction_url(raw, false));
+    }
+    assert_eq!(
+        parse_url("https://[::1]:65535/pay", false, false),
+        Ok("::1")
+    );
+}

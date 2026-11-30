@@ -638,3 +638,13 @@ v0.8.0 and earlier stored `ready=false` for any package whose load returned an e
 - 254 blobs, 2.7 MB in total. All 131 fixture blobs are objects reachable from published tags. A scan of every blob, including Base64 fields, found no private-key header, token, email address, machine path, or address other than loopback and 203.0.113.0/24.
 - Failing evidence: one flipped bit in a component is refused by name, changing a transport error code changes all 53 reports, and lowercase to uppercase MD5 output changes 18. The corpus proves that released reports reproduce. It does not cover every host check: changing the transport error returned when a response body read fails or passes its deadline left the corpus and the workspace tests green.
 - `make corpus` takes about 25 seconds on aarch64-apple-darwin.
+
+## Host error branch coverage before the v3 code moves
+
+Every place in `crates/upstream-host/src` that produces a fixed error code for input, request, response, output or import admission was listed: 167 places in `execute.rs`, `http.rs`, `state.rs`, `engine.rs`, `environment.rs` and `json.rs`. Coverage was measured by replacing the code of one place at a time and running the workspace tests and the corpus. Tests that need PostgreSQL were not counted.
+
+- 58 places were already covered and 93 are covered by the added tests. The other 16 are unreachable behind an earlier check (11), need an allocation failure (1), duplicate an earlier check (1) or are internal messages that callers map to a code (3).
+- 62 of the newly covered places allow removing the check itself. Removing it alone fails a test in 57. Two are duplicated by another check and fail when both change (the string check of optional create fields, and the acknowledgement scan). Three are `let else` branches that cannot be removed and fail when their code changes. The two payment amount comparisons duplicate each other and were already covered.
+- The money, time, strict JSON, canonical JSON and form helpers the host uses have a frozen table of inputs and outputs. Seven single changes to them each fail it.
+- No behavior was changed, and none was found to be wrong.
+

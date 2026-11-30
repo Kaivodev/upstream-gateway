@@ -385,3 +385,141 @@ fn cryptographic_imports() {
             .unwrap()
     );
 }
+
+#[test]
+fn component_rejects_small_predecoded_private_key() {
+    use crate::environment::{Cancellation, Environment};
+    use std::sync::Arc;
+
+    struct Key(Arc<rsa::PrivateKey>);
+    impl Environment for Key {
+        fn private_key(&self, _: &str, _: &Cancellation) -> Option<Arc<rsa::PrivateKey>> {
+            Some(self.0.clone())
+        }
+        fn record_attempt(
+            &self,
+            _: usize,
+            _: &crate::types::HttpRequest,
+            _: Option<&crate::environment::CapturedResponse>,
+            _: &str,
+        ) -> anyhow::Result<()> {
+            panic!("dispatch before credential admission")
+        }
+    }
+    let h = Host::new(Options::replay("payment")).unwrap();
+    let mut m: Manifest = serde_json::from_value(manifest()).unwrap();
+    m.secrets = BTreeMap::from([("private".into(), "rsa-private".into())]);
+    m.config.clear();
+    let l = h
+        .load(&Package {
+            manifest: m,
+            wasm: include_bytes!(concat!(env!("OUT_DIR"), "/trade-plugin.wasm")).to_vec(),
+            fixtures: BTreeMap::new(),
+        })
+        .unwrap();
+    let env = Key(Arc::new(
+        rsa::PrivateKey::new(&mut getrandom::SysRng, 1024).unwrap(),
+    ));
+    let x = h.execute(
+        &l,
+        "query_payment",
+        br#"{"money":{"amount":"1","currency":"CNY"},"order_id":"probe"}"#,
+        Arc::new(env),
+        Default::default(),
+    );
+    assert_eq!(
+        (x.error_code.as_deref(), x.category.as_str()),
+        (Some("credential_unavailable"), "not_sent")
+    );
+    assert_eq!((x.requests, x.responses, x.steps), (0, 0, 0));
+    assert!(x.result.is_none());
+}
+
+#[test]
+fn component_memory_and_transfer_errors() {
+    use crate::environment::{Cancellation, Environment};
+    use std::sync::Arc;
+    struct NoDispatch;
+    impl Environment for NoDispatch {
+        fn record_attempt(
+            &self,
+            _: usize,
+            _: &crate::types::HttpRequest,
+            _: Option<&crate::environment::CapturedResponse>,
+            _: &str,
+        ) -> anyhow::Result<()> {
+            panic!("dispatch after a component trap")
+        }
+    }
+    let reference = std::process::Command::new("wasm-tools")
+        .args(["print", concat!(env!("OUT_DIR"), "/trade-plugin.wasm")])
+        .output()
+        .unwrap();
+    assert!(reference.status.success());
+    // The reference component traps in every export. Give it a one-page memory
+    // and space for the lowered arguments so the query export itself can run.
+    let wat = String::from_utf8(reference.stdout).unwrap().replace(
+        "(memory (;0;) 0)",
+        "(memory (;0;) 1)\n    (global $next (mut i32) (i32.const 128))",
+    );
+    let body = |text: &str, export: &str, code: &str| {
+        let line = text
+            .lines()
+            .find(|s| s.contains(&format!("(export \"{export}\"")))
+            .unwrap();
+        let id = line.split("(func ").nth(1).unwrap().trim_end_matches(')');
+        let start = text.find(&format!("(func (;{id};)")).unwrap();
+        let mut text = text.to_owned();
+        let instruction = start + text[start..].find("unreachable").unwrap();
+        text.replace_range(instruction..instruction + "unreachable".len(), code);
+        text
+    };
+    let wat = body(
+        &wat,
+        "cm32p2_realloc",
+        "global.get $next global.get $next local.get 3 i32.add i32.const 7 i32.add i32.const -8 i32.and global.set $next",
+    );
+    let h = Host::new(Options::replay("payment")).unwrap();
+    let mut m: Manifest = serde_json::from_value(manifest()).unwrap();
+    m.config.clear();
+    m.secrets.clear();
+    for (instructions, code) in [
+        ("i32.const 65536 i32.load", "invalid_memory"),
+        ("i32.const 1", "invalid_memory"),
+        // Lift a string with one more byte than the host-call budget.
+        (
+            "i32.const 65 memory.grow drop i32.const 0 i32.const 4194305 i32.const 0 i32.const 0 call 3 drop i32.const 0",
+            "host_io_limit",
+        ),
+    ] {
+        // A core load beyond memory and a misaligned canonical result pointer
+        // originate in different Wasmtime error paths.
+        let wasm = wat::parse_str(body(
+            &wat,
+            "cm32p2|kaivo:upstream/trade@3|query-payment",
+            instructions,
+        ))
+        .unwrap();
+        let l = h
+            .load(&Package {
+                manifest: m.clone(),
+                wasm,
+                fixtures: BTreeMap::new(),
+            })
+            .unwrap();
+        let x = h.execute(
+            &l,
+            "query_payment",
+            br#"{"money":{"amount":"1","currency":"CNY"},"order_id":"probe"}"#,
+            Arc::new(NoDispatch),
+            Cancellation::default(),
+        );
+        assert_eq!(
+            (x.error_code.as_deref(), x.category.as_str()),
+            (Some(code), "not_sent"),
+            "{instructions}"
+        );
+        assert_eq!((x.requests, x.responses, x.steps), (0, 0, 1));
+        assert!(x.result.is_none());
+    }
+}
