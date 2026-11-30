@@ -1,16 +1,39 @@
-# Kaivo upstream gateway pilot
+# Kaivo upstream gateway
 
-The Rust host executes ABI v3 payment and verification components in fresh Wasmtime instances. The form/MD5 and JSON/RSA simulators use separate worlds and credentials. The EPay V1 payment plugin creates payments through `mapi.php`, queries orders with `api.php?act=order`, and routes and verifies GET notifications. The `epay_v1_verify` plugin exposes only order queries. With owner approval under A136 ③, the verification instance can separately seal the same merchant key as the trading instance. This release excludes refunds. EPay V1 has no refund-query or close-payment interface. Creating an EPay payment requires a canonical buyer IP and accepts an optional device type. The pilot runs offline recordings and has no default network transport.
+The Rust host executes ABI v3 payment and verification components in fresh Wasmtime instances. The form/MD5 and JSON/RSA simulators use separate worlds and credentials. The EPay V1 payment plugin creates payments through `mapi.php`, queries orders with `api.php?act=order`, and routes and verifies GET notifications. The `epay_v1_verify` plugin exposes only order queries. With owner approval under A136 ③, the verification instance can separately seal the same merchant key as the trading instance. This release excludes refunds. EPay V1 has no refund-query or close-payment interface. Creating an EPay payment requires a canonical buyer IP and accepts an optional device type. Replay runs offline recordings. The host has no default network transport.
+
+See [CHANGELOG.md](CHANGELOG.md) for released versions.
+
+## Repository
+
+| Path | Content |
+| --- | --- |
+| `crates/upstream-gateway` | The service: gRPC, journal, credentials, KMS, egress and migrations |
+| `crates/plugin-host` | Component host: engine, admission, validation and replay. `src/abi/v3` is the frozen ABI v3 host |
+| `crates/pluginctl` | Build, package, verify, replay, record, calibrate and stress plugins |
+| `wit` | ABI v3 interfaces |
+| `guest` | ABI v3 SDK, plugins and vendored crates, a separate Cargo workspace |
+| `proto` | Copies of the gRPC contracts with their source version, and the gRPC health contract |
+| `testdata/corpus` | Every released package with its original replay report |
+| `scripts` | Build, verification and code generation entry points |
+
+## Development
 
 Install the Rust toolchain in `rust-toolchain.toml`, wasm-tools 1.263.0 and wit-bindgen-cli 0.63.0. The builder also uses Python 3.14.7, Git and tar. Run `cargo fetch --locked` for the host. Guest sources and generated bindings are included. Run `make check plugins replay repro` to test, package, replay and compare two independent builds. Reports are under `dist/reports/`. Run `make bench calibrate stress` for measurements and `make deny vet` for admission checks.
 
-To record EPay V1 fixtures, start upstream-sim in its test environment and export its control token as `UPSTREAM_SIM_CONTROL_TOKEN` (at least 16 bytes). Run `target/debug/pluginctl record --plugin guest/plugins/epay_v1 --sim http://127.0.0.1:9080 --out TRADE_FIXTURES` with the simulator's actual loopback port. Repeat with `guest/plugins/epay_v1_verify` and a separate output directory. Each directory must be empty or new. The recorder captures four creates, six queries and five callback cases for trading, and six queries with the verification host. Query cases cover paid, missing order, invalid key, transport timeout, amount mismatch and timeout-inferred closure. Both plugins require `unpaid_timeout_seconds` as a decimal string from 1 to 2592000. Each component HTTP exchange has a two-second deadline and can reach only the selected simulator socket. Before publishing, the recorder scans the fixtures for credentials and signatures and replays them with fresh keys. The recorded query URL retains the merchant key placeholder. After installing both fixture sets, run `make check plugins replay repro deny vet` and `make bench calibrate stress`.
-
-To refresh the vendored contract, set `PROTOBUF_DIR` to a protobuf checkout and run `PROTOBUF_VERSION=v0.18.0 make proto-sync`. Run `make proto-check` to verify the digests in `proto/source.json`. With `PROTOBUF_DIR` set, it also compares both files with the recorded tag.
+`scripts/build-plugins.sh [CODE...]` builds, packages and replays the named plugins, or all of them, into `dist/packages/CODE` and `dist/reports/CODE.json`. Other repositories should call it rather than depend on plugin paths.
 
 `make corpus` replays every released package in [testdata/corpus](testdata/corpus/README.md) and requires the report its release produced, byte for byte. Use `target/debug/pluginctl verify --dir PACKAGE --repo CHECKOUT` to verify a committed package. Host callers provide a role, credentials and a deadline-aware transport. See [PILOT_NOTES.md](PILOT_NOTES.md) for measured limits, audit status and remaining work.
 
-## Plugin package versions
+ABI v3 is frozen. `frozen.lock` holds digests of `crates/plugin-host/src/abi/v3`, `guest`, the v3 WIT and the corpus lock, and `make check` fails when one changes without its line. `wit/kaivo-upstream.wit`, `scripts/bindings.sh`, `scripts/check-build-inputs.py` and `build-config.json` are inputs of the v3 source closure, so renaming one would change every v3 package digest.
+
+To refresh the vendored contract, set `PROTOBUF_DIR` to a protobuf checkout and run `PROTOBUF_VERSION=v0.18.0 make proto-sync`. Run `make proto-check` to verify the digests in `proto/source.json`. With `PROTOBUF_DIR` set, it also compares both files with the recorded tag.
+
+## Plugins
+
+To record EPay V1 fixtures, start upstream-sim in its test environment and export its control token as `UPSTREAM_SIM_CONTROL_TOKEN` (at least 16 bytes). Run `target/debug/pluginctl record --plugin guest/plugins/epay_v1 --sim http://127.0.0.1:9080 --out TRADE_FIXTURES` with the simulator's actual loopback port. Repeat with `guest/plugins/epay_v1_verify` and a separate output directory. Each directory must be empty or new. The recorder captures four creates, six queries and five callback cases for trading, and six queries with the verification host. Query cases cover paid, missing order, invalid key, transport timeout, amount mismatch and timeout-inferred closure. Both plugins require `unpaid_timeout_seconds` as a decimal string from 1 to 2592000. Each component HTTP exchange has a two-second deadline and can reach only the selected simulator socket. Before publishing, the recorder scans the fixtures for credentials and signatures and replays them with fresh keys. The recorded query URL retains the merchant key placeholder. After installing both fixture sets, run `make check plugins replay repro deny vet` and `make bench calibrate stress`.
+
+### Package versions
 
 v0.9.0 is the last ABI v3 plugin package release. Host, protocol and SDK crate versions, schema version 2, WIT and protobuf are unchanged, and guest execution behaves as in v0.8.0. The gateway's startup, package loading and schema check do change: see [Package loading](#package-loading) and the schema rule under [upgrading](#upgrading-and-schema-versions). Both package groups retain `upstream-sim.kaivo-sim.svc.cluster.local` for existing staging namespaces. EPay packages omit both beta simulator hosts by design. Orders retain their historical plugin binding. Only orders created after the new packages are published and enabled use the new hosts.
 

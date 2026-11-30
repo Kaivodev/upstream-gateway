@@ -1,0 +1,49 @@
+# Changelog
+
+Versions are repository tags. Plugin packages have their own versions, listed in the README.
+
+## Unreleased
+
+- The host crate is `plugin-host` (was `upstream-host`), the frozen v3 code is under `src/abi/v3`, and the host no longer depends on the guest SDK crate.
+- Every released package is replayed on each host commit (`testdata/corpus`), and the frozen v3 content is locked (`frozen.lock`).
+- `scripts/build-plugins.sh` builds plugins for other repositories. Test, script, proto and CI job names follow what they do.
+- No change to gateway behavior, configuration, WIT, protocol or package contents.
+
+## v0.9.0 (2026-11-30)
+
+- Last ABI v3 plugin package release: beta and dev simulator hosts in the six packages.
+- Startup never changes package registration. Packages that fail to load are unavailable in memory, raise an alert and are retried. Storage errors fail startup.
+- Exact toolchain versions are checked at replay and registration, not on load.
+- The schema check accepts a newer database whose migrations recorded `min_reader`.
+
+## v0.8.0 (2026-11-26)
+
+- Schema migration is a separate command and login (`migrate`), apart from the running gateway.
+
+## v0.7.0 (2026-11-26)
+
+- The EPay V1 plugins report `not_found` for an order the upstream does not have.
+
+## v0.6.0 (2026-11-26)
+
+- Connection failures before dispatch are NOT_SENT with zero requests.
+
+## v0.5.0 (2026-11-26)
+
+- Kubernetes service identity with projected ServiceAccount tokens, gRPC health, a KEK wrapped by Cloud KMS (`wrap-kek`), PostgreSQL TLS, CONNECT proxies by host name and a container image.
+
+## v0.4.0 (2026-11-26)
+
+- EPay V1 orders unpaid past a timeout are reported closed by inference.
+
+## v0.3.0 (2026-11-25)
+
+- Declared secret fields in query and form bodies, query-only verifiers, EPay V1 order query and `epay_v1_verify`.
+
+## v0.2.0 (2026-11-25)
+
+- `create_payment` carries the buyer IP and device. EPay V1 payment creation and callbacks. Contract v0.18.0.
+
+## v0.1.0 (2026-11-25)
+
+- Gateway service with the ABI v3 host and contract v0.17.0.

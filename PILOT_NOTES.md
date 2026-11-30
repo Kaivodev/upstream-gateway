@@ -648,3 +648,14 @@ Every place in `crates/upstream-host/src` that produces a fixed error code for i
 - The money, time, strict JSON, canonical JSON and form helpers the host uses have a frozen table of inputs and outputs. Seven single changes to them each fail it.
 - No behavior was changed, and none was found to be wrong.
 
+## Repository layout (S1)
+
+Paths in the sections above are the ones at the time. The host crate is now `crates/plugin-host`, its v3 code is in `src/abi/v3`, and the README lists the layout.
+
+- The six plugins built from archives of `aa56387` and of this change with the same `uncommitted` provenance have identical component, fixture-set, source-closure, package and report digests. The corpus reproduces all 53 reports.
+- The host, gateway and pluginctl no longer depend on `kaivo-upstream-sdk`. The form, JSON and time helpers are byte-identical copies, which `tests/sdk_parity.rs` checks.
+- The 526 assertions of the moved Rust files are unchanged apart from module paths.
+- `wit/kaivo-upstream.wit`, `scripts/bindings.sh`, `scripts/check-build-inputs.py` and `build-config.json` keep their paths because they are inputs of the v3 source closure. They move or go when `guest` does.
+- `make bindings check replay repro bench calibrate stress` and an offline `make vet` passed on aarch64-apple-darwin with Rust 1.99.1, and bindings did not drift. `make integration` passed with PostgreSQL 18.7: 25 service tests and 17 real-process tests.
+- The file sets copied by this repository's Dockerfile and by servicekit's `dev/Dockerfile.gateway` (which still copies `guest/sdk`) each built the gateway in release mode, offline and locked. The plugin steps of deploy's `images/demo-stack/Dockerfile` ran on a clone and left it clean. Docker itself was not run.
+
