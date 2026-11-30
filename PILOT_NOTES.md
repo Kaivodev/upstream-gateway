@@ -628,3 +628,13 @@ v0.8.0 and earlier stored `ready=false` for any package whose load returned an e
 - `make integration` passed on aarch64-apple-darwin with Rust 1.99.1 and PostgreSQL 18.7 on a temporary cluster: 25 service tests and 17 real-process tests. They compare `ready` and `xmin` across startup for a failing package read, a failing listing, undecodable and truncated packages, a historical toolchain, and revoked bad packages in both roles, and cover background recovery, on-demand failure, registration during an in-flight retry, and a `migrate` on readable and unreadable newer databases with a catalog comparison.
 - `make check plugins replay repro bench calibrate stress` and an offline `make vet` passed, and bindings did not drift. All six packages reproduced byte for byte. Offline `make deny` passed bans, licenses and sources. The advisory check had no local database and runs in CI.
 - An upgrade from v0.8.0 to a different toolchain was not rehearsed on a deployed environment.
+
+## Released package corpus
+
+`testdata/corpus` holds 53 packages: all plugins of v0.2.0 through v0.9.0 and of commit `c1f3a79238eac5357276c90a9818f5a1e62a60bc`, from which the demo images were built between v0.8.0 and v0.9.0. v0.1.0 is excluded because its components lack two input fields the host has required since v0.2.0.
+
+- The packages and reports were produced on a GitHub-hosted x86_64 Linux runner (run 46463349780), each by its own commit's `pluginctl`, and replayed there with the v0.9.0 host: all 53 reports were identical. A separate macOS rebuild of the 47 tagged packages with the same comparison was identical too. Those bytes are not in the corpus because components differ between build hosts.
+- For the four demo packages the package, component, fixture-set and regression digests equal those in the log of the deploy image build 46109173339 (linux/amd64). They were not compared with the rows registered in any environment.
+- 254 blobs, 2.7 MB in total. All 131 fixture blobs are objects reachable from published tags. A scan of every blob, including Base64 fields, found no private-key header, token, email address, machine path, or address other than loopback and 203.0.113.0/24.
+- Failing evidence: one flipped bit in a component is refused by name, changing a transport error code changes all 53 reports, and lowercase to uppercase MD5 output changes 18. The corpus proves that released reports reproduce. It does not cover every host check: changing the transport error returned when a response body read fails or passes its deadline left the corpus and the workspace tests green.
+- `make corpus` takes about 25 seconds on aarch64-apple-darwin.

@@ -5,11 +5,12 @@ RELEASE_CTL = target/release/pluginctl
 VET_FLAGS ?= --locked
 DENY_CHECKS ?= advisories bans licenses sources
 DENY_FLAGS ?= --locked
-.PHONY: fmt check bindings ctl release-ctl plugins package replay repro bench calibrate stress deny vet vendor
+.PHONY: fmt check corpus bindings ctl release-ctl plugins package replay repro bench calibrate stress deny vet vendor
 fmt:
 	cargo fmt --all
 	cd guest && cargo fmt --all
 check: proto-check
+	python3 -B scripts/test_corpus.py
 	cargo fmt --all -- --check
 	cd guest && cargo fmt --all -- --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -18,6 +19,9 @@ check: proto-check
 	cd guest && set -e; for p in $(PLUGINS); do cargo clippy --locked --target wasm32-unknown-unknown -p $$p -p kaivo-upstream-sdk -- -D warnings; done
 	cd guest && cargo clippy --locked --target wasm32-unknown-unknown -p abi_probe -- -D warnings
 	cd guest && set -e; for p in $(PROTOCOLS); do for w in trade verification; do cargo clippy --locked --target wasm32-unknown-unknown -p $$p --features $$w -- -D warnings; cargo test --locked -p $$p --features $$w; done; done
+corpus:
+	python3 scripts/corpus.py check
+	cargo test --locked -p upstream-host --test corpus
 bindings:
 	sh scripts/bindings.sh
 ctl:

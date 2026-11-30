@@ -32,6 +32,8 @@ jobs:
       - run: make bindings && git diff --exit-code -- guest/sdk/src
       - if: runner.os == 'Linux'
         run: make check deny vet
+      - if: runner.os == 'macOS'
+        run: make corpus
       - run: make replay repro release-ctl
       - name: Inspect Cargo metadata for the form payment component
         working-directory: guest
