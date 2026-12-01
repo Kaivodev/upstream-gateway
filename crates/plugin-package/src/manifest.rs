@@ -1,4 +1,5 @@
 mod types;
+pub use syntax::{base_url_host, domain as dns_name, media, path_segment};
 pub use types::*;
 pub(crate) mod syntax;
 use crate::{Registry, json, registry::capability_name};

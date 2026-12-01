@@ -19,7 +19,7 @@ pub(super) fn valid_version(s: &str) -> bool {
         && pre.is_none_or(|p| identifiers(p, true))
         && build.is_none_or(|p| identifiers(p, false))
 }
-fn domain(s: &str) -> bool {
+pub fn domain(s: &str) -> bool {
     s.len() <= 253
         && s.split('.').all(|l| {
             (1..=63).contains(&l.len())
@@ -34,7 +34,7 @@ pub(super) fn token(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_\x60|~".contains(&b))
 }
-pub(super) fn media(raw: &str) -> Option<String> {
+pub fn media(raw: &str) -> Option<String> {
     if raw.bytes().any(|b| b != 9 && (b < 32 || b == 127)) {
         return None;
     }
@@ -154,7 +154,7 @@ pub(super) fn public_host(host: &str) -> bool {
         )
 }
 
-pub(crate) fn base_url_host(url: &str, allow_http: bool) -> Option<&str> {
+pub fn base_url_host(url: &str, allow_http: bool) -> Option<&str> {
     if url.len() > 2048 {
         return None;
     }
@@ -173,7 +173,7 @@ pub(crate) fn base_url_host(url: &str, allow_http: bool) -> Option<&str> {
     (domain(host) && path.split('/').all(path_segment)).then_some(host)
 }
 
-fn path_segment(segment: &str) -> bool {
+pub fn path_segment(segment: &str) -> bool {
     let mut bytes = segment.bytes();
     while let Some(b) = bytes.next() {
         let valid = if b == b'%' {

@@ -4,6 +4,7 @@
 //! the step exceeds its limit.
 use super::{
     ops::*,
+    scan::Scanner,
     step::{Input, Step},
     types::*,
 };
@@ -12,19 +13,29 @@ pub(super) const STEP_BYTES: usize = 1 << 20;
 
 pub(super) trait Measure {
     fn measure(&self) -> usize;
+    fn leaks(&self, scan: &Scanner) -> bool;
 }
 
 impl Measure for String {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        scan.bytes(self.as_bytes())
+    }
     fn measure(&self) -> usize {
         self.len()
     }
 }
 impl Measure for Vec<u8> {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        scan.bytes(self)
+    }
     fn measure(&self) -> usize {
         self.len()
     }
 }
 impl<T: Measure> Measure for [T] {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        self.iter().any(|v| v.leaks(scan))
+    }
     fn measure(&self) -> usize {
         let mut bytes = self.len().saturating_mul(16);
         for item in self {
@@ -37,16 +48,28 @@ impl<T: Measure> Measure for [T] {
     }
 }
 impl<T: Measure> Measure for Option<T> {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        self.as_ref().is_some_and(|v| v.leaks(scan))
+    }
     fn measure(&self) -> usize {
         16 + self.as_ref().map_or(0, Measure::measure)
     }
 }
 impl<A: Measure, B: Measure> Measure for (A, B) {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        self.0.leaks(scan) || self.1.leaks(scan)
+    }
     fn measure(&self) -> usize {
         self.0.measure() + self.1.measure()
     }
 }
 impl<A: Measure, B: Measure> Measure for Result<A, B> {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        match self {
+            Ok(a) => a.leaks(scan),
+            Err(b) => b.leaks(scan),
+        }
+    }
     fn measure(&self) -> usize {
         match self {
             Ok(a) => a.measure(),
@@ -55,6 +78,9 @@ impl<A: Measure, B: Measure> Measure for Result<A, B> {
     }
 }
 impl<T: Measure> Measure for Vec<T> {
+    fn leaks(&self, scan: &Scanner) -> bool {
+        self.as_slice().leaks(scan)
+    }
     fn measure(&self) -> usize {
         self.as_slice().measure()
     }
@@ -63,6 +89,7 @@ impl<T: Measure> Measure for Vec<T> {
 macro_rules! record {
     ($ty:path { $($field:ident),* $(; $($scalar:ident),+)? }) => {
         impl Measure for $ty {
+            fn leaks(&self, _scan: &Scanner) -> bool { false $(|| self.$field.leaks(_scan))* }
             fn measure(&self) -> usize {
                 let Self { $($field,)* $($($scalar: _,)+)? } = self;
                 16 $(+ $field.measure())*
@@ -191,6 +218,7 @@ record!(callback::Verified { events, ack });
 macro_rules! variants {
     ($ty:path, $($case:ident),+) => {
         impl Measure for $ty {
+            fn leaks(&self, scan: &Scanner) -> bool { match self { $(Self::$case(v) => v.leaks(scan)),+ } }
             fn measure(&self) -> usize {
                 match self { $(Self::$case(v) => v.measure()),+ }
             }

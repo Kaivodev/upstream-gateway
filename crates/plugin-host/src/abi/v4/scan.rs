@@ -1,0 +1,140 @@
+use base64::prelude::*;
+use memchr::memmem;
+use serde_json::Value;
+use std::borrow::Cow;
+use zeroize::Zeroizing;
+
+// Decode valid escapes even beside malformed ones. Queries otherwise remain opaque.
+pub(super) fn decoded(bytes: &[u8]) -> Cow<'_, [u8]> {
+    if memchr::memchr2(b'%', b'+', bytes).is_none() {
+        return Cow::Borrowed(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let [b, tail @ ..] = rest {
+        if *b == b'%'
+            && let [h, l, more @ ..] = tail
+            && let (Some(hi), Some(lo)) = ((*h as char).to_digit(16), (*l as char).to_digit(16))
+        {
+            out.push((16 * hi + lo) as u8);
+            rest = more;
+        } else {
+            out.push(if *b == b'+' { b' ' } else { *b });
+            rest = tail;
+        }
+    }
+    Cow::Owned(out)
+}
+
+pub(super) fn encoded(bytes: &[u8], form: bool, lower: bool) -> Vec<u8> {
+    let digits = if lower {
+        b"0123456789abcdef"
+    } else {
+        b"0123456789ABCDEF"
+    };
+    let mut out = Vec::with_capacity(bytes.len() * 3);
+    for &b in bytes {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b);
+        } else if form && b == b' ' {
+            out.push(b'+');
+        } else {
+            out.extend([b'%', digits[(b >> 4) as usize], digits[(b & 15) as usize]]);
+        }
+    }
+    out
+}
+
+// Walk string tokens without collapsing duplicate object members.
+pub(super) fn escaped_match(bytes: &[u8], mut hit: impl FnMut(&[u8]) -> bool) -> bool {
+    if !bytes.contains(&b'\\') {
+        return false;
+    }
+    let mut pos = 0;
+    while let Some(i) = memchr::memchr(b'"', &bytes[pos..]) {
+        let start = pos + i;
+        pos = start + 1;
+        let mut escaped = false;
+        while let Some(i) = memchr::memchr2(b'"', b'\\', &bytes[pos..]) {
+            pos += i + 1;
+            if bytes[pos - 1] == b'"' {
+                if escaped
+                    && serde_json::from_slice::<String>(&bytes[start..pos])
+                        .is_ok_and(|s| hit(s.as_bytes()))
+                {
+                    return true;
+                }
+                break;
+            }
+            escaped = true;
+            pos = (pos + 1).min(bytes.len());
+        }
+        if pos <= start + 1 {
+            break;
+        }
+    }
+    false
+}
+
+#[derive(Default)]
+pub(super) struct Scanner(Vec<Zeroizing<Vec<u8>>>);
+impl Scanner {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub(super) fn add(&mut self, bytes: &[u8]) {
+        let mut add = |v| {
+            let v = Zeroizing::new(v);
+            if !self.0.contains(&v) {
+                self.0.push(v);
+            }
+        };
+        add(bytes.to_vec());
+        for lower in [false, true] {
+            for form in [false, true] {
+                add(encoded(bytes, form, lower));
+            }
+            let hex = if lower {
+                b"0123456789abcdef"
+            } else {
+                b"0123456789ABCDEF"
+            };
+            add(bytes
+                .iter()
+                .flat_map(|&b| [hex[(b >> 4) as usize], hex[(b & 15) as usize]])
+                .collect());
+        }
+        for engine in [
+            BASE64_STANDARD,
+            BASE64_STANDARD_NO_PAD,
+            BASE64_URL_SAFE,
+            BASE64_URL_SAFE_NO_PAD,
+        ] {
+            add(engine.encode(bytes).into_bytes());
+        }
+        if let Ok(s) = std::str::from_utf8(bytes) {
+            let quoted = Zeroizing::new(serde_json::to_vec(s).unwrap());
+            add(quoted[1..quoted.len() - 1].to_vec());
+        }
+    }
+    pub(super) fn bytes(&self, bytes: &[u8]) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let raw = |b: &[u8]| self.0.iter().any(|p| memmem::find(b, p).is_some());
+        let matches = |b: &[u8]| raw(b) || matches!(decoded(b), Cow::Owned(d) if raw(&d));
+        raw(bytes)
+            || escaped_match(bytes, matches)
+            || matches!(decoded(bytes), Cow::Owned(d) if raw(&d) || escaped_match(&d, raw))
+    }
+    pub(super) fn value(&self, v: &Value) -> bool {
+        match v {
+            Value::String(s) => self.bytes(s.as_bytes()),
+            Value::Array(a) => a.iter().any(|x| self.value(x)),
+            Value::Object(o) => o
+                .iter()
+                .any(|(k, v)| self.bytes(k.as_bytes()) || self.value(v)),
+            _ => false,
+        }
+    }
+}

@@ -22,4 +22,5 @@ memchr = "2"
 plugin-package = { path = "../plugin-package" }
 
 [dev-dependencies]
+http = "1"
 wat = "=1.263.0"

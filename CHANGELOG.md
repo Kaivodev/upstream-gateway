@@ -4,6 +4,8 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- The v4 host can execute bounded HTTP operations with manifest endpoints, credential placements, identifier mapping, and dispatch receipts. Guest results await validation.
+
 - The host can load ABI v4 release-candidate components and run individual sandbox steps alongside v3. Production admission still rejects v4 packages.
 - `plugin-package`: manifest v4 release candidate and capability registry; the gateway does not use it yet.
 - The host crate is `plugin-host` (was `upstream-host`), the frozen v3 code is under `src/abi/v3`, and the host no longer depends on the guest SDK crate.

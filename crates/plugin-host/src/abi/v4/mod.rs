@@ -1,4 +1,4 @@
-//! ABI v4 release-candidate component admission and single-step execution.
+//! ABI v4 release-candidate component admission, sandboxed steps and HTTP operations.
 mod common {
     wasmtime::component::bindgen!({
         path: "../../wit/v4", world: "imports", imports: { default: trappable },
@@ -37,8 +37,15 @@ pub(crate) mod ops {
     pub(crate) use super::query_refund::exports::kaivo::upstream::query_refund;
 }
 
+mod attributes;
 mod component;
+pub(crate) mod execute;
+mod http;
+mod identifiers;
 mod measure;
+mod scan;
+type Check<T> = Result<T, &'static str>;
+type Config = std::collections::BTreeMap<String, String>;
 pub(crate) mod state;
 pub(crate) mod step;
 

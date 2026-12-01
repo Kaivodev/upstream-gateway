@@ -1,8 +1,7 @@
-use super::{Loaded, runtime, types};
-// S3c replaces the v3 scanner with the v4 log scanner.
-use crate::abi::v3::replay::Scanner;
+use super::{Check, Config, Loaded, runtime, scan::Scanner, types};
 use crate::environment::{Cancellation, Environment};
 use plugin_package::Manifest;
+use rsa::{PrivateKey, pkcs8::DecodePrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -10,14 +9,19 @@ use std::{
     time::Instant,
 };
 use wasmtime::{Error, ResourceLimiter, Result};
+use zeroize::Zeroizing;
 
 pub(crate) struct State {
     pub(super) manifest: Arc<Manifest>,
-    env: Arc<dyn Environment>,
+    pub(super) env: Arc<dyn Environment>,
     pub(super) cancel: Cancellation,
+    pub(super) clock: fn() -> Instant,
     pub(super) deadline: Instant,
     config: Option<BTreeMap<String, String>>,
-    private: Scanner,
+    pub(super) private: Scanner,
+    pub(super) scan: Scanner,
+    pub(super) secrets: BTreeMap<String, Zeroizing<Vec<u8>>>,
+    private_keys: BTreeMap<String, Arc<PrivateKey>>,
     calls: u32,
     random_bytes: usize,
     logs: Vec<Value>,
@@ -26,7 +30,6 @@ pub(crate) struct State {
     pub(super) fault: Option<&'static str>,
 }
 impl State {
-    #[allow(dead_code)] // The v4 operation driver will construct one state per operation.
     pub(crate) fn new(
         loaded: &Loaded,
         env: Arc<dyn Environment>,
@@ -41,8 +44,12 @@ impl State {
             manifest: loaded.manifest.clone(),
             env,
             cancel,
+            clock: Instant::now,
             config: None,
             private,
+            scan: Scanner::default(),
+            secrets: BTreeMap::new(),
+            private_keys: BTreeMap::new(),
             deadline: Instant::now(),
             calls: 0,
             random_bytes: 0,
@@ -53,15 +60,92 @@ impl State {
         }
     }
 
-    /// Consume the operation's buffer once, after the last step (including failure).
-    #[allow(dead_code)]
-    pub(crate) fn finish(self) {
+    pub(super) fn prepare(&mut self, route: bool) -> Check<()> {
+        if !route {
+            for (name, kind) in &self.manifest.credentials {
+                self.active()?;
+                match kind.as_str() {
+                    "shared" => {
+                        let result = self.env.secret(name, &self.cancel);
+                        self.active()?;
+                        let value = result.map_err(|_| "credential_unavailable")?;
+                        if !(16..=16384).contains(&value.len()) {
+                            return Err("credential_unavailable");
+                        }
+                        self.scan.add(&value);
+                        self.secrets.insert(name.clone(), value);
+                    }
+                    "rsa-private" => {
+                        let mut key = self.env.private_key(name, &self.cancel);
+                        self.active()?;
+                        if key.is_none() {
+                            let pem = self.env.secret(name, &self.cancel);
+                            self.active()?;
+                            key = pem
+                                .ok()
+                                .and_then(|pem| {
+                                    PrivateKey::from_pkcs8_pem(std::str::from_utf8(&pem).ok()?).ok()
+                                })
+                                .map(Arc::new);
+                        }
+                        let key = key
+                            .filter(|k| k.n().bit_width() >= 2048 && k.validate().is_ok())
+                            .ok_or("credential_unavailable")?;
+                        self.private_keys.insert(name.clone(), key);
+                    }
+                    "rsa-public" | "rsa-public-set" => (),
+                    _ => return Err("credential_unavailable"),
+                }
+            }
+        }
+        self.active()?;
+        let config = self.env.config(&self.cancel);
+        self.active()?;
+        if config
+            .iter()
+            .any(|(k, v)| self.scan.bytes(k.as_bytes()) || self.scan.bytes(v.as_bytes()))
+        {
+            return Err("secret_leak");
+        }
+        if config.keys().any(|k| !self.manifest.config.contains_key(k)) {
+            return Err("undeclared_config");
+        }
+        if self
+            .manifest
+            .config
+            .iter()
+            .any(|(k, f)| f.required && !config.contains_key(k))
+        {
+            return Err("config_unavailable");
+        }
+        self.manifest
+            .check_config(&config, true)
+            .map_err(|_| "config_invalid")?;
+        self.config = Some(config);
+        Ok(())
+    }
+    pub(super) fn config_values(&self) -> &Config {
+        self.config.as_ref().expect("operation prepared")
+    }
+    pub(super) fn active(&self) -> Check<()> {
+        if self.cancel.flag.load(Ordering::Acquire)
+            || self.cancel.deadline.is_some_and(|d| (self.clock)() >= d)
+        {
+            Err("cancelled")
+        } else {
+            Ok(())
+        }
+    }
+    fn logs_match(&self, scanner: &Scanner) -> bool {
+        if scanner.is_empty() || self.logs.is_empty() {
+            return false;
+        }
         let mut messages = String::new();
         let mut fields = BTreeMap::<&str, String>::new();
         let mut combined = String::new();
         for log in &self.logs {
-            if self.private.value(log) {
-                return;
+            if scanner.value(log) {
+                return true;
             }
             let message = log["message"].as_str().unwrap();
             messages.push_str(message);
@@ -75,10 +159,12 @@ impl State {
                 }
             }
         }
-        if self.private.bytes(messages.as_bytes())
-            || self.private.bytes(combined.as_bytes())
-            || fields.values().any(|v| self.private.bytes(v.as_bytes()))
-        {
+        scanner.bytes(messages.as_bytes())
+            || scanner.bytes(combined.as_bytes())
+            || fields.values().any(|v| scanner.bytes(v.as_bytes()))
+    }
+    pub(crate) fn finish(self) {
+        if self.logs_match(&self.private) {
             return;
         }
         for log in &self.logs {
@@ -93,7 +179,7 @@ impl State {
     pub(super) fn checked(&mut self) -> Result<()> {
         if self.cancel.flag.load(Ordering::Acquire) {
             self.fail("cancelled")
-        } else if Instant::now() >= self.deadline {
+        } else if (self.clock)() >= self.deadline {
             // A late host return may observe both deadlines; the earlier one owns the error.
             if self.cancel.deadline == Some(self.deadline) {
                 self.fail("cancelled")
@@ -124,6 +210,9 @@ impl types::Host for State {}
 impl runtime::Host for State {
     fn config(&mut self, name: String) -> Result<Option<String>> {
         self.enter()?;
+        if self.scan.bytes(name.as_bytes()) {
+            return self.fail("secret_leak");
+        }
         if !self.manifest.config.contains_key(&name) {
             return self.fail("undeclared_config");
         }
@@ -161,11 +250,22 @@ impl runtime::Host for State {
         if result.is_err() {
             return self.fail("host_service");
         }
+        if self.scan.bytes(&bytes) {
+            return self.fail("secret_leak");
+        }
         Ok(bytes)
     }
 
     fn log(&mut self, level: String, message: String, fields: Vec<(String, String)>) -> Result<()> {
         self.enter()?;
+        if self.scan.bytes(level.as_bytes())
+            || self.scan.bytes(message.as_bytes())
+            || fields
+                .iter()
+                .any(|(k, v)| self.scan.bytes(k.as_bytes()) || self.scan.bytes(v.as_bytes()))
+        {
+            return self.fail("secret_leak");
+        }
         if !matches!(level.as_str(), "debug" | "info" | "warn" | "error") {
             return self.fail("log_level");
         }
@@ -189,6 +289,9 @@ impl runtime::Host for State {
             event["fields"] = json!(map)
         }
         self.logs.push(event);
+        if self.logs_match(&self.scan) {
+            return self.fail("secret_leak");
+        }
         self.checked()
     }
 }

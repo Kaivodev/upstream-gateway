@@ -1,7 +1,7 @@
 use crate::{abi::v3::state::MEMORY, environment::Cancellation};
 use anyhow::{Result, ensure};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Condvar, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
@@ -23,6 +23,7 @@ const DEFAULT_FUEL: u64 =
 #[derive(Clone)]
 pub struct Options {
     pub plugin_type: String,
+    pub development_hosts: BTreeSet<String>,
     pub test_only_allow_http: bool,
     /// Allow HTTP field substitution in offline replay or on a development loopback transport.
     pub test_only_allow_http_secret_fields: bool,
@@ -38,6 +39,7 @@ impl Options {
     pub fn production(role: &str) -> Self {
         Self {
             plugin_type: role.into(),
+            development_hosts: BTreeSet::new(),
             test_only_allow_http: false,
             test_only_allow_http_secret_fields: false,
             test_only_allow_uncommitted: false,

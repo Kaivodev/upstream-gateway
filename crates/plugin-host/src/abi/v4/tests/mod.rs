@@ -226,3 +226,33 @@ fn response() -> Response {
 fn payment_probe(host: &Host, class: &str) -> Arc<Loaded> {
     load(host, manifest("payment", ALL, class), probe()).unwrap()
 }
+
+mod rules;
+mod transport;
+
+fn transport_manifest() -> Manifest {
+    let mut value = serde_json::to_value(manifest("payment", ALL, "standard")).unwrap();
+    value["endpoints"]["api"]["fixed"] = json!("https://api.example.com:8443/base/");
+    value["credentials"] = json!({"key":"shared"});
+    value["secret_placements"] = json!([
+        {"in":"header","name":"authorization","credential":"key"},
+        {"in":"query","name":"q","credential":"key"},
+        {"in":"form","name":"商 +&=","credential":"key"},
+        {"in":"json","pointer":"/data/0/a~1b","credential":"key"}
+    ]);
+    for key in [
+        "target",
+        "transport",
+        "endpoint",
+        "method",
+        "header",
+        "value",
+        "body",
+        "content_type",
+        "left",
+        "right",
+    ] {
+        value["config"][key] = json!({"type":"string","required":false,"max":8192});
+    }
+    Manifest::parse(&canonical(&value)).unwrap()
+}

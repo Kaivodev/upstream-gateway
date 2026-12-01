@@ -116,6 +116,31 @@ fn mode() -> String {
 }
 
 fn request(target: String, mode: &str) -> Request {
+    if mode.starts_with("transport") {
+        let mut headers = Vec::new();
+        if let Some(value) = runtime::config("content_type") {
+            headers.push(("Content-Type".into(), vec![value]));
+        }
+        if let Some(name) = runtime::config("header") {
+            headers.push((name, vec![runtime::config("value").unwrap_or_default()]));
+        }
+        return Request {
+            transport: runtime::config("transport").unwrap_or_else(|| "http".into()),
+            endpoint: runtime::config("endpoint").unwrap_or_else(|| "api".into()),
+            method: runtime::config("method").unwrap_or_else(|| "POST".into()),
+            target: if mode == "transport-request-leak" {
+                format!(
+                    "/{}{}",
+                    runtime::config("left").unwrap(),
+                    runtime::config("right").unwrap()
+                )
+            } else {
+                runtime::config("target").unwrap_or_else(|| format!("/{target}"))
+            },
+            headers,
+            body: runtime::config("body").unwrap_or_default().into_bytes(),
+        };
+    }
     let body = match mode {
         "huge" => vec![0; 1 << 20],
         "host-io" => vec![0; (4 << 20) + 1],
@@ -161,6 +186,37 @@ macro_rules! payment_op {
                 let order = $order;
                 if mode == "fail" {
                     return $op::Step::Fail(Failure::Unknown(order.wire_id));
+                }
+                if mode == "transport-repeat" || mode == "transport-twice" && responses.len() < 2 {
+                    return $op::Step::Request(request(order.wire_id, &mode));
+                }
+                if mode == "transport-clock"
+                    || mode == "transport-clock-after" && !responses.is_empty()
+                {
+                    runtime::now();
+                }
+                if mode == "transport-burn-after" && !responses.is_empty() {
+                    loop {
+                        std::hint::spin_loop();
+                    }
+                }
+                if mode == "transport-next-bad" && !responses.is_empty() {
+                    let mut r = request(order.wire_id, &mode);
+                    r.target = "/..".into();
+                    return $op::Step::Request(r);
+                }
+                if mode == "transport-public-log" {
+                    runtime::log("info", "ready", &[]);
+                }
+                if mode == "transport-log" {
+                    for key in ["left", "right"] {
+                        runtime::log("info", &runtime::config(key).unwrap(), &[]);
+                    }
+                }
+                if mode == "transport-leak" {
+                    let value =
+                        runtime::config("left").unwrap() + &runtime::config("right").unwrap();
+                    return $op::Step::Fail(Failure::Unknown(value));
                 }
                 match responses.pop() {
                     None => $op::Step::Request(request(order.wire_id, &mode)),
