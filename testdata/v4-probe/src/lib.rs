@@ -1,0 +1,249 @@
+//! Synthetic component for the host's ABI v4 step tests.
+#[path = "bindings/imports.rs"]
+mod imports;
+pub use imports::kaivo::{
+    crypto::crypto,
+    upstream::{runtime, types},
+};
+use types::*;
+
+struct Probe;
+
+macro_rules! operation {
+    ($feature:literal, $file:literal, $module:ident, $interface:ident) => {
+        #[cfg(feature = $feature)]
+        #[path = $file]
+        mod $module;
+        #[cfg(feature = $feature)]
+        use $module::exports::kaivo::upstream::$interface;
+        #[cfg(feature = $feature)]
+        $module::export!(Probe with_types_in $module);
+    };
+}
+operation!(
+    "create-payment",
+    "bindings/op_create_payment.rs",
+    create,
+    create_payment
+);
+operation!(
+    "query-payment",
+    "bindings/op_query_payment.rs",
+    query,
+    query_payment
+);
+operation!(
+    "close-payment",
+    "bindings/op_close_payment.rs",
+    close,
+    close_payment
+);
+operation!(
+    "create-refund",
+    "bindings/op_create_refund.rs",
+    refund_create,
+    create_refund
+);
+operation!(
+    "query-refund",
+    "bindings/op_query_refund.rs",
+    refund_query,
+    query_refund
+);
+operation!("callback", "bindings/op_callback.rs", cb, callback);
+
+#[inline(never)]
+fn recurse(depth: u32) -> u32 {
+    if depth == 0 {
+        0
+    } else {
+        std::hint::black_box(recurse(depth - 1)) + 1
+    }
+}
+
+fn mode() -> String {
+    let mode = runtime::config("mode").unwrap_or_default();
+    let (name, arg) = mode.split_once(':').unwrap_or((&mode, ""));
+    let n: u32 = arg.parse().unwrap_or_default();
+    match name {
+        "fresh" => {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static VISITED: AtomicBool = AtomicBool::new(false);
+            assert!(!VISITED.swap(true, Ordering::Relaxed));
+        }
+        "burn" => {
+            for i in 0..n {
+                std::hint::black_box(i);
+            }
+        }
+        "loop" => loop {
+            std::hint::spin_loop()
+        },
+        "unreachable" => core::arch::wasm32::unreachable(),
+        "recurse" => {
+            std::hint::black_box(recurse(n));
+        }
+        "grow" => {
+            let used = core::arch::wasm32::memory_size::<0>();
+            std::hint::black_box(core::arch::wasm32::memory_grow::<0>(n as usize - used));
+        }
+        "calls" => {
+            for _ in 0..n {
+                runtime::now();
+            }
+        }
+        "clock" => {
+            let t = runtime::now();
+            return format!("{}.{}", t.seconds, t.nanos);
+        }
+        "random" => {
+            return format!("{:?}", runtime::random(n).first());
+        }
+        "undeclared" => {
+            runtime::config("undeclared");
+        }
+        "logs" => {
+            for _ in 0..n {
+                runtime::log("debug", "event", &[])
+            }
+        }
+        "log-bytes" => runtime::log("info", &"x".repeat(n as usize), &[]),
+        "log-value" => runtime::log("info", "record", &[("attribute".into(), arg.into())]),
+        "warn" | "error" | "bad-level" => runtime::log(name, "event", &[]),
+        _ => (),
+    }
+    mode
+}
+
+fn request(target: String, mode: &str) -> Request {
+    let body = match mode {
+        "huge" => vec![0; 1 << 20],
+        "host-io" => vec![0; (4 << 20) + 1],
+        m if m.starts_with("body:") => vec![0; m[5..].parse().unwrap()],
+        _ => vec![1, 2, 3],
+    };
+    Request {
+        transport: "http".into(),
+        endpoint: "api".into(),
+        method: "POST".into(),
+        target,
+        headers: vec![],
+        body,
+    }
+}
+fn payment(order: Order, status: String) -> Payment {
+    Payment {
+        order_id: order.order_id,
+        upstream_id: order.upstream_id,
+        references: order.references,
+        money: order.money,
+        status,
+        binding: "order-id".into(),
+        movements: vec![],
+        instruction: None,
+        paid_at: None,
+        expires_at: order.pay_before,
+        facts: order.facts,
+    }
+}
+fn extra(response: Response) -> Extra {
+    Extra {
+        code: Some(response.status.to_string()),
+        state: Some(response.body),
+    }
+}
+
+macro_rules! payment_op {
+    ($op:ident,$input:ty,$arg:ident,$order:expr) => {
+        impl $op::Guest for Probe {
+            fn run($arg: $input, mut responses: Vec<Response>) -> $op::Step {
+                let mode = mode();
+                let order = $order;
+                if mode == "fail" {
+                    return $op::Step::Fail(Failure::Unknown(order.wire_id));
+                }
+                match responses.pop() {
+                    None => $op::Step::Request(request(order.wire_id, &mode)),
+                    Some(r) => $op::Step::Done((payment(order, mode), extra(r))),
+                }
+            }
+        }
+    };
+}
+#[cfg(feature = "create-payment")]
+payment_op!(create_payment, create_payment::Input, i, i.order);
+#[cfg(feature = "query-payment")]
+payment_op!(query_payment, Order, i, i);
+#[cfg(feature = "close-payment")]
+payment_op!(close_payment, Order, i, i);
+
+macro_rules! refund_op {
+    ($op:ident) => {
+        impl $op::Guest for Probe {
+            fn run(i: $op::Input, mut responses: Vec<Response>) -> $op::Step {
+                let mode = mode();
+                if mode == "fail" {
+                    return $op::Step::Fail(Failure::Rejected(i.refund_id));
+                }
+                match responses.pop() {
+                    None => $op::Step::Request(request(i.wire_refund_id, &mode)),
+                    Some(r) => $op::Step::Done((
+                        Refund {
+                            order_id: i.order.order_id,
+                            refund_id: i.refund_id,
+                            upstream_refund_id: None,
+                            total: i.total,
+                            money: i.money,
+                            status: mode,
+                            succeeded_at: None,
+                            facts: vec![],
+                        },
+                        extra(r),
+                    )),
+                }
+            }
+        }
+    };
+}
+#[cfg(feature = "create-refund")]
+refund_op!(create_refund);
+#[cfg(feature = "query-refund")]
+refund_op!(query_refund);
+
+#[cfg(feature = "callback")]
+impl callback::Guest for Probe {
+    fn route(raw: callback::Inbound) -> Result<callback::Routing, String> {
+        if mode() == "fail" {
+            return Err(raw.method);
+        }
+        Ok(callback::Routing {
+            subjects: vec![callback::Subject {
+                kind: "order".into(),
+                wire_id: Some(raw.path_suffix),
+                wire_refund_id: None,
+                reference: None,
+            }],
+            ack: None,
+        })
+    }
+    fn verify(input: callback::Input) -> Result<callback::Verified, String> {
+        if mode() == "fail" {
+            return Err(input.raw.method);
+        }
+        Ok(callback::Verified {
+            events: vec![callback::Event {
+                event_id: input.raw.path_suffix,
+                occurred_at: None,
+                body: callback::EventBody::Other(callback::OtherEvent {
+                    kind: input.subject.kind,
+                    order_id: input.subject.wire_id,
+                    fields: vec![],
+                }),
+            }],
+            ack: callback::Ack {
+                name: "ok".into(),
+                fields: vec![],
+            },
+        })
+    }
+}

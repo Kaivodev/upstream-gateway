@@ -1,0 +1,226 @@
+//! WIT payload size, shared by input and output. Byte lists count their raw
+//! length. Other lists charge 16 per element, and records and options charge 16.
+//! Tuples, variants and results count their contents. Counting may stop once
+//! the step exceeds its limit.
+use super::{
+    ops::*,
+    step::{Input, Step},
+    types::*,
+};
+
+pub(super) const STEP_BYTES: usize = 1 << 20;
+
+pub(super) trait Measure {
+    fn measure(&self) -> usize;
+}
+
+impl Measure for String {
+    fn measure(&self) -> usize {
+        self.len()
+    }
+}
+impl Measure for Vec<u8> {
+    fn measure(&self) -> usize {
+        self.len()
+    }
+}
+impl<T: Measure> Measure for [T] {
+    fn measure(&self) -> usize {
+        let mut bytes = self.len().saturating_mul(16);
+        for item in self {
+            if bytes > STEP_BYTES {
+                break;
+            }
+            bytes = bytes.saturating_add(item.measure());
+        }
+        bytes
+    }
+}
+impl<T: Measure> Measure for Option<T> {
+    fn measure(&self) -> usize {
+        16 + self.as_ref().map_or(0, Measure::measure)
+    }
+}
+impl<A: Measure, B: Measure> Measure for (A, B) {
+    fn measure(&self) -> usize {
+        self.0.measure() + self.1.measure()
+    }
+}
+impl<A: Measure, B: Measure> Measure for Result<A, B> {
+    fn measure(&self) -> usize {
+        match self {
+            Ok(a) => a.measure(),
+            Err(b) => b.measure(),
+        }
+    }
+}
+impl<T: Measure> Measure for Vec<T> {
+    fn measure(&self) -> usize {
+        self.as_slice().measure()
+    }
+}
+
+macro_rules! record {
+    ($ty:path { $($field:ident),* $(; $($scalar:ident),+)? }) => {
+        impl Measure for $ty {
+            fn measure(&self) -> usize {
+                let Self { $($field,)* $($($scalar: _,)+)? } = self;
+                16 $(+ $field.measure())*
+            }
+        }
+    };
+}
+record!(UtcTime { ; seconds, nanos });
+record!(Money { amount, currency });
+record!(Attribute { name, value });
+record!(Request {
+    transport,
+    endpoint,
+    method,
+    target,
+    headers,
+    body
+});
+record!(Response { transport, headers, body; status });
+record!(Order {
+    order_id,
+    wire_id,
+    money,
+    created_at,
+    pay_before,
+    upstream_id,
+    references,
+    facts,
+    state
+});
+record!(Movement { id, kind, money, occurred_at; final_ });
+record!(Instruction {
+    kind,
+    value,
+    fields
+});
+record!(Payment {
+    order_id,
+    upstream_id,
+    references,
+    money,
+    status,
+    binding,
+    movements,
+    instruction,
+    paid_at,
+    expires_at,
+    facts
+});
+record!(Refund {
+    order_id,
+    refund_id,
+    upstream_refund_id,
+    total,
+    money,
+    status,
+    succeeded_at,
+    facts
+});
+record!(Extra { code, state });
+record!(create_payment::Input {
+    order,
+    method,
+    intent,
+    callback_url,
+    attributes
+});
+record!(create_refund::Input {
+    order,
+    refund_id,
+    wire_refund_id,
+    total,
+    money,
+    reason,
+    callback_url,
+    attributes
+});
+record!(query_refund::Input {
+    order,
+    refund_id,
+    wire_refund_id,
+    upstream_refund_id,
+    total,
+    money
+});
+record!(callback::Inbound {
+    method,
+    path_suffix,
+    raw_query,
+    headers,
+    body,
+    source_ip
+});
+record!(callback::Subject {
+    kind,
+    wire_id,
+    wire_refund_id,
+    reference
+});
+record!(callback::Ack { name, fields });
+record!(callback::Routing { subjects, ack });
+record!(callback::RefundBinding {
+    refund_id,
+    wire_refund_id,
+    total,
+    money
+});
+record!(callback::Input {
+    subject,
+    order,
+    refund,
+    raw
+});
+record!(callback::OtherEvent {
+    kind,
+    order_id,
+    fields
+});
+record!(callback::Event {
+    event_id,
+    occurred_at,
+    body
+});
+record!(callback::Verified { events, ack });
+
+macro_rules! variants {
+    ($ty:path, $($case:ident),+) => {
+        impl Measure for $ty {
+            fn measure(&self) -> usize {
+                match self { $(Self::$case(v) => v.measure()),+ }
+            }
+        }
+    };
+}
+variants!(Failure, Rejected, Unknown, Failed);
+variants!(create_payment::Step, Request, Done, Fail);
+variants!(query_payment::Step, Request, Done, Fail);
+variants!(close_payment::Step, Request, Done, Fail);
+variants!(create_refund::Step, Request, Done, Fail);
+variants!(query_refund::Step, Request, Done, Fail);
+variants!(callback::EventBody, Payment, Refund, Other);
+variants!(
+    Input,
+    CreatePayment,
+    QueryPayment,
+    ClosePayment,
+    CreateRefund,
+    QueryRefund,
+    Route,
+    Verify
+);
+variants!(
+    Step,
+    CreatePayment,
+    QueryPayment,
+    ClosePayment,
+    CreateRefund,
+    QueryRefund,
+    Route,
+    Verify
+);

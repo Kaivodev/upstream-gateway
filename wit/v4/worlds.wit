@@ -1,0 +1,19 @@
+package kaivo:upstream@4.0.0-rc.1;
+
+// Worlds are not part of a component's identity. A plugin includes one world for each
+// operation it implements, and the host compares components with the all-operations world.
+world imports { import runtime; import kaivo:crypto/crypto@1.0.0-rc.1; }
+world op-create-payment { include imports; export create-payment; }
+world op-query-payment { include imports; export query-payment; }
+world op-close-payment { include imports; export close-payment; }
+world op-create-refund { include imports; export create-refund; }
+world op-query-refund { include imports; export query-refund; }
+world op-callback { include imports; export callback; }
+world all-operations {
+    include op-create-payment;
+    include op-query-payment;
+    include op-close-payment;
+    include op-create-refund;
+    include op-query-refund;
+    include op-callback;
+}

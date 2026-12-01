@@ -9,12 +9,16 @@ DENY_FLAGS ?= --locked
 fmt:
 	cargo fmt --all
 	cd guest && cargo fmt --all
+	cd testdata/v4-probe && cargo fmt
 check: proto-check
 	python3 -B scripts/check-frozen.py
 	python3 -B scripts/test_check_frozen.py
 	python3 -B scripts/test_corpus.py
 	cargo fmt --all -- --check
 	cd guest && cargo fmt --all -- --check
+	sh scripts/generate-v4-probe.sh --check
+	cd testdata/v4-probe && cargo fmt -- --check
+	cd testdata/v4-probe && cargo clippy --locked --offline --all-features --target wasm32-unknown-unknown -- -D warnings
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 	cargo test --locked --workspace
 	cd guest && cargo test --locked -p kaivo-upstream-sdk --features trade
@@ -26,6 +30,7 @@ corpus:
 	cargo test --locked -p plugin-host --test corpus
 bindings:
 	sh scripts/bindings.sh
+	sh scripts/generate-v4-probe.sh
 ctl:
 	cargo build --locked -p pluginctl
 release-ctl:

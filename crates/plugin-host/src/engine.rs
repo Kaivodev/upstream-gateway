@@ -64,13 +64,24 @@ impl Options {
 pub(crate) struct Admission {
     free: Mutex<usize>,
     ready: Condvar,
+    #[cfg(test)]
+    next_wait: Mutex<Option<mpsc::Sender<()>>>,
 }
 impl Admission {
     fn new(limit: usize) -> Self {
         Self {
             free: Mutex::new(limit),
             ready: Condvar::new(),
+            #[cfg(test)]
+            next_wait: Mutex::default(),
         }
+    }
+    /// Let a test synchronize with a contended acquisition on this gate.
+    #[cfg(test)]
+    pub(crate) fn notify_on_wait(&self) -> mpsc::Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        assert!(self.next_wait.lock().unwrap().replace(tx).is_none());
+        rx
     }
     pub(crate) fn acquire(&self, cancel: &Cancellation) -> Result<StepPermit<'_>, &'static str> {
         let mut free = self.free.lock().unwrap();
@@ -81,6 +92,10 @@ impl Admission {
             if *free > 0 {
                 *free -= 1;
                 return Ok(StepPermit(self));
+            }
+            #[cfg(test)]
+            if let Some(tx) = self.next_wait.lock().unwrap().take() {
+                let _ = tx.send(());
             }
             // A cancellation flag can be shared across hosts. Wake periodically to
             // observe it, or sooner when a permit or the caller's deadline arrives.
@@ -103,8 +118,10 @@ pub struct Host {
     pub(crate) options: Options,
     pub(crate) engine: Engine,
     pub(crate) admission: Admission,
+    pub(crate) large_admission: Admission,
     pub(crate) reference: Component,
     pub(crate) cache: Mutex<HashMap<String, Arc<Loaded>>>,
+    pub(crate) v4: Mutex<Option<crate::abi::v4::Runtime>>,
     _ticker: mpsc::Sender<()>,
 }
 impl Host {
@@ -175,7 +192,9 @@ impl Host {
             })?;
         Ok(Self {
             admission: Admission::new(options.max_concurrent_steps),
+            large_admission: Admission::new((options.max_concurrent_steps / 2).max(1)),
             options,
+            v4: Mutex::default(),
             engine,
             reference,
             cache: Mutex::default(),

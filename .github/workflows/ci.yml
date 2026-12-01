@@ -29,7 +29,7 @@ jobs:
         run: |
           cargo install --locked cargo-deny@0.22.0
           cargo install --locked cargo-vet@0.10.3
-      - run: make bindings && git diff --exit-code -- guest/sdk/src
+      - run: make bindings && git diff --exit-code -- guest/sdk/src testdata/v4-probe/src/bindings
       - if: runner.os == 'Linux'
         run: make check deny vet
       - if: runner.os == 'macOS'

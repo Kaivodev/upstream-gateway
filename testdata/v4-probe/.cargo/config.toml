@@ -1,0 +1,12 @@
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "../../guest/vendor"
+
+[net]
+offline = true
+
+[build]
+target = "wasm32-unknown-unknown"
+target-dir = "../../target/v4-probe"

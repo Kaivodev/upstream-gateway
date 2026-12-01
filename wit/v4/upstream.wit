@@ -1,0 +1,114 @@
+package kaivo:upstream@4.0.0-rc.1;
+
+interface types {
+    record utc-time { seconds: s64, nanos: u32 }
+    record money { amount: string, currency: string }
+    record attribute { name: string, value: string }      // the name is registered or declared, the value is checked against its type
+    type headers = list<tuple<string, list<string>>>;
+
+    // transport is "http". Later transports are new registered values of the same shape.
+    record request {
+        transport: string,
+        endpoint: string,              // endpoint name from the manifest, not a host
+        method: string,
+        target: string,                // path and query for http, starting with /
+        headers: headers,
+        body: list<u8>,
+    }
+    record response { transport: string, status: u16, headers: headers, body: list<u8> }
+
+    // Order facts from the owner. Every operation on an order receives them.
+    record order {
+        order-id: string,              // platform order id
+        wire-id: string,               // merchant order number the host derived with the declared identifier mapping
+        money: money,
+        created-at: utc-time,          // when the create was dispatched
+        pay-before: option<utc-time>,  // when the payment instruction expires
+        upstream-id: option<string>,   // upstream number, once known
+        references: list<attribute>,   // public references, once known
+        facts: list<attribute>,        // other registered order facts
+        state: option<list<u8>>,       // opaque order state
+    }
+
+    // The kind, status and binding strings below are registered values. The host rejects any
+    // other value. A new registered value does not change a shape.
+    record movement {
+        id: option<string>, kind: string,   // charge, refund, reversal, fee
+        money: money, final: bool, occurred-at: option<utc-time>,
+    }
+    record instruction { kind: string, value: string, fields: list<attribute> }
+    record payment {
+        order-id: string, upstream-id: option<string>, references: list<attribute>,
+        money: money,
+        status: string,                // pending, paid, closed, reversed, failed, unknown
+        binding: string,               // order-id, reference, none
+        movements: list<movement>, instruction: option<instruction>,
+        paid-at: option<utc-time>, expires-at: option<utc-time>,
+        facts: list<attribute>,
+    }
+    record refund {
+        order-id: string, refund-id: string, upstream-refund-id: option<string>,
+        total: money, money: money,
+        status: string,                // pending, succeeded, failed, unknown
+        succeeded-at: option<utc-time>, facts: list<attribute>,
+    }
+
+    variant failure { rejected(string), unknown(string), failed(string) }
+    record extra { code: option<string>, state: option<list<u8>> }   // standard or plugin code, and the new order state
+}
+
+interface runtime {
+    use types.{utc-time};
+    config: func(name: string) -> option<string>;
+    now: func() -> utc-time;
+    random: func(len: u32) -> list<u8>;
+    log: func(level: string, message: string, fields: list<tuple<string, string>>);
+}
+
+interface create-payment {
+    use types.{order, attribute, request, response, payment, extra, failure};
+    record input { order: order, method: string, intent: string, callback-url: option<string>, attributes: list<attribute> }
+    variant step { request(request), done(tuple<payment, extra>), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface query-payment {
+    use types.{order, request, response, payment, extra, failure};
+    variant step { request(request), done(tuple<payment, extra>), fail(failure) }
+    run: func(order: order, responses: list<response>) -> step;
+}
+interface close-payment {
+    use types.{order, request, response, payment, extra, failure};
+    variant step { request(request), done(tuple<payment, extra>), fail(failure) }
+    run: func(order: order, responses: list<response>) -> step;
+}
+interface create-refund {
+    use types.{order, money, attribute, request, response, refund, extra, failure};
+    record input { order: order, refund-id: string, wire-refund-id: string, total: money, money: money, reason: option<string>, callback-url: option<string>, attributes: list<attribute> }
+    variant step { request(request), done(tuple<refund, extra>), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface query-refund {
+    use types.{order, money, request, response, refund, extra, failure};
+    record input { order: order, refund-id: string, wire-refund-id: string, upstream-refund-id: option<string>, total: money, money: money }
+    variant step { request(request), done(tuple<refund, extra>), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface callback {
+    use types.{utc-time, money, order, headers, payment, refund, attribute};
+    record inbound {                   // the callback as received
+        method: string, path-suffix: string, raw-query: list<u8>,
+        headers: headers, body: list<u8>, source-ip: option<string>,
+    }
+    record subject { kind: string, wire-id: option<string>, wire-refund-id: option<string>, reference: option<string> }
+    record ack { name: string, fields: list<attribute> }          // an ack from the manifest. fields must be empty
+    record routing { subjects: list<subject>, ack: option<ack> }  // ack answers a callback that has no subject
+    route: func(raw: inbound) -> result<routing, string>;
+
+    record refund-binding { refund-id: string, wire-refund-id: string, total: money, money: money }
+    record input { subject: subject, order: option<order>, refund: option<refund-binding>, raw: inbound }
+    record other-event { kind: string, order-id: option<string>, fields: list<attribute> }  // another registered event
+    variant event-body { payment(payment), refund(refund), other(other-event) }
+    record event { event-id: string, occurred-at: option<utc-time>, body: event-body }
+    record verified { events: list<event>, ack: ack }
+    verify: func(input: input) -> result<verified, string>;
+}

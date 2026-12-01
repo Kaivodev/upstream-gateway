@@ -1,0 +1,26 @@
+[package]
+name = "v4-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+create-payment = []
+query-payment = []
+close-payment = []
+create-refund = []
+query-refund = []
+callback = []
+
+[dependencies]
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["realloc"] }
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true

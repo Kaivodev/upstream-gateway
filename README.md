@@ -12,10 +12,10 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 | `crates/plugin-host` | Component host: engine, admission, validation and replay. `src/abi/v3` is the frozen ABI v3 host |
 | `crates/plugin-package` | Manifest v4 (release candidate), capability registry and admission. Not used by the gateway yet |
 | `crates/pluginctl` | Build, package, verify, replay, record, calibrate and stress plugins |
-| `wit` | ABI v3 interfaces |
+| `wit` | Frozen ABI v3 interfaces and ABI v4 release-candidate worlds in `wit/v4` |
 | `guest` | ABI v3 SDK, plugins and vendored crates, a separate Cargo workspace |
 | `proto` | Copies of the gRPC contracts with their source version, and the gRPC health contract |
-| `testdata/corpus` | Every released package with its original replay report |
+| `testdata` | Released packages and original replay reports in `corpus`, and a standalone WASM guest in `v4-probe` for sandbox tests |
 | `scripts` | Build, verification and code generation entry points |
 
 ## Development

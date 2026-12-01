@@ -668,3 +668,12 @@ List sizes are bounded by the 64 KiB manifest, except credentials (32) and secre
 
 On Rust 1.99.1, `cargo test -p plugin-package`, `cargo test -p plugin-host --test package_parity --test corpus` and `python3 -B scripts/check-frozen.py` passed. Parity covered all 53 released packages.
 `make check plugins replay repro deny` and offline `make vet` passed. All six plugins reproduced byte for byte. `make bindings` in a temporary copy reproduced both frozen SDK bindings.
+
+## S3b ABI v4 single-step host
+
+Standard steps get 50,000,000 fuel and a 1 s wall clock. Large steps get 250,000,000 fuel and 5 s. Fuel bounds guest execution.
+Host calls receive the earlier class or operation deadline. Class expiry yields `sandbox_timeout`, operation expiry or a cancel flag yields `cancelled`, and fuel exhaustion yields `fuel_exhausted`.
+A large step takes one of `max(1, shared_permits / 2)` large slots before a shared permit and releases them in reverse. Standard and v3 steps use only shared permits.
+A queued step that reaches its operation deadline returns `host_busy` with zero fuel and memory. An explicit cancellation returns `cancelled`.
+Coexistence covers the newest release of each of the six plugin codes. The separate corpus test replays every released package.
+Local debug v4 module time fell from 143.25 s to 26.45 s. Bindings, frozen checks, host/package/CLI tests, check, plugins, replay, repro, bench, v3 calibration, stress, deny and vet passed. All 53 corpus reports and six rebuilt packages matched byte for byte.

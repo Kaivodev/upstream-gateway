@@ -19,7 +19,7 @@ subtle = "2"
 zeroize = "1"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 memchr = "2"
+plugin-package = { path = "../plugin-package" }
 
 [dev-dependencies]
-plugin-package = { path = "../plugin-package" }
 wat = "=1.263.0"
