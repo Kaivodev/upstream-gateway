@@ -137,9 +137,49 @@ fn exact_names_and_shapes() {
             "component_type",
             vec![name("runtime")],
         ),
+        (
+            WIT.replace(
+                "config: func(name: string) -> option<string>",
+                "config: func(name: u32) -> option<string>",
+            ),
+            "import runtime; export query-payment;",
+            "component_type",
+            vec![name("runtime")],
+        ),
+        (
+            WIT.replace(
+                "run: func(order: order, responses: list<response>) -> step;",
+                "run: func(order: order, responses: list<string>) -> step;",
+            ),
+            "export query-payment;",
+            "component_type",
+            vec![name("query-payment")],
+        ),
+        (
+            WIT.replace(
+                "run: func(order: order, responses: list<response>) -> step;",
+                "run: func(order: order, responses: list<response>) -> step; another: func();",
+            ),
+            "export query-payment;",
+            "component_type",
+            vec![name("query-payment")],
+        ),
     ] {
         reject(h, m(), &dummy(&wit, world), code, names);
     }
+    // An export that lacks one of its functions.
+    let without = WIT.replace(
+        "verify: func(input: input) -> result<verified, string>;",
+        "",
+    );
+    assert_ne!(without, WIT);
+    reject(
+        h,
+        manifest("payment", &["callback"], "standard"),
+        &dummy(&without, "export callback;"),
+        "component_type",
+        vec![name("callback")],
+    );
     // Independent packages exercise the exact root name, including its version.
     for import in [
         "wasi:cli/environment@0.2.0",

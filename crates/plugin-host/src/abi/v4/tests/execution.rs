@@ -535,6 +535,27 @@ fn fuel_boundary(h: &Host, l: &Loaded, class: Class) {
     assert_eq!(burn(near + 100).1.err(), Some("fuel_exhausted"));
     healthy(h, l);
 }
+/// The user decided these numbers (A160 in the docs repository). Change A160 first.
+#[test]
+fn class_limits_are_the_decided_ones() {
+    assert_eq!(
+        (STANDARD.fuel, STANDARD.wall_clock, STANDARD.large_slot),
+        (50_000_000, Duration::from_secs(1), false)
+    );
+    assert_eq!(
+        (LARGE.fuel, LARGE.wall_clock, LARGE.large_slot),
+        (250_000_000, Duration::from_secs(5), true)
+    );
+    let v3 = Options::production("payment");
+    assert_eq!(
+        (v3.fuel_per_step, v3.step_wall_clock),
+        (50_000_000, Duration::from_millis(200))
+    );
+    let (h, standard) = shared("payment");
+    let large = payment_probe(h, "large");
+    assert!(!standard.class().large_slot && large.class().large_slot);
+}
+
 #[test]
 fn both_resource_classes_meter_the_loop() {
     let (h, standard) = shared("payment");
