@@ -279,3 +279,86 @@ fn component_opens_independently_encrypted_md5_derived_key_vector() {
         assert!(s.opened_plaintext && s.compute_results.is_empty());
     }
 }
+
+#[test]
+fn callback_binding_from_opened_body() {
+    use crate::abi::v4::execute::{Completed, Outcome};
+    use ring::aead;
+    let (h, _) = shared("payment");
+    let mut m = manifest("payment", &["query_payment", "callback"], "large");
+    m.requires = vec!["crypto.aead-open@1".into()];
+    m.credentials.insert("shared".into(), "shared".into());
+    let cb = m.callback.as_mut().unwrap();
+    cb.body = plugin_package::CallbackBody::Mode("any".into());
+    cb.events.push("refund".into());
+    let l = load(h, m, crypto_probe()).unwrap();
+    let env = Arc::new(Env {
+        mode: "callback-open".into(),
+        ..Default::default()
+    });
+    let key =
+        aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &env.shared).unwrap());
+    for (refund, plain, expected) in [
+        (false, "order-id", "order-id"),
+        (false, "similar-order-id", "reference"),
+        (false, "ref-id", "reference"),
+        (true, "ref-id", "refund-id"),
+        (true, "similar-ref-id", "reference"),
+        (true, "order-id", "reference"),
+    ] {
+        let nonce: [u8; 12] = random(12).try_into().unwrap();
+        let mut sealed = plain.as_bytes().to_vec();
+        key.seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::empty(),
+            &mut sealed,
+        )
+        .unwrap();
+        let money = || order().money;
+        let input = Input::Verify(callback::Input {
+            order: Some(order()),
+            refund: refund.then(|| callback::RefundBinding {
+                refund_id: "ref-id".into(),
+                wire_refund_id: String::new(),
+                upstream_refund_id: Some("up".into()),
+                total: money(),
+                money: money(),
+            }),
+            subject: callback::Subject {
+                kind: if refund { "refund" } else { "order" }.into(),
+                wire_id: Some("order-id".into()),
+                wire_refund_id: refund.then(|| "ref-id".into()),
+                reference: None,
+            },
+            raw: callback::Inbound {
+                method: "POST".into(),
+                path_suffix: String::new(),
+                headers: vec![],
+                raw_query: vec![],
+                source_ip: None,
+                body: [nonce.as_slice(), &sealed].concat(),
+            },
+        });
+        let mut s = State::new(&l, env.clone(), Default::default(), &[]);
+        s.clock = callback_clock;
+        let out = h.run_operation(
+            &l,
+            input,
+            s,
+            Class {
+                wall_clock: Duration::from_secs(3600),
+                ..LARGE
+            },
+        );
+        assert_eq!((out.steps, out.requests), (1, 0));
+        let Outcome::Completed(Completed::Verify { events, .. }) = out.result else {
+            panic!("expected verified callback")
+        };
+        let binding = match &events[0].body {
+            callback::EventBody::Payment(p) => &p.binding,
+            callback::EventBody::Refund(r) => &r.binding,
+            _ => panic!("expected a payment or a refund"),
+        };
+        assert_eq!(binding, expected, "{refund} {plain}");
+    }
+}

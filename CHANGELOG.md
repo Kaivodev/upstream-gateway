@@ -4,6 +4,8 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- The v4 host validates full and partial refunds and resolves callback subjects, events and acknowledgements. Callback payments follow the query rules. Refunds have a binding, which the host lowers unless it sighted the refund id. Rejections and results that deny a payment or refund no longer rest on a 202, a 409 or a 500, unless the package declares the new `http.conflict-refusal@1` for 409 or `http.fault-500@1` for 500.
+
 - The v4 host supports capability-checked digest, HMAC, RSA signing and verification, constant-time equality, and AES-256-GCM opening with host-side key derivation. Graphs can decode hex and base64 credentials. HTTP placements can apply up to four digest and encoding steps while preserving the journal placeholder.
 
 - The v4 host can execute bounded HTTP operations with manifest endpoints, credential placements, identifier mapping, and dispatch receipts. It now validates create, query and close payment results, including movement totals, instruction destinations and evidence for order binding.

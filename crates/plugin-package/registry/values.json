@@ -18,6 +18,11 @@
     "reference",
     "none"
   ],
+  "refund_binding": [
+    "refund-id",
+    "reference",
+    "none"
+  ],
   "movement": [
     "charge",
     "refund",

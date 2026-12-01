@@ -38,6 +38,7 @@ pub(crate) mod ops {
 }
 
 mod attributes;
+mod callbacks;
 mod component;
 mod crypto;
 pub(crate) mod execute;

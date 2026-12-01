@@ -49,10 +49,7 @@ fn preflight_failures_never_enter_a_step_or_dispatch() {
             assert_eq!((out.steps, out.requests, out.responses), (0, 0, 0));
             err(out, Error::NotSent(code));
         } else {
-            assert!(matches!(
-                out.result,
-                OperationResult::Validated(Outcome::Completed(_))
-            ));
+            assert!(matches!(out.result, Outcome::Completed(_)));
         }
     };
     for (field, want) in [
@@ -119,12 +116,8 @@ fn failures_and_codes_on_either_side_of_dispatch() {
                 }
                 let (_, out) = run(f, query());
                 let (code, diagnostic) = match out.result {
-                    OperationResult::Validated(Outcome::Unknown { code, diagnostic }) if after => {
-                        (code, diagnostic)
-                    }
-                    OperationResult::Validated(Outcome::NotSent { code, diagnostic }) if !after => {
-                        (code, diagnostic)
-                    }
+                    Outcome::Unknown { code, diagnostic } if after => (code, diagnostic),
+                    Outcome::NotSent { code, diagnostic } if !after => (code, diagnostic),
                     _ => panic!("unexpected outcome for {kind}, after dispatch = {after}"),
                 };
                 assert_eq!(code, expected);
@@ -164,17 +157,15 @@ fn failures_and_codes_on_either_side_of_dispatch() {
             match (error, out.result) {
                 (
                     Some(want),
-                    OperationResult::Validated(Outcome::Unknown {
+                    Outcome::Unknown {
                         code,
                         diagnostic: None,
-                    }),
+                    },
                 ) => assert_eq!(code, want),
-                (None, OperationResult::Validated(Outcome::Rejected { code: actual }))
-                    if kind == "rejected" =>
-                {
+                (None, Outcome::Rejected { code: actual, .. }) if kind == "rejected" => {
                     assert_eq!(actual, code)
                 }
-                (None, OperationResult::Validated(Outcome::Completed(c))) if kind == "code" => {
+                (None, Outcome::Completed(Completed::Payment(c))) if kind == "code" => {
                     assert_eq!(c.code.as_deref(), Some(code))
                 }
                 _ => panic!("unexpected {kind} result for {code} on operation {op}"),
@@ -340,7 +331,7 @@ fn lazily_created_orders_are_never_reported_missing() {
         let input = Input::QueryPayment(o);
         let out = host.execute_v4(policy_probe(), input, f.clone(), f.cancel.clone());
         match out.result {
-            OperationResult::Validated(Outcome::Rejected { code: c }) => {
+            Outcome::Rejected { code: c, .. } => {
                 assert_eq!((c.as_str(), code), ("gone", "gone"));
             }
             _ => {
@@ -373,7 +364,7 @@ fn diagnostics_that_name_the_buyer_are_dropped() {
             });
             let f = Arc::new(f);
             let out = host.execute_v4(l, Input::CreatePayment(i), f.clone(), f.cancel.clone());
-            let OperationResult::Validated(Outcome::Unknown { diagnostic, .. }) = out.result else {
+            let Outcome::Unknown { diagnostic, .. } = out.result else {
                 panic!("expected unknown")
             };
             assert_eq!(diagnostic.as_deref(), kept.then_some(s));
@@ -394,7 +385,7 @@ fn only_successful_response_bodies_are_evidence() {
                 .iter()
                 .all(|r| r.url.ends_with("/A1"))
         );
-        let OperationResult::Validated(Outcome::Completed(c)) = out.result else {
+        let Outcome::Completed(Completed::Payment(c)) = out.result else {
             panic!("expected completed")
         };
         c.payment.binding
@@ -419,96 +410,157 @@ fn only_successful_response_bodies_are_evidence() {
         };
         assert_eq!(sight(f), expected, "{body}");
     }
-    for (first, status, expected) in [
-        (None, 200, "order-id"),
-        (None, 299, "order-id"),
-        (None, 400, "reference"),
-        (None, 404, "reference"),
-        (None, 500, "reference"),
-        (Some(404), 404, "reference"),
-        (Some(404), 200, "order-id"),
-        (Some(200), 404, "order-id"),
+    for (statuses, expected) in [
+        (vec![200], "order-id"),
+        (vec![299], "order-id"),
+        (vec![400], "reference"),
+        (vec![404], "reference"),
+        (vec![500], "reference"),
+        (vec![404, 404], "reference"),
+        (vec![404, 200], "order-id"),
+        (vec![200, 404], "order-id"),
+        (vec![404, 404, 404, 404], "reference"),
+        (vec![404, 404, 404, 200], "order-id"),
     ] {
         let mut f = Fixture {
-            first_status: first,
-            status,
             body: b"Cannot POST /A1".into(),
             ..Default::default()
         };
-        if first.is_some() {
-            f.set("mode", "transport-twice");
-        }
-        assert_eq!(sight(f), expected, "{first:?} {status}");
+        f.set("mode", &format!("transport-{}", statuses.len()));
+        f.first = statuses.clone();
+        assert_eq!(sight(f), expected, "{statuses:?}");
     }
 }
 
 #[test]
 fn one_answer_from_the_application_supports_a_result() {
-    for (first, status, valid) in [
-        (503, 503, false),
-        (408, 504, false),
-        (503, 200, true),
-        (200, 503, true),
+    for (statuses, valid) in [
+        (vec![503, 503], false),
+        (vec![408, 504], false),
+        (vec![503, 200], true),
+        (vec![200, 503], true),
+        (vec![503, 408, 504, 599], false),
+        (vec![503, 408, 504, 500], true),
+        (vec![503, 408, 200, 599], true),
     ] {
         for input in [query(), Input::ClosePayment(order())] {
-            let mut f = Fixture {
-                first_status: Some(first),
-                status,
-                ..Default::default()
-            };
-            f.set("mode", "transport-twice");
+            let mut f = Fixture::default();
+            f.set("mode", &format!("transport-{}", statuses.len()));
+            f.first = statuses.clone();
             let (_, out) = run(f, input);
             let want = (!valid).then_some(Error::Unknown("unsubstantiated_result"));
-            assert_eq!(error(&out), want, "{first} {status}");
+            assert_eq!(error(&out), want, "{statuses:?}");
         }
     }
 }
 
-// A timeout or a gateway answers these while the upstream may still act on the request.
+// The upstream may still act on what it accepted, or behind a timeout or a gateway error. It may
+// have acted before a conflict or a server error: only a package that declares those as refusals
+// may read one out of them. All of them can support what is no refusal, except where the
+// application said nothing.
 #[test]
-fn rejections_need_an_answer_from_the_application() {
-    for (first, status, valid) in [
-        (None, 200, true),
-        (None, 400, true),
-        (None, 407, true),
-        (None, 408, false),
-        (None, 409, true),
-        (None, 429, true),
-        // SOAP reports every fault with this status.
-        (None, 500, true),
-        (None, 501, false),
-        (None, 503, false),
-        (None, 599, false),
-        (Some(503), 400, false),
-        (Some(400), 503, false),
-        (Some(500), 400, true),
+fn refusals_need_the_application_to_have_refused() {
+    let (host, _) = loaded();
+    let packages = [
+        "",
+        "fault-500",
+        "conflict-refusal",
+        "fault-500 conflict-refusal",
+    ]
+    .map(|names| {
+        let mut m = transport_manifest();
+        let names: Vec<_> = names.split_whitespace().collect();
+        m.requires
+            .extend(names.iter().map(|n| format!("http.{n}@1")));
+        (names, load(host, m, probe()).unwrap())
+    });
+    // What a package must declare to read a refusal, and whether anything else has support.
+    for (statuses, refusal, answered) in [
+        (vec![200], "", true),
+        (vec![201], "", true),
+        (vec![202], "never", true),
+        (vec![203], "", true),
+        (vec![299], "", true),
+        (vec![400], "", true),
+        (vec![407], "", true),
+        (vec![408], "never", false),
+        (vec![409], "conflict-refusal", true),
+        (vec![410], "", true),
+        (vec![425], "", true),
+        (vec![429], "", true),
+        (vec![499], "", true),
+        (vec![500], "fault-500", true),
+        (vec![501], "never", false),
+        (vec![503], "never", false),
+        (vec![599], "never", false),
+        (vec![503, 400], "never", true),
+        (vec![400, 503], "never", true),
+        (vec![500, 400], "fault-500", true),
+        (vec![400, 500], "fault-500", true),
+        (vec![202, 400], "never", true),
+        (vec![400, 202], "never", true),
+        (vec![409, 400], "conflict-refusal", true),
+        (vec![400, 409], "conflict-refusal", true),
+        (vec![409, 500], "fault-500 conflict-refusal", true),
+        (vec![503, 202], "never", true),
+        (vec![503, 409], "never", true),
+        (vec![400, 400, 503], "never", true),
+        (vec![400, 400, 500], "fault-500", true),
+        (vec![503, 408, 504, 599], "never", false),
+        (vec![200, 404, 400, 408], "never", true),
+        (vec![200, 404, 400, 202], "never", true),
+        (vec![200, 404, 400, 409], "conflict-refusal", true),
+        (vec![200, 404, 400, 500], "fault-500", true),
+        (vec![200, 404, 400, 499], "", true),
     ] {
-        for op in 0..3 {
-            let mut f = Fixture {
-                first_status: first,
-                status,
-                ..Default::default()
-            };
-            let when = if first.is_some() { "twice" } else { "late" };
-            f.set("mode", &format!("transport-result:rejected:{when}"));
-            f.set("left", "merchant.code");
-            let input = match op {
-                0 => Input::CreatePayment(create(order())),
-                1 => query(),
-                _ => Input::ClosePayment(order()),
-            };
-            let (f, out) = run(f, input);
-            assert_eq!(
-                f.wire.lock().unwrap().len(),
-                1 + usize::from(first.is_some())
-            );
-            if valid {
-                assert!(matches!(
-                    out.result,
-                    OperationResult::Validated(Outcome::Rejected { .. })
-                ));
-            } else {
-                err(out, Error::Unknown("unsubstantiated_rejection"));
+        for (declared, l) in &packages {
+            let refused = refusal.split_whitespace().all(|n| declared.contains(&n));
+            for (kind, ops, valid) in [
+                ("rejected", 0..5, refused),
+                ("closed", 0..3, refused),
+                ("denied", 0..5, refused),
+                ("code", 0..3, answered),
+                ("done", 3..5, answered),
+                ("upstream", 3..5, answered),
+            ] {
+                for op in ops {
+                    let mut f = Fixture {
+                        first: statuses.clone(),
+                        ..Default::default()
+                    };
+                    let requests = statuses.len();
+                    let family = if op < 3 { "result" } else { "refund" };
+                    f.set("mode", &format!("transport-{family}:{kind}:{requests}"));
+                    if matches!(kind, "rejected" | "code") {
+                        f.set("left", "merchant.code");
+                    }
+                    let input = match op {
+                        0 => Input::CreatePayment(create(order())),
+                        1 => query(),
+                        2 => Input::ClosePayment(order()),
+                        _ => super::refunds_callbacks::plain_refund(op == 3),
+                    };
+                    let f = Arc::new(f);
+                    let out = host.execute_v4(l, input, f.clone(), f.cancel.clone());
+                    assert_eq!(f.wire.lock().unwrap().len(), requests);
+                    let name = format!("{statuses:?} {declared:?} {kind} {op}");
+                    match (valid, kind) {
+                        (true, "rejected") => {
+                            assert!(matches!(out.result, Outcome::Rejected { .. }), "{name}")
+                        }
+                        (true, _) => {
+                            assert!(matches!(out.result, Outcome::Completed(_)), "{name}")
+                        }
+                        (false, "rejected") => {
+                            let want = Error::Unknown("unsubstantiated_rejection");
+                            assert_eq!(error(&out), Some(want), "{name}")
+                        }
+                        _ => {
+                            let want = Error::Unknown("unsubstantiated_result");
+                            assert_eq!(error(&out), Some(want), "{name}")
+                        }
+                    }
+                }
             }
         }
     }
@@ -537,7 +589,7 @@ fn offline_create_and_instruction_secret_scan_through_component() {
             (!allowed).then_some(Error::NotSent("unsubstantiated_result"))
         );
     }
-    for field in ["url", "name", "value"] {
+    for field in ["url", "name", "value", "rejected"] {
         let mut f = Fixture::default();
         let value = String::from_utf8(f.key.clone()).unwrap();
         let (a, b) = value.split_at(8);

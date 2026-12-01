@@ -264,3 +264,8 @@ fn transport_manifest() -> Manifest {
     Manifest::parse(&canonical(&value)).unwrap()
 }
 mod results;
+
+fn callback_clock() -> std::time::Instant {
+    static NOW: OnceLock<std::time::Instant> = OnceLock::new();
+    *NOW.get_or_init(|| std::time::Instant::now() + std::time::Duration::from_secs(1800))
+}

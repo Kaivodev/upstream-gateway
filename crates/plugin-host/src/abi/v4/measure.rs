@@ -86,12 +86,16 @@ impl<T: Measure> Measure for Vec<T> {
     }
 }
 
+// No `Copy` value owns the text that a leak scan must see.
+fn fixed<T: Copy>(_: &T) {}
+
 macro_rules! record {
     ($ty:path { $($field:ident),* $(; $($scalar:ident),+)? }) => {
         impl Measure for $ty {
             fn leaks(&self, _scan: &Scanner) -> bool { false $(|| self.$field.leaks(_scan))* }
             fn measure(&self) -> usize {
-                let Self { $($field,)* $($($scalar: _,)+)? } = self;
+                let Self { $($field,)* $($($scalar,)+)? } = self;
+                $($(fixed($scalar);)+)?
                 16 $(+ $field.measure())*
             }
         }
@@ -146,6 +150,7 @@ record!(Refund {
     total,
     money,
     status,
+    binding,
     succeeded_at,
     facts
 });
@@ -194,6 +199,7 @@ record!(callback::Routing { subjects, ack });
 record!(callback::RefundBinding {
     refund_id,
     wire_refund_id,
+    upstream_refund_id,
     total,
     money
 });

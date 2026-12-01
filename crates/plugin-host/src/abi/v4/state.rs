@@ -51,6 +51,8 @@ pub(crate) struct State {
     pub(super) opened_plaintext: bool,
     pub(super) wire_id: String,
     pub(super) saw_wire_id: bool,
+    pub(super) wire_refund_id: String,
+    pub(super) saw_wire_refund_id: bool,
     pub(super) route: bool,
     calls: u32,
     random_bytes: usize,
@@ -85,6 +87,8 @@ impl State {
             opened_plaintext: false,
             wire_id: String::new(),
             saw_wire_id: false,
+            wire_refund_id: String::new(),
+            saw_wire_refund_id: false,
             route: false,
             deadline: Instant::now(),
             calls: 0,
@@ -216,8 +220,13 @@ impl State {
         self.config.as_ref().expect("operation prepared")
     }
     pub(super) fn observe(&mut self, bytes: &[u8]) {
-        if !self.saw_wire_id && !self.wire_id.is_empty() {
-            self.saw_wire_id = super::identifiers::sighted(bytes, self.wire_id.as_bytes());
+        for (id, saw) in [
+            (&self.wire_id, &mut self.saw_wire_id),
+            (&self.wire_refund_id, &mut self.saw_wire_refund_id),
+        ] {
+            if !*saw && !id.is_empty() {
+                *saw = super::identifiers::sighted(bytes, id.as_bytes());
+            }
         }
     }
     pub(super) fn active(&self) -> Check<()> {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::abi::v4::results::{Completed, payment};
+use crate::abi::v4::results::{PaymentResult, payment};
 use plugin_package::Registry;
 use std::collections::BTreeMap;
 
@@ -94,7 +94,7 @@ impl Rules {
     fn manifest(&mut self) -> &mut Manifest {
         Arc::get_mut(&mut self.state.manifest).unwrap()
     }
-    fn check(&self, p: Payment, e: Extra) -> Result<Completed, &'static str> {
+    fn check(&self, p: Payment, e: Extra) -> Result<PaymentResult, &'static str> {
         payment(&self.input, &self.state, &self.options, self.response, p, e)
     }
     fn accept(&self, p: Payment) -> Box<Payment> {
@@ -210,6 +210,7 @@ fn references_upstream_identity_and_binding() {
         ("reference", true, true, false, "reference"),
         ("reference", false, false, true, "reference"),
         ("none", true, true, true, "none"),
+        ("none", false, true, true, "none"),
     ] {
         p.binding = claimed.into();
         rules.state.saw_wire_id = seen;

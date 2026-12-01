@@ -1,5 +1,5 @@
 use super::super::{
-    execute::{Execution, OperationResult, Outcome, time_left},
+    execute::{Completed, Execution, Outcome, time_left},
     scan::encoded,
 };
 use super::*;
@@ -37,7 +37,7 @@ struct Fixture {
     interrupt: &'static str,
     failure: &'static str,
     status: u16,
-    first_status: Option<u16>,
+    first: Vec<u16>,
     headers: crate::environment::WireHeaders,
     body: Vec<u8>,
     parked: Option<(
@@ -62,7 +62,7 @@ impl Default for Fixture {
             interrupt: "",
             failure: "",
             status: 200,
-            first_status: None,
+            first: vec![],
             headers: vec![],
             body: b"ok".into(),
             parked: None,
@@ -226,14 +226,14 @@ impl Transport for Fixture {
         self.event("send");
         self.templates.lock().unwrap().push(t.clone());
         self.wire.lock().unwrap().push(r.clone());
-        let first = self.wire.lock().unwrap().len() == 1;
+        let n = self.wire.lock().unwrap().len() - 1;
         match self.failure {
             "missing" => return Err(MissingResponse.into()),
             "send" => anyhow::bail!("send failed"),
             _ => (),
         }
         Ok(WireIncoming {
-            status: self.first_status.filter(|_| first).unwrap_or(self.status),
+            status: *self.first.get(n).unwrap_or(&self.status),
             headers: self.headers.clone(),
             body: Box::new(Body {
                 inner: Cursor::new(self.body.clone()),
@@ -280,8 +280,8 @@ enum Error {
 }
 fn error(out: &Execution) -> Option<Error> {
     match &out.result {
-        OperationResult::Validated(Outcome::Unknown { code, .. }) => Some(Error::Unknown(code)),
-        OperationResult::Validated(Outcome::NotSent { code, .. }) => Some(Error::NotSent(code)),
+        Outcome::Unknown { code, .. } => Some(Error::Unknown(code)),
+        Outcome::NotSent { code, .. } => Some(Error::NotSent(code)),
         _ => None,
     }
 }
@@ -293,7 +293,7 @@ fn err(out: Execution, want: Error) {
 fn wire_bytes_and_journal_templates() {
     for json_body in [false, true] {
         let mut f = Fixture::default();
-        f.set("mode", "transport-twice");
+        f.set("mode", "transport-2");
         f.set("method", "PROPFIND");
         f.headers = vec![("x-reply".into(), vec![b"a\tb".to_vec()])];
         f.set(
@@ -615,43 +615,23 @@ fn rejected_requests_never_write_and_operation_wide_limits_hold() {
 }
 
 #[test]
-fn callbacks_finish_without_dispatch() {
-    let raw = callback::Inbound {
-        method: "POST".into(),
-        headers: vec![],
-        path_suffix: "x".into(),
-        raw_query: vec![],
-        body: vec![],
-        source_ip: None,
-    };
-    let verify = callback::Input {
-        raw: raw.clone(),
-        order: Some(order()),
-        refund: None,
-        subject: callback::Subject {
-            kind: "order".into(),
-            wire_id: Some("order-id".into()),
-            wire_refund_id: None,
-            reference: None,
-        },
-    };
-    for input in [Input::Route(raw), Input::Verify(verify)] {
-        let (f, out) = run(Fixture::default(), input);
-        assert!(matches!(out.result, OperationResult::Unvalidated(_)));
-        assert_eq!((out.steps, out.requests, out.responses), (1, 0, 0));
-        assert!(f.templates.lock().unwrap().is_empty());
-    }
-}
-
-#[test]
 fn secrets_in_inputs_imports_and_guest_values() {
-    for where_ in ["config", "order", "attribute", "request", "log", "result"] {
+    for where_ in [
+        "config",
+        "config name",
+        "order",
+        "attribute",
+        "request",
+        "log",
+        "result",
+    ] {
         let mut f = Fixture::default();
         let s = String::from_utf8(f.key.clone()).unwrap();
         let mut o = order();
         let mut attrs = vec![];
         match where_ {
             "config" => f.set("left", &s),
+            "config name" => f.set(&s, "x"),
             "order" => o.state = Some(f.key.clone()),
             "attribute" => attrs.push(Attribute {
                 name: "undeclared".into(),
@@ -765,7 +745,10 @@ fn identifiers_and_attributes_are_prepared_before_any_guest_call() {
         err(out, Error::NotSent(expected));
     }
     let out = h.execute_v4(&l, Input::CreateRefund(input), f.clone(), f.cancel.clone());
-    assert!(matches!(out.result, OperationResult::Unvalidated(_)));
+    assert!(matches!(
+        out.result,
+        Outcome::Completed(Completed::Refund { .. })
+    ));
     assert!(
         f.wire.lock().unwrap()[0]
             .url
@@ -774,7 +757,7 @@ fn identifiers_and_attributes_are_prepared_before_any_guest_call() {
     let mut o = super::order();
     o.order_id = id.into();
     let out = h.execute_v4(&l, Input::QueryPayment(o), f.clone(), f.cancel.clone());
-    let OperationResult::Validated(Outcome::Completed(c)) = out.result else {
+    let Outcome::Completed(Completed::Payment(c)) = out.result else {
         panic!("expected completed")
     };
     assert_eq!(c.payment.binding, "order-id");
@@ -1592,3 +1575,4 @@ fn each_position_selects_its_own_transform_of_the_same_credential() {
 }
 
 mod payment_results;
+mod refunds_callbacks;

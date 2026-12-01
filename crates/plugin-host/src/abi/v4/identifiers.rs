@@ -11,6 +11,17 @@ pub(super) fn identity() -> Identifier {
     }
 }
 
+pub(super) fn rules<'a>(
+    manifest: &'a plugin_package::Manifest,
+    default: &'a Identifier,
+) -> (&'a Identifier, &'a Identifier) {
+    let ids = manifest.identifiers.as_ref();
+    (
+        ids.and_then(|i| i.order.as_ref()).unwrap_or(default),
+        ids.and_then(|i| i.refund.as_ref()).unwrap_or(default),
+    )
+}
+
 fn prefix<'a>(rule: &Identifier, config: &'a Config) -> Option<&'a str> {
     match &rule.prefix {
         None => Some(""),
@@ -78,7 +89,6 @@ pub(super) fn wire(id: &str, rule: &Identifier, config: &Config) -> Check<String
     Ok(wire)
 }
 
-#[allow(dead_code)] // Callback validation will consume the reverse mapping.
 pub(super) fn platform(value: &str, rule: &Identifier, config: &Config) -> Option<String> {
     if value.len() > usize::from(rule.max_length) {
         return None;
@@ -95,18 +105,69 @@ pub(super) fn platform(value: &str, rule: &Identifier, config: &Config) -> Optio
 }
 
 /// Require a complete wire token in each representation, including the decoded boundaries.
+fn token(b: &u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')
+}
+
+/// Return whether text that names `a` can show a delimited `b` that may be part of `a`:
+/// the two overlap where they agree, and every delimiter either needs falls on a non-token byte.
+/// Text is searched raw and percent-decoded, so each id is compared in both forms.
+pub(super) fn confusable(a: &[u8], b: &[u8]) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let (da, db) = (
+        super::scan::percent_decoded(a, false),
+        super::scan::percent_decoded(b, false),
+    );
+    let pairs = [(a, b), (&da[..], b), (a, &db[..]), (&da[..], &db[..])];
+    pairs.into_iter().any(|(a, b)| {
+        let (la, lb) = (a.len() as isize, b.len() as isize);
+        // `b` starts at offset `k` of `a`.
+        (1 - lb..la).any(|k| {
+            let at = |s: &[u8], i: isize| s[i as usize];
+            let overlap = (k.max(0)..la.min(k + lb)).all(|i| at(a, i) == at(b, i - k));
+            let start = if k > 0 {
+                !token(&a[k as usize - 1])
+            } else {
+                k == 0 || !token(&b[(-k - 1) as usize])
+            };
+            let end = if k + lb < la {
+                !token(&a[(k + lb) as usize])
+            } else {
+                k + lb == la || !token(&b[(la - k) as usize])
+            };
+            overlap && start && end
+        })
+    })
+}
+
 pub(super) fn sighted(bytes: &[u8], id: &[u8]) -> bool {
-    let token = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
-    let contains = |s: &[u8]| {
-        memchr::memmem::find_iter(s, id)
-            .any(|i| (i == 0 || !token(&s[i - 1])) && !s.get(i + id.len()).is_some_and(token))
+    // The byte a percent escape at `i` decodes to.
+    let escape = |s: &[u8], i: usize| {
+        let &[b'%', h, l] = s.get(i..i + 3)? else {
+            return None;
+        };
+        Some((16 * (h as char).to_digit(16)? + (l as char).to_digit(16)?) as u8)
+    };
+    // In raw text an escape is a delimiter only where it decodes to one: an escape just
+    // before the id takes the id's first bytes, and one after it stands for its byte.
+    let contains = |s: &[u8], raw: bool| {
+        memchr::memmem::find_iter(s, id).any(|i| {
+            let j = i + id.len();
+            let before = i == 0 || (!token(&s[i - 1]) && !(raw && escape(s, i - 1).is_some()));
+            let after = s
+                .get(j)
+                .is_none_or(|b| !token(b) && !(raw && escape(s, j).is_some_and(|d| token(&d))));
+            before && after
+        })
     };
     let segment = |raw: &[u8]| {
         // A configured visible prefix can itself contain literal URL punctuation.
-        if id.contains(&b'%') && contains(raw) {
+        if id.contains(&b'%') && contains(raw, true) {
             return true;
         }
-        contains(&super::scan::percent_decoded(raw, false))
+        contains(&super::scan::percent_decoded(raw, false), false)
     };
     // Escape syntax inside a string is not an identifier delimiter.
     let mut end = 0;

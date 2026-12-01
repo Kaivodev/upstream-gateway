@@ -170,6 +170,18 @@
       "summary": "Use SM cryptography."
     },
     {
+      "name": "http.conflict-refusal@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Accept a refusal answered with status 409."
+    },
+    {
+      "name": "http.fault-500@1",
+      "tier": "stub",
+      "risk": "R2",
+      "summary": "Accept a refusal answered with status 500, as SOAP faults are."
+    },
+    {
       "name": "http.redirect-response@1",
       "tier": "stub",
       "risk": "R3",

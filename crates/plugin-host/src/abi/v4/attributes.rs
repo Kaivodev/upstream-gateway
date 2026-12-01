@@ -1,9 +1,6 @@
 use super::{Check, types::Attribute};
 use plugin_package::Attribute as Rule;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    net::IpAddr,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Return the host of a payment instruction URL. IP literals are allowed.
 pub(super) fn instruction_host(s: &str, development: impl FnOnce(&str) -> bool) -> Option<&str> {
@@ -47,9 +44,7 @@ pub(super) fn instruction_host(s: &str, development: impl FnOnce(&str) -> bool) 
 fn valid(rule: &Rule, s: &str) -> bool {
     let limit = usize::from(rule.max.unwrap_or_default());
     match rule.r#type.as_str() {
-        "ip" => s.parse::<IpAddr>().is_ok_and(|ip| {
-            ip.to_string() == s && !matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some())
-        }),
+        "ip" => crate::http::valid_client_ip(s),
         "enum" => rule
             .values
             .as_ref()

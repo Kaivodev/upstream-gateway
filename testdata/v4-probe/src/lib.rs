@@ -61,6 +61,14 @@ fn recurse(depth: u32) -> u32 {
     }
 }
 
+// The number of requests before the result.
+fn rounds(mode: &str) -> usize {
+    match mode.rsplit([':', '-']).next().unwrap() {
+        "early" => 0,
+        n => n.parse().unwrap_or(1),
+    }
+}
+
 fn mode() -> String {
     let mode = runtime::config("mode").unwrap_or_default();
     let (name, arg) = mode.split_once(':').unwrap_or((&mode, ""));
@@ -288,6 +296,10 @@ fn terminal_result(mode: &str, order: Order) -> Result<(Payment, Extra), Failure
                 e.code = Some(value);
                 return Ok((p, e));
             }
+            "closed" | "denied" => {
+                p.status = mode.split(':').nth(1).unwrap().replace("denied", "failed");
+                return Ok((p, e));
+            }
             "url" => i.value.push_str(&value),
             "name" => i.fields[0].name = value,
             "value" => i.fields[0].value = value,
@@ -331,9 +343,7 @@ macro_rules! payment_op {
                     assert!(plaintext == b"verified plaintext");
                 }
                 if mode == "transport-offline"
-                    || mode.starts_with("transport-result:")
-                        && (mode.ends_with(":early")
-                            || responses.len() > usize::from(mode.ends_with(":twice")))
+                    || mode.starts_with("transport-result:") && responses.len() >= rounds(&mode)
                 {
                     return match terminal_result(&mode, order) {
                         Ok(done) => $op::Step::Done(done),
@@ -343,7 +353,11 @@ macro_rules! payment_op {
                 if mode == "fail" {
                     return $op::Step::Fail(Failure::Unknown(order.wire_id));
                 }
-                if mode == "transport-repeat" || mode.ends_with("twice") && responses.len() < 2 {
+                if mode == "transport-repeat"
+                    || mode.starts_with("transport")
+                        && rounds(&mode) > 1
+                        && responses.len() < rounds(&mode)
+                {
                     return $op::Step::Request(request(order.wire_id, &mode));
                 }
                 if mode == "transport-clock"
@@ -409,22 +423,58 @@ macro_rules! refund_op {
                 if mode == "fail" {
                     return $op::Step::Fail(Failure::Rejected(i.refund_id));
                 }
-                match responses.pop() {
-                    None => $op::Step::Request(request(i.wire_refund_id, &mode)),
-                    Some(r) => $op::Step::Done((
-                        Refund {
-                            order_id: i.order.order_id,
-                            refund_id: i.refund_id,
-                            upstream_refund_id: None,
-                            total: i.total,
-                            money: i.money,
-                            status: mode,
-                            succeeded_at: None,
-                            facts: vec![],
+                let claim = mode.split(':').nth(1).unwrap_or_default().to_string();
+                let extra = if let Some(spec) = mode.strip_prefix("transport-refund:") {
+                    let (kind, _) = spec.split_once(':').unwrap();
+                    if responses.len() < rounds(&mode) {
+                        return $op::Step::Request(request(i.wire_refund_id, &mode));
+                    }
+                    let value = runtime::config("left").unwrap_or_default()
+                        + &runtime::config("right").unwrap_or_default();
+                    match kind {
+                        "rejected" => return $op::Step::Fail(Failure::Rejected(value)),
+                        "failed" => return $op::Step::Fail(Failure::Failed(value)),
+                        _ => (),
+                    }
+                    Extra {
+                        code: (!value.is_empty()).then_some(value),
+                        state: None,
+                    }
+                } else {
+                    let Some(r) = responses.pop() else {
+                        return $op::Step::Request(request(i.wire_refund_id, &mode));
+                    };
+                    if mode == "transport" {
+                        Extra {
+                            code: None,
+                            state: None,
+                        }
+                    } else {
+                        extra(r)
+                    }
+                };
+                $op::Step::Done((
+                    Refund {
+                        order_id: i.order.order_id,
+                        refund_id: i.refund_id,
+                        upstream_refund_id: (claim == "upstream").then(|| "up".into()),
+                        total: i.total,
+                        money: i.money,
+                        status: match claim.as_str() {
+                            "denied" => "failed".into(),
+                            "upstream" => "succeeded".into(),
+                            _ if mode.starts_with("transport") => "pending".into(),
+                            _ => mode,
                         },
-                        extra(r),
-                    )),
-                }
+                        binding: match claim.as_str() {
+                            "reference" | "none" => claim,
+                            _ => "refund-id".into(),
+                        },
+                        succeeded_at: None,
+                        facts: vec![],
+                    },
+                    extra,
+                ))
             }
         }
     };
@@ -437,8 +487,52 @@ refund_op!(query_refund);
 #[cfg(feature = "callback")]
 impl callback::Guest for Probe {
     fn route(raw: callback::Inbound) -> Result<callback::Routing, String> {
-        if mode() == "fail" {
+        let mode = mode();
+        if mode == "fail" {
             return Err(raw.method);
+        }
+        if mode == "callback-invalid" {
+            return Err("invalid_message".into());
+        }
+        if mode == "callback-headers" {
+            assert_eq!(
+                raw.headers,
+                [("X-Receipt".into(), vec!["first".into(), "second".into()])]
+            );
+        }
+        if mode == "callback-batch" {
+            return Ok(callback::Routing {
+                subjects: vec![
+                    callback::Subject {
+                        kind: "order".into(),
+                        wire_id: Some("order-id".into()),
+                        wire_refund_id: None,
+                        reference: None,
+                    },
+                    callback::Subject {
+                        kind: "refund".into(),
+                        wire_id: Some("order-id".into()),
+                        wire_refund_id: Some("ref-id".into()),
+                        reference: None,
+                    },
+                ],
+                ack: None,
+            });
+        }
+        if mode.starts_with("callback-") {
+            return Ok(callback::Routing {
+                subjects: vec![callback::Subject {
+                    kind: "order".into(),
+                    wire_id: Some("order-id".into()),
+                    wire_refund_id: None,
+                    reference: if mode == "callback-leak" {
+                        Some(runtime::config("left").unwrap() + &runtime::config("right").unwrap())
+                    } else {
+                        None
+                    },
+                }],
+                ack: None,
+            });
         }
         Ok(callback::Routing {
             subjects: vec![callback::Subject {
@@ -451,8 +545,76 @@ impl callback::Guest for Probe {
         })
     }
     fn verify(input: callback::Input) -> Result<callback::Verified, String> {
-        if mode() == "fail" {
+        let mode = mode();
+        if mode == "fail" {
             return Err(input.raw.method);
+        }
+        if mode == "callback-invalid" {
+            return Err("invalid_message".into());
+        }
+        if mode.starts_with("callback-") {
+            if mode == "callback-headers" {
+                assert_eq!(
+                    input.raw.headers,
+                    [("X-Receipt".into(), vec!["first".into(), "second".into()])]
+                );
+            }
+            #[cfg(feature = "crypto-probe")]
+            if mode == "callback-open" {
+                crypto::open(
+                    "aes-256-gcm",
+                    &[],
+                    &crypto::Operand::Secret("shared".into()),
+                    &input.raw.body[..12],
+                    &[],
+                    &input.raw.body[12..],
+                )
+                .unwrap();
+            }
+            let body = |order: Order| match &input.refund {
+                Some(r) => callback::EventBody::Refund(Refund {
+                    order_id: order.order_id,
+                    refund_id: r.refund_id.clone(),
+                    upstream_refund_id: r.upstream_refund_id.clone(),
+                    total: r.total.clone(),
+                    money: r.money.clone(),
+                    status: "pending".into(),
+                    binding: "refund-id".into(),
+                    succeeded_at: None,
+                    facts: vec![],
+                }),
+                None => {
+                    let mut p = payment(order, "pending".into());
+                    p.expires_at = None;
+                    p.upstream_id = Some("up".into());
+                    callback::EventBody::Payment(p)
+                }
+            };
+            let order = input.order.unwrap();
+            let id = if mode == "callback-leak" {
+                runtime::config("left").unwrap() + &runtime::config("right").unwrap()
+            } else {
+                "receipt".into()
+            };
+            let mut ids = vec![id];
+            if mode == "callback-batch" {
+                ids.push("second".into());
+            }
+            let events = ids
+                .into_iter()
+                .map(|event_id| callback::Event {
+                    event_id,
+                    occurred_at: None,
+                    body: body(order.clone()),
+                })
+                .collect();
+            return Ok(callback::Verified {
+                events,
+                ack: callback::Ack {
+                    name: "ok".into(),
+                    fields: vec![],
+                },
+            });
         }
         Ok(callback::Verified {
             events: vec![callback::Event {

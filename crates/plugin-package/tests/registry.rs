@@ -27,7 +27,7 @@ fn embedded_capabilities_match_the_release_candidate() {
         (
             Tier::Stub,
             Risk::R2,
-            "op.create_refund op.capture_payment op.void_payment op.reauthorize_payment op.reverse_payment",
+            "http.conflict-refusal http.fault-500 op.create_refund op.capture_payment op.void_payment op.reauthorize_payment op.reverse_payment",
         ),
         (
             Tier::Stub,
@@ -59,6 +59,7 @@ fn registered_values_and_codes() {
         ("status", "pending paid closed reversed failed unknown"),
         ("refund_status", "pending succeeded failed unknown"),
         ("binding", "order-id reference none"),
+        ("refund_binding", "refund-id reference none"),
         ("movement", "charge refund reversal fee"),
         ("instruction", "redirect qr form_post"),
         ("event", "payment refund"),

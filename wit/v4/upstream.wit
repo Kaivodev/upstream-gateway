@@ -50,6 +50,7 @@ interface types {
         order-id: string, refund-id: string, upstream-refund-id: option<string>,
         total: money, money: money,
         status: string,                // pending, succeeded, failed, unknown
+        binding: string,               // refund-id, reference, none
         succeeded-at: option<utc-time>, facts: list<attribute>,
     }
 
@@ -104,7 +105,7 @@ interface callback {
     record routing { subjects: list<subject>, ack: option<ack> }  // ack answers a callback that has no subject
     route: func(raw: inbound) -> result<routing, string>;
 
-    record refund-binding { refund-id: string, wire-refund-id: string, total: money, money: money }
+    record refund-binding { refund-id: string, wire-refund-id: string, upstream-refund-id: option<string>, total: money, money: money }
     record input { subject: subject, order: option<order>, refund: option<refund-binding>, raw: inbound }
     record other-event { kind: string, order-id: option<string>, fields: list<attribute> }  // another registered event
     variant event-body { payment(payment), refund(refund), other(other-event) }

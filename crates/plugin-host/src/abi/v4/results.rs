@@ -5,25 +5,25 @@ use super::{
     scan::Scanner,
     state::State,
     step::Input,
-    types::{Attribute, Extra, Instruction, Money, Movement, Order, Payment, UtcTime},
+    types::{Attribute, Extra, Instruction, Money, Movement, Order, Payment, Refund, UtcTime},
 };
 use crate::{engine::Options, time, valid_money};
 use plugin_package::Registry;
 use std::collections::BTreeSet;
 
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 #[allow(dead_code)] // Read by the future v4 dispatcher.
-pub(crate) struct Completed {
+pub(crate) struct PaymentResult {
     pub payment: Box<Payment>,
     pub code: Option<String>,
     pub state: Option<Vec<u8>>,
 }
 
-fn listed(list: &[String], value: &str) -> bool {
+pub(super) fn listed(list: &[String], value: &str) -> bool {
     list.iter().any(|s| s == value)
 }
 
-fn visible(s: &str) -> bool {
+pub(super) fn visible(s: &str) -> bool {
     (1..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -38,7 +38,7 @@ fn reference_name(s: &str) -> bool {
         })
 }
 
-fn timestamp(t: &UtcTime) -> time::Timestamp {
+pub(super) fn timestamp(t: &UtcTime) -> time::Timestamp {
     (t.seconds, t.nanos)
 }
 
@@ -52,6 +52,7 @@ impl Input {
             Self::CreatePayment(i) => Some(("create_payment", &i.order)),
             Self::QueryPayment(o) => Some(("query_payment", o)),
             Self::ClosePayment(o) => Some(("close_payment", o)),
+            Self::Verify(i) => i.order.as_ref().map(|o| ("callback", o)),
             _ => None,
         }
     }
@@ -88,7 +89,8 @@ impl Input {
             if i.intent != "sale" {
                 return Err("intent_unsupported");
             }
-        } else if matches!(self, Self::QueryPayment(_) | Self::ClosePayment(_))
+        } else if (matches!(self, Self::QueryPayment(_) | Self::ClosePayment(_))
+            || matches!(self, Self::Verify(i) if i.subject.kind == "order"))
             && m.lazy_create == Some(true)
             && order.pay_before.is_none()
         {
@@ -293,11 +295,27 @@ pub(super) fn payment(
     has_response: bool,
     mut p: Payment,
     extra: Extra,
-) -> Check<Completed> {
-    let (op, order) = input.payment_order().ok_or("output_structure")?;
+) -> Check<PaymentResult> {
+    check_payment_result(input, state, options, has_response, &mut p, &extra)?;
+    Ok(PaymentResult {
+        payment: Box::new(p),
+        code: extra.code,
+        state: extra.state,
+    })
+}
+
+pub(super) fn check_payment_result(
+    input: &Input,
+    state: &State,
+    options: &Options,
+    has_evidence: bool,
+    p: &mut Payment,
+    extra: &Extra,
+) -> Check<()> {
+    let (op, order) = input.payment_order().ok_or("output_identity")?;
     let manifest = &state.manifest;
     let requires = |cap| listed(&manifest.requires, cap);
-    if !has_response
+    if !has_evidence
         && !(op == "create_payment"
             && manifest
                 .offline_operations
@@ -340,6 +358,9 @@ pub(super) fn payment(
     {
         return Err("output_reference");
     }
+    if op == "callback" && p.instruction.is_some() {
+        return Err("output_instruction");
+    }
     let inferred = extra.code.as_deref() == Some("timeout_inferred_close");
     if p.upstream_id.as_ref().is_some_and(|id| !visible(id))
         || order.upstream_id.is_some() && p.upstream_id != order.upstream_id
@@ -349,7 +370,7 @@ pub(super) fn payment(
                 "closed" if inferred => false,
                 // What never existed upstream can only be inferred to be closed.
                 "closed" | "failed" if manifest.lazy_create == Some(true) => true,
-                _ => has_response && !requires("create.late-upstream-id@1"),
+                _ => has_evidence && !requires("create.late-upstream-id@1"),
             }
     {
         return Err("output_identity");
@@ -375,7 +396,7 @@ pub(super) fn payment(
     {
         return Err("output_movement");
     }
-    let downgraded = check_status(&mut p, order, state, inferred)?;
+    let downgraded = check_status(p, order, state, inferred)?;
     // Until it expires the upstream may create the order and take the payment, whatever the
     // plugin says.
     if manifest.lazy_create == Some(true)
@@ -408,15 +429,7 @@ pub(super) fn payment(
     {
         return Err("output_instruction");
     }
-    if extra.state.as_ref().is_some_and(|s| {
-        s.len() > 4096
-            || !manifest
-                .state
-                .as_ref()
-                .is_some_and(|r| listed(&r.write, op))
-    }) {
-        return Err("output_structure");
-    }
+    check_state(manifest, op, extra)?;
     if let Some(code) = &extra.code {
         input.check_code(state, code, Some("timeout_inferred_close"))?;
         if inferred {
@@ -435,9 +448,147 @@ pub(super) fn payment(
     if p.binding == "reference" && p.upstream_id.is_none() && p.references.is_empty() {
         p.binding = "none".into();
     }
-    Ok(Completed {
-        payment: Box::new(p),
-        code: extra.code,
-        state: extra.state,
+    Ok(())
+}
+
+fn check_state(manifest: &plugin_package::Manifest, op: &str, extra: &Extra) -> Check<()> {
+    if extra.state.as_ref().is_some_and(|s| {
+        s.len() > 4096
+            || !manifest
+                .state
+                .as_ref()
+                .is_some_and(|r| listed(&r.write, op))
+    }) {
+        return Err("output_structure");
+    }
+    Ok(())
+}
+
+pub(super) struct RefundFacts<'a> {
+    op: &'static str,
+    pub order: &'a Order,
+    id: &'a str,
+    pub wire_id: &'a str,
+    upstream_id: Option<&'a str>,
+    total: &'a Money,
+    money: &'a Money,
+}
+
+impl Input {
+    pub(super) fn refund_facts(&self) -> Option<RefundFacts<'_>> {
+        let (op, order, id, wire_id, upstream_id, total, money) = match self {
+            Self::CreateRefund(i) => (
+                "create_refund",
+                &i.order,
+                &i.refund_id,
+                &i.wire_refund_id,
+                None,
+                &i.total,
+                &i.money,
+            ),
+            Self::QueryRefund(i) => (
+                "query_refund",
+                &i.order,
+                &i.refund_id,
+                &i.wire_refund_id,
+                i.upstream_refund_id.as_deref(),
+                &i.total,
+                &i.money,
+            ),
+            Self::Verify(i) => {
+                let r = i.refund.as_ref()?;
+                (
+                    "callback",
+                    i.order.as_ref()?,
+                    &r.refund_id,
+                    &r.wire_refund_id,
+                    r.upstream_refund_id.as_deref(),
+                    &r.total,
+                    &r.money,
+                )
+            }
+            _ => return None,
+        };
+        Some(RefundFacts {
+            op,
+            order,
+            id,
+            wire_id,
+            upstream_id,
+            total,
+            money,
+        })
+    }
+}
+
+impl RefundFacts<'_> {
+    pub(super) fn check_input(&self) -> Check<()> {
+        // Canonical positive decimals sort by digit count, then lexicographically.
+        let greater =
+            |a: &Money, b: &Money| (a.amount.len(), &a.amount) > (b.amount.len(), &b.amount);
+        if !positive(self.total)
+            || !positive(self.money)
+            || self.money.currency != self.total.currency
+            || self.total.currency != self.order.money.currency
+            || greater(self.money, self.total)
+            || greater(self.total, &self.order.money)
+        {
+            return Err("input_refund");
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_result(&self, r: &mut Refund, state: &State) -> Check<()> {
+        if r.order_id != self.order.order_id || r.refund_id != self.id {
+            return Err("output_identity");
+        }
+        let equal = |a: &Money, b: &Money| a.amount == b.amount && a.currency == b.currency;
+        if !equal(&r.total, self.total) || !equal(&r.money, self.money) {
+            return Err("amount_mismatch");
+        }
+        if !listed(Registry::values("refund_status"), &r.status)
+            || !listed(Registry::values("refund_binding"), &r.binding)
+            || !r.facts.is_empty()
+        {
+            return Err("output_structure");
+        }
+        if r.upstream_refund_id.as_ref().is_some_and(|s| !visible(s))
+            || self.upstream_id.is_some() && r.upstream_refund_id.as_deref() != self.upstream_id
+        {
+            return Err("output_identity");
+        }
+        if let Some(t) = &r.succeeded_at {
+            if !time::valid(timestamp(t)) {
+                return Err("output_time");
+            }
+            if r.status != "succeeded" {
+                return Err("output_status");
+            }
+        }
+        if r.binding == "refund-id" && !state.saw_wire_refund_id {
+            r.binding = "reference".into();
+        }
+        if r.binding == "reference" && r.upstream_refund_id.is_none() {
+            r.binding = "none".into();
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn refund(
+    input: &Input,
+    state: &State,
+    mut r: Refund,
+    extra: Extra,
+) -> Check<super::execute::Completed> {
+    let facts = input.refund_facts().ok_or("output_identity")?;
+    facts.check_result(&mut r, state)?;
+    check_state(&state.manifest, facts.op, &extra)?;
+    if let Some(code) = &extra.code {
+        input.check_code(state, code, None)?;
+    }
+    Ok(super::execute::Completed::Refund {
+        refund: Box::new(r),
+        extra,
     })
 }

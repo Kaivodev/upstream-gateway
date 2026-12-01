@@ -1,10 +1,10 @@
 use super::{
-    Check, Loaded, attributes,
+    Check, Loaded, attributes, callbacks,
     http::{BODY_LIMIT, Template, normalize},
     identifiers,
     measure::{Measure, STEP_BYTES},
     ops::*,
-    results::{self, Completed},
+    results::{self, PaymentResult},
     state::State,
     step::{Input, Step},
     types::{Failure, Response},
@@ -22,10 +22,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Refunds and callbacks remain opaque until their validators are implemented.
-pub(crate) struct Unvalidated {
-    #[allow(dead_code)]
-    step: Box<Step>,
+#[derive(Debug)]
+#[allow(dead_code)] // Read by the future v4 dispatcher.
+pub(crate) enum Completed {
+    Payment(PaymentResult),
+    Refund {
+        refund: Box<super::types::Refund>,
+        extra: super::types::Extra,
+    },
+    Route {
+        subjects: Vec<callbacks::Subject>,
+        ack: Option<plugin_package::Ack>,
+    },
+    Verify {
+        events: Vec<callback::Event>,
+        ack: plugin_package::Ack,
+    },
 }
 
 #[allow(dead_code)] // The production dispatcher currently admits only v3.
@@ -33,6 +45,7 @@ pub(crate) enum Outcome {
     Completed(Completed),
     Rejected {
         code: String,
+        diagnostic: Option<String>,
     },
     Unknown {
         code: &'static str,
@@ -55,22 +68,30 @@ impl Outcome {
 }
 
 #[allow(dead_code)]
-pub(crate) enum OperationResult {
-    Validated(Outcome),
-    Unvalidated(Unvalidated),
-}
-
-#[allow(dead_code)]
 pub(crate) struct Execution {
-    pub result: OperationResult,
+    pub result: Outcome,
     pub requests: usize,
     pub responses: usize,
     pub steps: usize,
 }
 
 impl Input {
-    fn prepare(&mut self, state: &mut State) -> Check<()> {
+    pub(super) fn prepare(&mut self, state: &mut State) -> Check<()> {
         let route = matches!(self, Input::Route(_));
+        if route
+            && state
+                .manifest
+                .callback
+                .as_ref()
+                .is_some_and(|c| c.routing == "url")
+        {
+            return Err("unsupported_operation");
+        }
+        match self {
+            Self::Route(raw) => callbacks::inbound(raw, state)?,
+            Self::Verify(i) => callbacks::inbound(&mut i.raw, state)?,
+            _ => (),
+        }
         state.prepare(route)?;
         if self.measure() > STEP_BYTES {
             return Err("input_limit");
@@ -79,10 +100,11 @@ impl Input {
             return Err("secret_leak");
         }
         self.check_payment(state)?;
+        if let Some(facts) = self.refund_facts() {
+            facts.check_input()?;
+        }
         let default = identifiers::identity();
-        let ids = state.manifest.identifiers.as_ref();
-        let refund_rule = ids.and_then(|i| i.refund.as_ref()).unwrap_or(&default);
-        let order_rule = ids.and_then(|i| i.order.as_ref()).unwrap_or(&default);
+        let (order_rule, refund_rule) = identifiers::rules(&state.manifest, &default);
         let (order, refund, attrs) = match self {
             Input::CreatePayment(i) => (Some(&mut i.order), None, Some(&mut i.attributes)),
             Input::QueryPayment(o) | Input::ClosePayment(o) => (Some(o), None, None),
@@ -122,8 +144,26 @@ impl Input {
         if self.leaks(&state.scan) {
             return Err("secret_leak");
         }
-        if let Some((_, order)) = self.payment_order() {
-            state.wire_id.clone_from(&order.wire_id);
+        let refund = self.refund_facts();
+        let order = match &refund {
+            Some(facts) => Some(facts.order),
+            None => self.payment_order().map(|(_, order)| order),
+        };
+        let order = order.map_or("", |o| &o.wire_id);
+        let refund = refund.map_or("", |f| f.wire_id);
+        // Where one id could pass for the other, a sighting of it proves nothing.
+        let own = |id: &str, other: &str| {
+            if identifiers::confusable(other.as_bytes(), id.as_bytes()) {
+                String::new()
+            } else {
+                id.to_owned()
+            }
+        };
+        (state.wire_id, state.wire_refund_id) = (own(order, refund), own(refund, order));
+        if let Self::Verify(i) = self {
+            callbacks::check_subject(i, state)?;
+            state.observe(&i.raw.raw_query);
+            state.observe(&i.raw.body);
         }
         state.active()
     }
@@ -376,9 +416,7 @@ impl Host {
             state.finish();
         }
         Execution {
-            result: result.unwrap_or_else(|code| {
-                OperationResult::Validated(Outcome::failure(requests > 0, code, None))
-            }),
+            result: result.unwrap_or_else(|code| Outcome::failure(requests > 0, code, None)),
             requests,
             responses: responses.len(),
             steps,
@@ -393,14 +431,22 @@ fn terminal(
     options: &Options,
     dispatched: bool,
     responses: &[Response],
-) -> Check<OperationResult> {
+) -> Check<Outcome> {
     let has_response = !responses.is_empty();
     // Behind a timeout or a gateway error the upstream may still act.
     let answered = |r: &Response| r.status != 408 && r.status <= 500;
-    let opaque = |step| {
-        OperationResult::Unvalidated(Unvalidated {
-            step: Box::new(step),
-        })
+    let requires = |capability| results::listed(&state.manifest.requires, capability);
+    let refused = |r: &Response| {
+        answered(r)
+            && match r.status {
+                // What was accepted may still be done.
+                202 => false,
+                // The conflict may be with the same request, done before.
+                409 => requires("http.conflict-refusal@1"),
+                // A server error may follow work already done. SOAP reports every fault with one.
+                500 => requires("http.fault-500@1"),
+                _ => true,
+            }
     };
     let failure = match &step {
         Step::CreatePayment(create_payment::Step::Fail(f))
@@ -420,7 +466,7 @@ fn terminal(
     if let Some(failure) = failure {
         let outcome = match failure {
             Failure::Rejected(code) => {
-                if !has_response || !responses.iter().all(answered) {
+                if !has_response || !responses.iter().all(refused) {
                     return Err("unsubstantiated_rejection");
                 }
                 // A lazily created order may be absent upstream and still be payable.
@@ -428,34 +474,67 @@ fn terminal(
                     && state.manifest.lazy_create != Some(true))
                 .then_some("not_found");
                 input.check_code(state, code, standard)?;
-                if input.payment_order().is_none() {
-                    return Ok(opaque(step));
+                Outcome::Rejected {
+                    code: code.clone(),
+                    diagnostic: None,
                 }
-                Outcome::Rejected { code: code.clone() }
             }
             Failure::Unknown(s) => Outcome::failure(dispatched, "upstream_unknown", diagnostic(s)),
             Failure::Failed(s) => Outcome::failure(dispatched, "plugin_error", diagnostic(s)),
         };
-        return Ok(OperationResult::Validated(outcome));
+        return Ok(outcome);
     }
-    if has_response && !responses.iter().any(answered) {
+    // Claiming that nothing was or will be moved takes what a rejection takes.
+    let denies = match &step {
+        Step::CreatePayment(create_payment::Step::Done((p, _)))
+        | Step::QueryPayment(query_payment::Step::Done((p, _)))
+        | Step::ClosePayment(close_payment::Step::Done((p, _))) => {
+            matches!(p.status.as_str(), "closed" | "failed")
+        }
+        Step::CreateRefund(create_refund::Step::Done((r, _)))
+        | Step::QueryRefund(query_refund::Step::Done((r, _))) => r.status == "failed",
+        _ => false,
+    };
+    if has_response
+        && !if denies {
+            responses.iter().all(refused)
+        } else {
+            responses.iter().any(answered)
+        }
+    {
         return Err("unsubstantiated_result");
     }
-    match step {
+    let outcome = match step {
         Step::CreatePayment(create_payment::Step::Done((p, extra)))
         | Step::QueryPayment(query_payment::Step::Done((p, extra)))
         | Step::ClosePayment(close_payment::Step::Done((p, extra))) => {
-            let completed = results::payment(input, state, options, has_response, p, extra)?;
-            state.active()?;
-            Ok(OperationResult::Validated(Outcome::Completed(completed)))
+            Outcome::Completed(Completed::Payment(results::payment(
+                input,
+                state,
+                options,
+                has_response,
+                p,
+                extra,
+            )?))
         }
-        other @ (Step::Route(_) | Step::Verify(_)) => Ok(opaque(other)),
-        other @ (Step::CreateRefund(create_refund::Step::Done(_))
-        | Step::QueryRefund(query_refund::Step::Done(_)))
+        Step::CreateRefund(create_refund::Step::Done((r, extra)))
+        | Step::QueryRefund(query_refund::Step::Done((r, extra)))
             if has_response =>
         {
-            Ok(opaque(other))
+            Outcome::Completed(results::refund(input, state, r, extra)?)
         }
-        _ => Err("unsubstantiated_result"),
-    }
+        Step::Route(Err(s)) => Outcome::NotSent {
+            code: "plugin_error",
+            diagnostic: diagnostic(&s),
+        },
+        Step::Verify(Err(s)) => Outcome::Rejected {
+            code: "callback_invalid".into(),
+            diagnostic: diagnostic(&s),
+        },
+        Step::Route(Ok(r)) => callbacks::route(state, r)?,
+        Step::Verify(Ok(v)) => Outcome::Completed(callbacks::verify(input, state, options, v)?),
+        _ => return Err("unsubstantiated_result"),
+    };
+    state.active()?;
+    Ok(outcome)
 }
