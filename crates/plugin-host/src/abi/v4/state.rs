@@ -107,9 +107,6 @@ impl State {
         {
             return Err("secret_leak");
         }
-        if config.keys().any(|k| !self.manifest.config.contains_key(k)) {
-            return Err("undeclared_config");
-        }
         if self
             .manifest
             .config

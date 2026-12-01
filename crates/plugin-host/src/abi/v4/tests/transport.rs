@@ -1021,6 +1021,14 @@ fn config_errors_precede_the_first_step_and_http_policy_stays_with_the_endpoint(
         err(out, Error::NotSent(code));
         assert!(f.wire.lock().unwrap().is_empty());
     }
+    let mut f = Fixture::default();
+    f.set("mode", "transport");
+    f.set("gateway", "https://api.example.com");
+    f.set("undeclared", "x");
+    let f = Arc::new(f);
+    let out = h.execute_v4(&l, query(), f.clone(), f.cancel.clone());
+    assert_eq!((out.steps, out.requests), (0, 0));
+    err(out, Error::NotSent("config_invalid"));
 }
 
 #[test]
