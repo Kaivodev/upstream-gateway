@@ -4,6 +4,8 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- The v4 host can replay recorded payments, refunds and callbacks offline with fresh credentials. Reports compare validated outcomes and ordered HTTP exchanges. Host failures abort evidence generation.
+
 - The gateway supports the v0.32.0-rc.2 contract and GetHostInfo, preserves existing request digests, and returns NOT_SENT for unsupported ABI v3 inputs.
 
 - The v4 host validates full and partial refunds and resolves callback subjects, events and acknowledgements. Callback payments follow the query rules. Refunds have a binding, which the host lowers unless it sighted the refund id. Rejections and results that deny a payment or refund no longer rest on a 202, a 409 or a 500, unless the package declares the new `http.conflict-refusal@1` for 409 or `http.fault-500@1` for 500.

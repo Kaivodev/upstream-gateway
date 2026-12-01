@@ -17,6 +17,19 @@ use zeroize::{Zeroize, Zeroizing};
 const BYTE_LIMIT: usize = 1 << 20;
 type Bytes = Zeroizing<Vec<u8>>;
 
+/// Recover the pre-encoding bytes of a successful result for the replay scanner.
+pub(super) fn unencoded_result(value: &[u8], encoding: &str) -> Option<Bytes> {
+    if encoding == "raw" {
+        return None;
+    }
+    let encoding = if encoding == "hex-upper" {
+        "hex"
+    } else {
+        encoding
+    };
+    primitives::decode(value, encoding).ok()
+}
+
 fn scan(scanner: &Scanner, bytes: &[u8]) -> Check<()> {
     if scanner.bytes(bytes) {
         Err("secret_leak")
@@ -243,6 +256,9 @@ impl Host for State {
     fn compute(&mut self, nodes: Vec<Node>) -> wasmtime::Result<Vec<u8>> {
         let (mut value, recorded) = self.crypto_call(|s| {
             let (value, secret) = s.graph(&nodes, None)?;
+            if let Some(recorder) = &s.replay {
+                recorder.observe_compute(&nodes, secret, &value);
+            }
             let retain = secret
                 && value.len() <= 16 << 10
                 && value.len() + s.compute_results.iter().map(|r| r.len()).sum::<usize>()

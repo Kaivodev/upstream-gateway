@@ -7,6 +7,13 @@ pub use imports::kaivo::{
 };
 use types::*;
 
+#[cfg(all(
+    feature = "crypto-probe",
+    feature = "callback",
+    feature = "query-payment"
+))]
+mod replay;
+
 struct Probe;
 
 macro_rules! operation {
@@ -316,6 +323,24 @@ macro_rules! payment_op {
             fn run($arg: $input, mut responses: Vec<Response>) -> $op::Step {
                 let mode = mode();
                 let order = $order;
+                #[cfg(all(
+                    feature = "crypto-probe",
+                    feature = "callback",
+                    feature = "query-payment"
+                ))]
+                if mode.starts_with("replay-") {
+                    if responses.len() < 2 {
+                        return $op::Step::Request(replay::signed(
+                            &order.wire_id,
+                            &mode,
+                            responses.len(),
+                        ));
+                    }
+                    return match replay::payment_result(order, responses.pop().unwrap(), &mode) {
+                        Ok(done) => $op::Step::Done(done),
+                        Err(f) => $op::Step::Fail(f),
+                    };
+                }
                 #[cfg(feature = "crypto-probe")]
                 if mode == "crypto-open-graph" || mode == "crypto-open-decoded" {
                     use crypto::{Node, Operand};
@@ -571,6 +596,14 @@ impl callback::Guest for Probe {
                 )
                 .unwrap();
             }
+            #[cfg(all(
+                feature = "crypto-probe",
+                feature = "callback",
+                feature = "query-payment"
+            ))]
+            if mode.starts_with("callback-replay-") {
+                replay::verify(&input.raw, &mode)?;
+            }
             let body = |order: Order| match &input.refund {
                 Some(r) => callback::EventBody::Refund(Refund {
                     order_id: order.order_id,
@@ -585,13 +618,25 @@ impl callback::Guest for Probe {
                 }),
                 None => {
                     let mut p = payment(order, "pending".into());
+                    if mode == "callback-replay-amount" {
+                        p.money.amount = "1".into();
+                    }
                     p.expires_at = None;
                     p.upstream_id = Some("up".into());
                     callback::EventBody::Payment(p)
                 }
             };
             let order = input.order.unwrap();
-            let id = if mode == "callback-leak" {
+            let id = if mode == "callback-replay-slot-leak" {
+                input
+                    .raw
+                    .headers
+                    .iter()
+                    .find(|(n, _)| n == "X-Signature")
+                    .unwrap()
+                    .1[0]
+                    .clone()
+            } else if mode == "callback-leak" {
                 runtime::config("left").unwrap() + &runtime::config("right").unwrap()
             } else {
                 "receipt".into()

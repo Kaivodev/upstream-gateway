@@ -1,0 +1,225 @@
+//! Offline S3g registration evidence. The only transport is the sample recorder.
+#![allow(dead_code)] // Registration and CLI consumers arrive in S3h and S4.
+use super::{
+    Config, Loaded,
+    execute::{Completed, Execution, Outcome},
+    scan::Scanner,
+    state::State,
+    step::Input,
+    types,
+};
+use crate::{
+    engine::{Host, Options},
+    package::{digest, hex},
+};
+use anyhow::{Context, Result, bail, ensure};
+use base64::prelude::*;
+use codec::Codec;
+use plugin_package::{Manifest, fixtures_sha256, json::canonical};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+/// A sample's slots may take at most this many input bytes and produce at most this many output
+/// bytes in total, and expanding their markers may write at most this many bytes in total.
+pub(super) const SLOT_BYTES: usize = 1 << 20;
+
+mod codec;
+mod keys;
+mod record;
+mod sample;
+mod signature;
+mod slots;
+mod spelling;
+pub(super) use record::Recorder;
+
+fn contains_marker(b: &[u8]) -> bool {
+    memchr::memmem::find(b, b"{{slot:").is_some()
+}
+
+pub(crate) struct Replay {
+    #[cfg(test)]
+    configure_state: Option<fn(&mut State)>,
+    host: Host,
+    loaded: Arc<Loaded>,
+    fixtures: String,
+    cases: BTreeMap<String, (String, sample::Sample)>,
+}
+pub(crate) struct Report {
+    bytes: Vec<u8>,
+    passed: bool,
+    package: String,
+    fixtures: String,
+}
+pub(crate) struct Digests {
+    pub package: String,
+    pub fixtures: String,
+    pub report: String,
+}
+impl Report {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub(crate) fn passed(&self) -> bool {
+        self.passed
+    }
+    pub(crate) fn digests(&self) -> Option<Digests> {
+        self.passed.then(|| Digests {
+            package: self.package.clone(),
+            fixtures: self.fixtures.clone(),
+            report: digest(&self.bytes),
+        })
+    }
+}
+impl Replay {
+    pub(crate) fn new(
+        manifest: Manifest,
+        wasm: &[u8],
+        samples: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Self> {
+        let mut cases = BTreeMap::new();
+        let mut names = BTreeSet::new();
+        for (path, raw) in samples {
+            ensure!(
+                !contains_marker(path.as_bytes()),
+                "slot marker in sample path"
+            );
+            let f = sample::Sample::parse(raw, &manifest)
+                .with_context(|| format!("invalid sample {path}"))?;
+            ensure!(names.insert(f.name.clone()), "duplicate sample name");
+            cases.insert(path.clone(), (digest(raw), f));
+        }
+        for (op, scenarios) in sample::operations(&manifest) {
+            for s in scenarios {
+                ensure!(
+                    names.contains(&format!("{op}/{s}")),
+                    "missing required case {op}/{s}"
+                );
+            }
+        }
+        let host = Host::new(Options::replay(&manifest.r#type))?;
+        let loaded = host
+            .load_v4(Arc::new(manifest), wasm)
+            .map_err(|e| anyhow::anyhow!("component load failed: {}", e.code))?;
+        Ok(Self {
+            #[cfg(test)]
+            configure_state: None,
+            host,
+            loaded,
+            fixtures: hex(&fixtures_sha256(samples)),
+            cases,
+        })
+    }
+    pub(crate) fn run(&self) -> Result<Report> {
+        let mut keys = keys::RunKeys::default();
+        let mut cases = Vec::new();
+        let mut passed = true;
+        for (path, (fixture, f)) in &self.cases {
+            let (actual, matched) = self
+                .case(f, &mut keys)
+                .with_context(|| format!("replay failed at {path}"))?;
+            let ok = matched && actual == serde_json::to_value(&f.expected)?;
+            passed &= ok;
+            cases.push(json!({"path":path,"fixture_sha256":fixture,"actual":actual,"passed":ok}));
+        }
+        let package = hex(&self.loaded.digest());
+        let bytes =
+            canonical(&json!({"version":4,"package_sha256":package,"passed":passed,"cases":cases}));
+        Ok(Report {
+            bytes,
+            passed,
+            package,
+            fixtures: self.fixtures.clone(),
+        })
+    }
+    fn case(&self, f: &sample::Sample, run: &mut keys::RunKeys) -> Result<(Value, bool)> {
+        let m = self.loaded.manifest();
+        let keys = run.case(m, &f.credentials)?;
+        let mut slots = Vec::new();
+        let mut protected = Scanner::default();
+        let mut fixed = Vec::new();
+        for slot in &f.slots {
+            let value = slot.compute(&keys, &slots)?;
+            fixed.push(slot.fixed(&fixed));
+            if !fixed[slots.len()] {
+                protected.add(&value);
+            }
+            slots.push(value);
+        }
+        let (input, exchanges) = f.materialize(&slots)?;
+        let recorder = Arc::new(Recorder::new(f, exchanges, keys));
+        let mut state = State::new(&self.loaded, recorder.clone(), Default::default(), &[]);
+        state.replay = Some(recorder.clone());
+        #[cfg(test)]
+        if let Some(configure) = self.configure_state {
+            configure(&mut state);
+        }
+        let exec = self
+            .host
+            .run_operation(&self.loaded, input, state, self.loaded.class());
+        recorder.check_transport(&exec.result)?;
+        let actual = project(exec)?;
+        recorder.scan(&mut protected)?;
+        ensure!(!protected.value(&actual), "regenerated value in actual");
+        Ok((actual, recorder.matched()))
+    }
+}
+fn project(e: Execution) -> Result<Value> {
+    let mut actual = sample::Expected {
+        category: String::new(),
+        code: None,
+        diagnostic: None,
+        requests: e.requests,
+        responses: e.responses,
+        result: None,
+    };
+    let (category, code, diagnostic) = match e.result {
+        Outcome::Completed(c) => {
+            actual.result = Some(match c {
+                Completed::Payment(p) => codec::PaymentOutput {
+                    payment: *p.payment,
+                    code: p.code,
+                    state: p.state,
+                }
+                .write(),
+                Completed::Refund { refund, extra } => codec::RefundOutput {
+                    refund: *refund,
+                    code: extra.code,
+                    state: extra.state,
+                }
+                .write(),
+                Completed::Route { subjects, ack } => codec::Route { subjects, ack }.write(),
+                Completed::Verify { events, ack } => codec::Verify { events, ack }.write(),
+            });
+            ("completed", None, None)
+        }
+        Outcome::Rejected { code, diagnostic } => ("rejected", Some(code), diagnostic),
+        Outcome::Unknown { code, diagnostic } => ("unknown", Some(host_code(code)?), diagnostic),
+        Outcome::NotSent { code, diagnostic } => ("not_sent", Some(host_code(code)?), diagnostic),
+    };
+    actual.category = category.into();
+    actual.code = code;
+    actual.diagnostic = diagnostic;
+    Ok(serde_json::to_value(actual)?)
+}
+fn host_code(code: &'static str) -> Result<String> {
+    ensure!(
+        !matches!(
+            code,
+            "sandbox_timeout"
+                | "host_busy"
+                | "cancelled"
+                | "host_service"
+                | "credential_unavailable"
+                | "transport_unavailable"
+        ),
+        "replay host failure: {code}"
+    );
+    Ok(code.into())
+}
+
+#[cfg(test)]
+mod boundaries;
+#[cfg(test)]
+mod tests;

@@ -66,10 +66,6 @@ fn all_imports_count_and_check_route_and_deadlines() {
     }
 }
 
-fn crypto_probe() -> &'static [u8] {
-    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| build_probe("query-payment,callback,crypto-probe"))
-}
 fn probe_manifest() -> Manifest {
     let mut m = manifest("payment", &["query_payment", "callback"], "large");
     m.requires = CAPS.map(str::to_owned).to_vec();

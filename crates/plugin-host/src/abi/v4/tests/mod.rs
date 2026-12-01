@@ -59,7 +59,7 @@ fn run(cmd: &mut Command) {
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
-fn probe() -> &'static [u8] {
+pub(super) fn probe() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
     WASM.get_or_init(|| {
         build_probe(
@@ -67,8 +67,14 @@ fn probe() -> &'static [u8] {
         )
     })
 }
+pub(super) fn crypto_probe() -> &'static [u8] {
+    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
+    WASM.get_or_init(|| build_probe("query-payment,callback,crypto-probe"))
+}
 fn build_probe(features: &str) -> Vec<u8> {
     let tmp = Scratch::new();
+    static BUILD: Mutex<()> = Mutex::new(());
+    let _build = BUILD.lock().unwrap();
     run(Command::new(env!("CARGO"))
         .current_dir(root().join("testdata/v4-probe"))
         .args([
@@ -96,7 +102,7 @@ fn component(dir: &Path, core: &Path) -> Vec<u8> {
     fs::read(dest).unwrap()
 }
 
-fn manifest(role: &str, ops: &[&str], class: &str) -> Manifest {
+pub(super) fn manifest(role: &str, ops: &[&str], class: &str) -> Manifest {
     // Isolate the create-refund component surface from S3a's companion query requirement.
     if ops == ["create_refund"] {
         let mut m = manifest(role, &["create_refund", "query_refund"], class);
@@ -237,7 +243,7 @@ fn payment_probe(host: &Host, class: &str) -> Arc<Loaded> {
 mod rules;
 mod transport;
 
-fn transport_manifest() -> Manifest {
+pub(super) fn transport_manifest() -> Manifest {
     let mut value = serde_json::to_value(manifest("payment", ALL, "standard")).unwrap();
     value["endpoints"]["api"]["fixed"] = json!("https://api.example.com:8443/base/");
     value["credentials"] = json!({"key":"shared"});

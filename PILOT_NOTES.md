@@ -722,6 +722,51 @@ A refused refund query is no failed refund.
 115 targeted and 122 operator mutants left nine survivors and two that did not compile, which were rewritten and killed. Six survivors were missing tests: a refused request must load no credential, the declared header list may be empty, a short code that is not one is dropped. Three are equivalent: the arm that answers for steps without a response, and twice a missing callback declaration, which the next line refuses with the same code.
 The independent review ran 187 mutants. 16 of 23 survivors were missing tests. Seven of those moved text out of the leak scan; a field list that holds `Copy` values only now keeps them from compiling. 60 targeted mutants of what followed left one, a binding of `none` that was raised. A second review found two holes: route dropped the wire ids, and ids overlapping at a delimiter could pass for each other. Of 25 mutants of the fix, two survivors needed tests and one is equivalent: an empty refund id stays empty. A third review found that only one id was compared in decoded form, so a percent-encoded order id could show a refund id that starts with a literal escape; escapes beside a raw id also counted as delimiters. All 18 targeted mutants of that fix are killed, five after an exhaustive comparison of short ids with an independent overlay of their forms.
 
+## S3g ABI v4 offline replay
+
+Replay compares the validated outcome and every exchange in order. Samples record a verification subject's routed wire ids as given, since the owner passes them on unchanged; replay derives only the ids the host maps for order and refund inputs. At open, the method, resolved URL, normalized headers and body must match the recorded template, including secret placeholders. A connect failure consumes its exchange at open. Other exchanges are consumed at send, which checks the method and rejects leftover secret placeholders.
+
+Samples use canonical JSON and require a `signatures` array. Entry 1 describes the first distinct nonempty secret-derived compute result. Numbering continues across steps. A repeated value keeps its number and must still match its original descriptor. Replay compares the operation, algorithm, encoding, key and ordered operands on every observation. A difference or a different value count fails the case. Only a passing report supplies the package, fixture and report digests.
+
+For example, the first signature of the synthetic order query is HMAC-SHA256 over the eight bytes of `order-id`, returned in lowercase hex.
+
+```json
+{"algorithm":"sha256","encoding":"hex","key":{"secret":"shared"},"op":"hmac","parts":[{"sha256":"e3f2b5e82143dacd474ae540dc298393639a5edb73b9eb271caa9f25b2cf9712"}]}
+```
+
+Each descriptor requires `op`, `algorithm`, `encoding` and `parts`. Only keyed nodes have a `key`. A credential is `{"secret":"name"}`, an earlier returned value is `{"value":1}`, and a public data operand is `{"sha256":"<64 lowercase hex digits>"}`. A single byte operand containing an earlier result among public bytes uses an ordered array of those fragments. This preserves the original operand boundaries. A multi-node call records its preceding nodes in an optional nonempty `prefix` array. Within that call, `{"node":0}` refers to an earlier node by its zero-based graph index. The outer descriptor describes the returned node. All record members are closed.
+
+Recorded requests carry the numbers of values they use. The optional sample member `unplaced_signatures` lists, in ascending order, numbers computed without an outbound occurrence. A callback that computes one HMAC for verification lists `[1]`. Admission checks both sources against the descriptor array, so missing and extra entries are detectable before execution.
+
+The raw marker is `TEST_SIGNATURE_REGENERATED_AT_REPLAY_<n>`. Matching reserves longer values first. A literal or escaped marker supplied by the component fails the case. The method, URL before the first query delimiter, headers and non-form bodies accept only raw signature bytes. In the URL query and an `application/x-www-form-urlencoded` body the marker can also carry one of these spelling suffixes.
+
+| Suffix | Wire bytes |
+| --- | --- |
+| `_PCT`, `_PCT_LOWER` | Unreserved ASCII stays literal. Other bytes use upper- or lowercase percent escapes. |
+| `_FORM`, `_FORM_LOWER` | The corresponding percent spelling with spaces written as `+`. |
+| `_PCT_ALL`, `_PCT_ALL_LOWER` | Every byte is percent-escaped in upper- or lowercase hex. |
+| `_MIX_<digits>_` | One digit per byte for other partial or mixed-case spellings. `0` is literal, `1` is a form space, and `2` through `5` are escapes with neither nibble lowercase, only the low nibble lowercase, only the high nibble lowercase, or both lowercase. |
+
+Byte-identical encodings take the first applicable spelling in the order raw, ordinary percent, form, then fully escaped. Uppercase wins a tie with lowercase. A suffix belongs to its marker, so adjoining literal text cannot supply the suffix.
+
+Sample admission and materialization each size all substitution locations before rendering them. One 1 MiB budget covers literal bytes and every slot occurrence across callback query, headers, body and recorded response headers and bodies. Fixed values use their placement length. A generated query slot reserves up to three bytes per byte. Slot input and output limits also apply independently.
+
+The scanner aborts the run with `regenerated value` if the actual outcome contains a protected value. It covers credential-dependent slots and their descendants, each secret-derived compute result, and its bytes before the final encoding. Scanner spellings include raw bytes, both cases of hex, standard and URL-safe base64, percent/form escapes and JSON string escapes. Arbitrary guest transformations such as a decimal rendering are outside this scan. A decimal rendering of the fresh value cannot reproducibly match a fixed recording.
+
+Each run generates fresh credentials. Shared keys default to 32 alphanumeric bytes. A sample can specify alnum, hex or base64 and the byte count before encoding. RSA keys are 2048 bits, with a separate pair per public-set ID and `default` for an unspecified set.
+
+Sandbox timeout, host contention, cancellation and host-service failures abort the run. Replay supplies every admitted credential and its own transport. A guest rejection named `credential_unavailable` or `transport_unavailable` stays in the report. The transport and Wasmtime epoch callback share `State::clock`. Freezing it would disable the step watchdog, so replay retains the live clock and aborts a transport error the recorder did not return.
+
+Before these fixes, the signing-input variants, compute order, wire spelling, signature admission, cumulative expansion and failing-report digest assertions failed. Both outcome leak tests failed with only the returned compute bytes in the scanner. The extra repeated header, unrecorded request and secret-slot descendant tests exercised existing checks and passed on the baseline.
+
+The final offline `make check` passed on Rust 1.99.1. All 254 plugin-host library tests passed, including 47 v4 replay tests. The frozen checks passed and all 53 archived reports matched byte for byte. The two frozen guest bindings reproduced in a temporary output tree and all seven v4 probe bindings passed the generator drift check.
+
+Review history: 32 review mutations of the first draft failed their targeted tests, and six targeted mutants of the routed wire ids were killed after the rebase onto the final S3f. An independent review of `3d0ac1e` ran 67 mutants, killed 59, and found the five issues fixed here; three survivors were missing tests, now added, and three are equivalent. Review of the fixes added tests for a key derived from the same credential, a graph extended by a no-op node and a percent-spelled signature in a JSON value, and moved the three 1 MiB slot budgets into the host constant `SLOT_BYTES`. Mutants that accept percent spellings in every body, skip the node count or raise the budget to 64 MiB were all killed.
+
+The re-check of the fixes found no code defect. Its 67 mutants left 30 survivors on the suite above. Thirteen boundary tests from that review now kill ten of them: an extra operand, bytes after a previous result, the operation and node index of a graph node, two same-style values trading places, a skipped verification, a recased hex result, the tripled query reservation, a null signature member and a percent-spelled path. A unit test pins the query size of a placement. The other survivors loosen only sample validation that no real compute can satisfy, are equivalent, or are exotic and fail closed. Three low residues remain documented rather than fixed: a recorded marker followed by literal digits or by text that starts like a suffix is misread at admission, which fails closed and never changes the textual comparison; a form body with several content types; and percent spellings in header names.
+
+All six development packages reproduced byte for byte and passed all 101 packaged replay cases. Bench and calibration completed for each package. Each stress run produced 16 identical reports. Frozen dependency checks passed both workspaces against the cached advisory database, and vet reported 12 fully audited guest packages.
+
 ## S3h-a contract sync
 
 The gateway vendors protobuf tag `v0.32.0-rc.2`. Its business request digest keeps the complete legacy prefix. Each present extension appends its big-endian u32 tag and value in tag order. An absent field or empty attribute list contributes zero bytes. Attribute lists retain caller order. Order facts encode both timestamps and the upstream ID with presence bytes, followed by references and facts.
