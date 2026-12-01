@@ -1,5 +1,5 @@
 use super::super::{
-    execute::{Error, Execution},
+    execute::{Execution, OperationResult, Outcome, time_left},
     scan::encoded,
 };
 use super::*;
@@ -37,6 +37,7 @@ struct Fixture {
     interrupt: &'static str,
     failure: &'static str,
     status: u16,
+    first_status: Option<u16>,
     headers: crate::environment::WireHeaders,
     body: Vec<u8>,
     parked: Option<(
@@ -61,6 +62,7 @@ impl Default for Fixture {
             interrupt: "",
             failure: "",
             status: 200,
+            first_status: None,
             headers: vec![],
             body: b"ok".into(),
             parked: None,
@@ -224,13 +226,14 @@ impl Transport for Fixture {
         self.event("send");
         self.templates.lock().unwrap().push(t.clone());
         self.wire.lock().unwrap().push(r.clone());
+        let first = self.wire.lock().unwrap().len() == 1;
         match self.failure {
             "missing" => return Err(MissingResponse.into()),
             "send" => anyhow::bail!("send failed"),
             _ => (),
         }
         Ok(WireIncoming {
-            status: self.status,
+            status: self.first_status.filter(|_| first).unwrap_or(self.status),
             headers: self.headers.clone(),
             body: Box::new(Body {
                 inner: Cursor::new(self.body.clone()),
@@ -270,8 +273,20 @@ fn run(f: Fixture, i: Input) -> (Arc<Fixture>, Execution) {
     ADVANCE.set(0);
     (f, out)
 }
+#[derive(Debug, PartialEq, Eq)]
+enum Error {
+    Unknown(&'static str),
+    NotSent(&'static str),
+}
+fn error(out: &Execution) -> Option<Error> {
+    match &out.result {
+        OperationResult::Validated(Outcome::Unknown { code, .. }) => Some(Error::Unknown(code)),
+        OperationResult::Validated(Outcome::NotSent { code, .. }) => Some(Error::NotSent(code)),
+        _ => None,
+    }
+}
 fn err(out: Execution, want: Error) {
-    assert_eq!(out.result.err(), Some(want));
+    assert_eq!(error(&out), Some(want));
 }
 
 #[test]
@@ -299,7 +314,7 @@ fn wire_bytes_and_journal_templates() {
         };
         f.set("body", body);
         let (f, out) = run(f, query());
-        assert!(out.result.is_ok());
+        assert!(error(&out).is_none());
         assert_eq!((out.steps, out.requests, out.responses), (3, 2, 2));
         let templates = f.templates.lock().unwrap();
         let val = std::str::from_utf8(&f.key).unwrap();
@@ -388,13 +403,18 @@ fn dispatch_outcomes() {
         assert_eq!(f.receipts.lock().unwrap().len(), usize::from(receipt));
     }
     for (status, code) in [
-        (99, Some("response_status")),
-        (100, None),
+        (199, Some("response_status")),
+        (200, None),
         (299, None),
         (300, Some("redirect_forbidden")),
         (399, Some("redirect_forbidden")),
         (400, None),
-        (599, None),
+        (407, None),
+        (408, Some("unsubstantiated_result")),
+        (409, None),
+        (500, None),
+        (501, Some("unsubstantiated_result")),
+        (599, Some("unsubstantiated_result")),
         (600, Some("response_status")),
     ] {
         let (_, out) = run(
@@ -404,7 +424,7 @@ fn dispatch_outcomes() {
             },
             query(),
         );
-        assert_eq!(out.result.err(), code.map(Error::Unknown));
+        assert_eq!(error(&out), code.map(Error::Unknown));
     }
     for (body, headers, code) in [
         (vec![0; 64 << 10], vec![], None),
@@ -428,7 +448,7 @@ fn dispatch_outcomes() {
             },
             query(),
         );
-        assert_eq!(out.result.err(), code.map(Error::Unknown));
+        assert_eq!(error(&out), code.map(Error::Unknown));
     }
 }
 
@@ -489,7 +509,7 @@ fn log_flush_preserves_the_operation_result() {
         };
         f.set("mode", "transport-public-log");
         let (f, out) = run(f, query());
-        assert!(out.result.is_ok());
+        assert!(error(&out).is_none());
         assert_eq!((out.requests, out.responses), (1, 1));
         assert_eq!(
             f.calls
@@ -617,7 +637,7 @@ fn callbacks_finish_without_dispatch() {
     };
     for input in [Input::Route(raw), Input::Verify(verify)] {
         let (f, out) = run(Fixture::default(), input);
-        assert!(out.result.is_ok());
+        assert!(matches!(out.result, OperationResult::Unvalidated(_)));
         assert_eq!((out.steps, out.requests, out.responses), (1, 0, 0));
         assert!(f.templates.lock().unwrap().is_empty());
     }
@@ -656,7 +676,7 @@ fn secrets_in_inputs_imports_and_guest_values() {
         let input = Input::CreatePayment(create_payment::Input {
             order: o,
             method: "card".into(),
-            intent: "pay".into(),
+            intent: "sale".into(),
             callback_url: None,
             attributes: attrs,
         });
@@ -675,7 +695,7 @@ fn secrets_in_inputs_imports_and_guest_values() {
             query(),
         );
         assert_eq!(
-            out.result.err(),
+            error(&out),
             (!(16..=16384).contains(&len)).then_some(Error::NotSent("credential_unavailable"))
         );
     }
@@ -718,7 +738,10 @@ fn identifiers_and_attributes_are_prepared_before_any_guest_call() {
             },
         ],
     };
-    let f = Arc::new(Fixture::default());
+    let f = Arc::new(Fixture {
+        body: u128::MAX.to_string().into_bytes(),
+        ..Default::default()
+    });
     for (which, expected) in [
         ("order", "identifier_unmappable"),
         ("refund", "identifier_unmappable"),
@@ -742,7 +765,7 @@ fn identifiers_and_attributes_are_prepared_before_any_guest_call() {
         err(out, Error::NotSent(expected));
     }
     let out = h.execute_v4(&l, Input::CreateRefund(input), f.clone(), f.cancel.clone());
-    assert!(out.result.is_ok());
+    assert!(matches!(out.result, OperationResult::Unvalidated(_)));
     assert!(
         f.wire.lock().unwrap()[0]
             .url
@@ -751,7 +774,10 @@ fn identifiers_and_attributes_are_prepared_before_any_guest_call() {
     let mut o = super::order();
     o.order_id = id.into();
     let out = h.execute_v4(&l, Input::QueryPayment(o), f.clone(), f.cancel.clone());
-    assert!(out.result.is_ok());
+    let OperationResult::Validated(Outcome::Completed(c)) = out.result else {
+        panic!("expected completed")
+    };
+    assert_eq!(c.payment.binding, "order-id");
     assert!(
         f.wire.lock().unwrap()[1]
             .url
@@ -1033,6 +1059,46 @@ fn config_errors_precede_the_first_step_and_http_policy_stays_with_the_endpoint(
 }
 
 #[test]
+fn receipts_say_whether_the_body_is_whole() {
+    for (failure, len, complete) in [
+        ("", 64 << 10, true),
+        ("", (64 << 10) + 1, false),
+        ("read", 8, false),
+    ] {
+        let f = Fixture {
+            failure,
+            body: vec![0; len],
+            ..Default::default()
+        };
+        let (f, _) = run(f, query());
+        let receipts = f.receipts.lock().unwrap();
+        let [(_, Some(receipt))] = receipts.as_slice() else {
+            panic!("expected a single response receipt")
+        };
+        assert_eq!(receipt.complete, complete, "{failure} {len}");
+    }
+}
+
+#[test]
+fn a_deadline_is_over_at_its_own_instant() {
+    fn now() -> Instant {
+        static NOW: OnceLock<Instant> = OnceLock::new();
+        *NOW.get_or_init(Instant::now)
+    }
+    let mut s = State::new(
+        loaded().1,
+        Arc::new(Fixture::default()),
+        Default::default(),
+        &[],
+    );
+    s.clock = now;
+    for (left, want) in [(0, Err("transport_error")), (1, Ok(()))] {
+        let deadline = now() + Duration::from_millis(left);
+        assert_eq!(time_left(&s, deadline), want);
+    }
+}
+
+#[test]
 fn reflected_secrets_quarantine_otherwise_invalid_responses() {
     for (status, oversized, bad_header, other_code) in [
         (302, false, false, "redirect_forbidden"),
@@ -1057,7 +1123,7 @@ fn reflected_secrets_quarantine_otherwise_invalid_responses() {
             } else {
                 b"public".to_vec()
             };
-            f.headers.push((name, vec![value]));
+            f.headers.push((name, vec![b"public".to_vec(), value]));
             if bad_header {
                 f.headers.push(("x-invalid".into(), vec![vec![0xff]]));
             }
@@ -1071,7 +1137,7 @@ fn reflected_secrets_quarantine_otherwise_invalid_responses() {
             let leaked = location != "neither";
             let expected = if leaked { "secret_leak" } else { other_code };
             assert_eq!(
-                out.result.err(),
+                error(&out),
                 Some(Error::Unknown(expected)),
                 "{location}, {other_code}"
             );
@@ -1153,7 +1219,7 @@ fn buyer_attribute_suppresses_operation_logs() {
         let input = Input::CreatePayment(create_payment::Input {
             order: order(),
             method: "card".into(),
-            intent: "pay".into(),
+            intent: "sale".into(),
             callback_url: None,
             attributes: vec![Attribute {
                 name: name.into(),
@@ -1161,7 +1227,7 @@ fn buyer_attribute_suppresses_operation_logs() {
             }],
         });
         let out = host.execute_v4(&loaded, input, f.clone(), f.cancel.clone());
-        assert!(out.result.is_ok());
+        assert!(error(&out).is_none());
         assert_eq!(out.steps, 2);
         let logs = f.logs.lock().unwrap();
         assert_eq!(logs.len(), expected, "{name}");
@@ -1199,7 +1265,7 @@ fn transport_deadline_is_capped_by_request_and_operation() {
                 ..STANDARD
             },
         );
-        assert!(out.result.is_ok());
+        assert!(error(&out).is_none());
         assert_eq!((out.requests, out.responses), (1, 1));
     }
 }
@@ -1340,7 +1406,7 @@ fn password_digest_placements_expand_only_on_the_wire() {
             f.set("body", &body);
             let f = Arc::new(f);
             let out = h.execute_v4(&l, query(), f.clone(), f.cancel.clone());
-            assert!(out.result.is_ok());
+            assert!(error(&out).is_none());
             assert_eq!((out.steps, out.requests, out.responses), (2, 1, 1));
             let url = format!("https://api.example.com:8443/base{path}");
             let headers = |value: &str| {
@@ -1505,7 +1571,7 @@ fn each_position_selects_its_own_transform_of_the_same_credential() {
         f.set("body", &body);
         let f = Arc::new(f);
         let out = h.execute_v4(&l, query(), f.clone(), f.cancel.clone());
-        assert!(out.result.is_ok());
+        assert!(error(&out).is_none());
         let wire = f.wire.lock().unwrap();
         let t = &wire[0];
         assert!(t.headers[0].1 == [crate::package::hex(&sha1::Sha1::digest(&f.key))]);
@@ -1524,3 +1590,5 @@ fn each_position_selects_its_own_transform_of_the_same_credential() {
         assert!(t.body == body.replace(token, &value).as_bytes());
     }
 }
+
+mod payment_results;

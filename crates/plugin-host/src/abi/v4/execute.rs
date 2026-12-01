@@ -4,12 +4,13 @@ use super::{
     identifiers,
     measure::{Measure, STEP_BYTES},
     ops::*,
+    results::{self, Completed},
     state::State,
     step::{Input, Step},
     types::{Failure, Response},
 };
 use crate::{
-    engine::Host,
+    engine::{Host, Options},
     environment::{
         AddressForbidden, Cancellation, CapturedResponse, Dispatch, Environment, MissingResponse,
         WireIncoming,
@@ -21,20 +22,47 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Only result validation (S3e) may interpret this guest value.
+/// Refunds and callbacks remain opaque until their validators are implemented.
 pub(crate) struct Unvalidated {
     #[allow(dead_code)]
-    step: Step,
+    step: Box<Step>,
 }
-#[allow(dead_code)] // Consumed by the v4 dispatcher in S3e.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Error {
-    NotSent(&'static str),
-    Unknown(&'static str),
+
+#[allow(dead_code)] // The production dispatcher currently admits only v3.
+pub(crate) enum Outcome {
+    Completed(Completed),
+    Rejected {
+        code: String,
+    },
+    Unknown {
+        code: &'static str,
+        diagnostic: Option<String>,
+    },
+    NotSent {
+        code: &'static str,
+        diagnostic: Option<String>,
+    },
 }
+
+impl Outcome {
+    fn failure(dispatched: bool, code: &'static str, diagnostic: Option<String>) -> Self {
+        if dispatched {
+            Self::Unknown { code, diagnostic }
+        } else {
+            Self::NotSent { code, diagnostic }
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) enum OperationResult {
+    Validated(Outcome),
+    Unvalidated(Unvalidated),
+}
+
 #[allow(dead_code)]
 pub(crate) struct Execution {
-    pub result: Result<Unvalidated, Error>,
+    pub result: OperationResult,
     pub requests: usize,
     pub responses: usize,
     pub steps: usize,
@@ -50,6 +78,7 @@ impl Input {
         if self.leaks(&state.scan) {
             return Err("secret_leak");
         }
+        self.check_payment(state)?;
         let default = identifiers::identity();
         let ids = state.manifest.identifiers.as_ref();
         let refund_rule = ids.and_then(|i| i.refund.as_ref()).unwrap_or(&default);
@@ -93,11 +122,14 @@ impl Input {
         if self.leaks(&state.scan) {
             return Err("secret_leak");
         }
+        if let Some((_, order)) = self.payment_order() {
+            state.wire_id.clone_from(&order.wire_id);
+        }
         state.active()
     }
 }
 
-fn time_left(state: &State, deadline: Instant) -> Check<()> {
+pub(super) fn time_left(state: &State, deadline: Instant) -> Check<()> {
     state.active()?;
     if (state.clock)() >= deadline {
         Err("transport_error")
@@ -142,7 +174,7 @@ fn receive(
         if oversized {
             return Err("response_limit");
         }
-        if !(100..600).contains(&receipt.status) {
+        if !(200..600).contains(&receipt.status) {
             return Err("response_status");
         }
         if (300..400).contains(&receipt.status) {
@@ -244,7 +276,7 @@ fn exchange(
 }
 
 impl Host {
-    // V4 admission and result validation are still outside the production dispatcher.
+    // The production dispatcher currently admits only v3.
     #[allow(dead_code)]
     pub(crate) fn execute_v4(
         &self,
@@ -283,7 +315,7 @@ impl Host {
                 let (next, result, metric) =
                     self.step_with_class(loaded, state, &input, &responses, class);
                 state = next;
-                if metric.memory != 0 || metric.fuel != 0 || result.is_ok() {
+                if metric.fuel != 0 {
                     steps += 1;
                 }
                 let step = match result {
@@ -302,7 +334,16 @@ impl Host {
                     | Step::ClosePayment(close_payment::Step::Request(r))
                     | Step::CreateRefund(create_refund::Step::Request(r))
                     | Step::QueryRefund(query_refund::Step::Request(r)) => r,
-                    other => break terminal(other, &responses),
+                    other => {
+                        break terminal(
+                            other,
+                            &input,
+                            &state,
+                            &self.options,
+                            requests > 0,
+                            &responses,
+                        );
+                    }
                 };
                 if requests == 4 {
                     break Err("step_limit");
@@ -318,7 +359,13 @@ impl Host {
                 )
                 .and_then(|t| exchange(&state, &mut requests, t, deadline))
                 {
-                    Ok(r) => responses.push(r),
+                    Ok(r) => {
+                        // Error pages and headers tend to echo the request.
+                        if (200..300).contains(&r.status) {
+                            state.observe(&r.body);
+                        }
+                        responses.push(r);
+                    }
                     Err(e) => break Err(e),
                 }
             },
@@ -329,12 +376,8 @@ impl Host {
             state.finish();
         }
         Execution {
-            result: result.map_err(|code| {
-                if requests == 0 {
-                    Error::NotSent(code)
-                } else {
-                    Error::Unknown(code)
-                }
+            result: result.unwrap_or_else(|code| {
+                OperationResult::Validated(Outcome::failure(requests > 0, code, None))
             }),
             requests,
             responses: responses.len(),
@@ -343,10 +386,22 @@ impl Host {
     }
 }
 
-fn terminal(step: Step, responses: &[Response]) -> Check<Unvalidated> {
-    if responses.is_empty() && !matches!(step, Step::Route(_) | Step::Verify(_)) {
-        return Err("unsubstantiated_result");
-    }
+fn terminal(
+    step: Step,
+    input: &Input,
+    state: &State,
+    options: &Options,
+    dispatched: bool,
+    responses: &[Response],
+) -> Check<OperationResult> {
+    let has_response = !responses.is_empty();
+    // Behind a timeout or a gateway error the upstream may still act.
+    let answered = |r: &Response| r.status != 408 && r.status <= 500;
+    let opaque = |step| {
+        OperationResult::Unvalidated(Unvalidated {
+            step: Box::new(step),
+        })
+    };
     let failure = match &step {
         Step::CreatePayment(create_payment::Step::Fail(f))
         | Step::QueryPayment(query_payment::Step::Fail(f))
@@ -355,29 +410,52 @@ fn terminal(step: Step, responses: &[Response]) -> Check<Unvalidated> {
         | Step::QueryRefund(query_refund::Step::Fail(f)) => Some(f),
         _ => None,
     };
-    match failure {
-        Some(Failure::Unknown(_)) => return Err("upstream_unknown"),
-        Some(Failure::Failed(_)) => return Err("plugin_error"),
-        _ => (),
+    let diagnostic = |s: &String| {
+        ((1..=64).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            && !input.names_buyer(state, s))
+        .then(|| s.clone())
+    };
+    if let Some(failure) = failure {
+        let outcome = match failure {
+            Failure::Rejected(code) => {
+                if !has_response || !responses.iter().all(answered) {
+                    return Err("unsubstantiated_rejection");
+                }
+                // A lazily created order may be absent upstream and still be payable.
+                let standard = (matches!(input, Input::QueryPayment(_))
+                    && state.manifest.lazy_create != Some(true))
+                .then_some("not_found");
+                input.check_code(state, code, standard)?;
+                if input.payment_order().is_none() {
+                    return Ok(opaque(step));
+                }
+                Outcome::Rejected { code: code.clone() }
+            }
+            Failure::Unknown(s) => Outcome::failure(dispatched, "upstream_unknown", diagnostic(s)),
+            Failure::Failed(s) => Outcome::failure(dispatched, "plugin_error", diagnostic(s)),
+        };
+        return Ok(OperationResult::Validated(outcome));
     }
-    Ok(Unvalidated { step })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_http_operations_require_a_response() {
-        let failed = || Failure::Rejected("declined".into());
-        for step in [
-            Step::CreatePayment(create_payment::Step::Fail(failed())),
-            Step::QueryPayment(query_payment::Step::Fail(failed())),
-            Step::ClosePayment(close_payment::Step::Fail(failed())),
-            Step::CreateRefund(create_refund::Step::Fail(failed())),
-            Step::QueryRefund(query_refund::Step::Fail(failed())),
-        ] {
-            assert_eq!(terminal(step, &[]).err(), Some("unsubstantiated_result"));
+    if has_response && !responses.iter().any(answered) {
+        return Err("unsubstantiated_result");
+    }
+    match step {
+        Step::CreatePayment(create_payment::Step::Done((p, extra)))
+        | Step::QueryPayment(query_payment::Step::Done((p, extra)))
+        | Step::ClosePayment(close_payment::Step::Done((p, extra))) => {
+            let completed = results::payment(input, state, options, has_response, p, extra)?;
+            state.active()?;
+            Ok(OperationResult::Validated(Outcome::Completed(completed)))
         }
+        other @ (Step::Route(_) | Step::Verify(_)) => Ok(opaque(other)),
+        other @ (Step::CreateRefund(create_refund::Step::Done(_))
+        | Step::QueryRefund(query_refund::Step::Done(_)))
+            if has_response =>
+        {
+            Ok(opaque(other))
+        }
+        _ => Err("unsubstantiated_result"),
     }
 }

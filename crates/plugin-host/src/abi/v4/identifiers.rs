@@ -78,7 +78,7 @@ pub(super) fn wire(id: &str, rule: &Identifier, config: &Config) -> Check<String
     Ok(wire)
 }
 
-#[allow(dead_code)] // Callback and result validation consume the reverse mapping in S3e.
+#[allow(dead_code)] // Callback validation will consume the reverse mapping.
 pub(super) fn platform(value: &str, rule: &Identifier, config: &Config) -> Option<String> {
     if value.len() > usize::from(rule.max_length) {
         return None;
@@ -92,4 +92,27 @@ pub(super) fn platform(value: &str, rule: &Identifier, config: &Config) -> Optio
         _ => return None,
     };
     (wire(&id, rule, config).ok()?.as_str() == value).then_some(id)
+}
+
+/// Require a complete wire token in each representation, including the decoded boundaries.
+pub(super) fn sighted(bytes: &[u8], id: &[u8]) -> bool {
+    let token = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    let contains = |s: &[u8]| {
+        memchr::memmem::find_iter(s, id)
+            .any(|i| (i == 0 || !token(&s[i - 1])) && !s.get(i + id.len()).is_some_and(token))
+    };
+    let segment = |raw: &[u8]| {
+        // A configured visible prefix can itself contain literal URL punctuation.
+        if id.contains(&b'%') && contains(raw) {
+            return true;
+        }
+        contains(&super::scan::percent_decoded(raw, false))
+    };
+    // Escape syntax inside a string is not an identifier delimiter.
+    let mut end = 0;
+    super::scan::escaped_strings(bytes, |range, plain| {
+        let before = &bytes[end..range.start];
+        end = range.end;
+        segment(before) || segment(plain)
+    }) || segment(&bytes[end..])
 }

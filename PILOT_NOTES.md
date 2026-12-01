@@ -695,3 +695,16 @@ Only nonempty message data contributes HMAC data evidence. Keys contribute sensi
 All three round-5 controls remain covered. A matching secret still faults with `secret_leak`. Credential length, decoded length and whole-credential encoding validity may affect outcomes. Fixed nonempty message data still permits caller-side decryption with a returned digest.
 Placement limits use the credential length alone: three bytes per byte in a query or form, six plus quotes in JSON. An exact expanded size let a plugin count special characters by padding the request. Values of at least 16 bytes are also scanned as base64 at all three alignments. Nested encodings are not scanned.
 The deterministic property covered 4,096 distinct graphs, 582 accepted results, 384 individual data witnesses and 16,384 fault comparisons in 6.46 s in an isolated debug run. Terminal RSA signatures were compared by recovered digest. All 118 v4 tests and the workspace and frozen checks passed. Nine bindings and 53 archived reports matched byte for byte. All six plugins passed build, replay, reproduction, bench, calibration and stress. Deny and vet passed.
+
+## S3e ABI v4 payment results
+
+Create, query and close return validated payment outcomes. Refund and callback payloads remain opaque for S3f.
+Query and close require pay-before when lazy creation is enabled. Order times outside the valid range fail before any guest call.
+Paid results with movements must balance exactly in the order currency and may not hold final returns in another. Settlement downgrades clear paid-at, and the delay never starts before the order does.
+Closed and failed admit no movement but fees. Reversed needs evidence of payment, no open charge, and every currency back at zero.
+A lazily created order is never reported missing, and may not be closed or failed before its payment deadline and margin have passed: until then it can still be created and paid. No claim of the plugin, such as an upstream id, moves that moment. Without an upstream id it closes by inference only, even then. This is stricter than the approved standard and awaits confirmation before the ABI is frozen.
+The order id counts as sighted in 2xx bodies, and in opened plaintext whose key cannot leave the host. Error pages and headers echo requests, and a plugin can seal text under any key it holds.
+A 408, or any status above 500, is no answer from the application. A result needs one answer and a rejection admits nothing else. Open for S3f: a 500 is accepted as a rejection today, since SOAP reports faults that way, but it may follow work already done. Rejections will need 200-299 or 400-499 unless the package declares a capability for faults with 500.
+Codes and diagnostics are scanned for private buyer attributes of at least four bytes in the encodings used for logs.
+The independent review ran 115 mutants; 11 of 17 survivors were missing tests and are covered now. One kill came from a test with a real 60-second deadline under load, which is now an hour.
+Operator mutants over the four result files and 95 targeted ones left 17 survivors. One was the error code of an early inferred close. 16 sat in code merged with S3b and S3c: 14 missing tests and two halves of a redundant condition, now removed. None survives.

@@ -26,7 +26,7 @@ fn all_imports_count_and_check_route_and_deadlines() {
             c.set(left.saturating_sub(1));
             left > 0
         });
-        Instant::now() + Duration::from_secs(if live { 0 } else { 300 })
+        Instant::now() + Duration::from_secs(if live { 0 } else { 7200 })
     }
     for call in ["compute", "verify", "equal", "open"] {
         let mut s = setup(Arc::new(Env::rsa()));

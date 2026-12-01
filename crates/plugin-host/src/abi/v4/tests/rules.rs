@@ -558,9 +558,17 @@ fn attributes_validate_before_filtering() {
         ("ip", None, "2001:db8::1", "::ffff:1.2.3.4"),
         ("ip", None, "1.2.3.4", "2001:DB8::1"),
         ("enum", None, "web", "Web"),
+        ("enum", None, "app", ""),
         ("token", Some(3), "!A~", "a b"),
         ("digits", Some(3), "012", "1234"),
         ("digits", Some(3), "1", "١"),
+        ("digits", Some(3), "1", "1a"),
+        (
+            "https_url",
+            Some(19),
+            "https://example.com",
+            "https://example.comm",
+        ),
         (
             "https_url",
             Some(120),
@@ -587,7 +595,7 @@ fn attributes_validate_before_filtering() {
                 r#type: kind.into(),
                 required,
                 max,
-                values: (kind == "enum").then(|| vec!["web".into()]),
+                values: (kind == "enum").then(|| vec!["web".into(), "app".into()]),
                 privacy: None,
             };
             let rules = BTreeMap::from([("buyer.x".into(), rule)]);
@@ -628,6 +636,37 @@ fn attributes_validate_before_filtering() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn an_enum_without_values_and_a_mapped_id_outside_the_token_set_are_refused() {
+    let rule = plugin_package::Attribute {
+        r#type: "enum".into(),
+        required: false,
+        max: None,
+        values: None,
+        privacy: None,
+    };
+    let mut attrs = vec![Attribute {
+        name: "buyer.x".into(),
+        value: "web".into(),
+    }];
+    let rules = BTreeMap::from([("buyer.x".into(), rule)]);
+    assert_eq!(
+        attributes::filter(&mut attrs, &rules),
+        Err("attribute_invalid")
+    );
+    // The charset limits what the upstream accepts, the mapping what a platform id is.
+    let rule = Identifier {
+        charset: "visible".into(),
+        ..identity()
+    };
+    for (id, valid) in [("a-b_1", true), ("a!b", false), ("!", false)] {
+        assert_eq!(
+            wire(id, &rule, &Config::new()).err(),
+            (!valid).then_some("identifier_unmappable")
+        );
     }
 }
 

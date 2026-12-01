@@ -256,6 +256,48 @@ fn extra(response: Response) -> Extra {
     }
 }
 
+fn terminal_result(mode: &str, order: Order) -> Result<(Payment, Extra), Failure> {
+    let mut p = payment(order, "pending".into());
+    let mut e = Extra {
+        code: None,
+        state: None,
+    };
+    let mut i = Instruction {
+        kind: "redirect".into(),
+        value: "https://api.example.com/pay".into(),
+        fields: vec![],
+    };
+    if mode == "transport-offline" {
+        p.binding = "none".into();
+    } else {
+        let value = runtime::config("left").unwrap_or_default()
+            + &runtime::config("right").unwrap_or_default();
+        p.upstream_id = Some("up".into());
+        p.expires_at = None;
+        i.kind = "form_post".into();
+        i.fields.push(Attribute {
+            name: "key".into(),
+            value: "value".into(),
+        });
+        match mode.split(':').nth(1).unwrap() {
+            "unknown" => return Err(Failure::Unknown(value)),
+            "failed" => return Err(Failure::Failed(value)),
+            "rejected" => return Err(Failure::Rejected(value)),
+            "code" => {
+                p.status = "unknown".into();
+                e.code = Some(value);
+                return Ok((p, e));
+            }
+            "url" => i.value.push_str(&value),
+            "name" => i.fields[0].name = value,
+            "value" => i.fields[0].value = value,
+            _ => unreachable!(),
+        }
+    }
+    p.instruction = Some(i);
+    Ok((p, e))
+}
+
 macro_rules! payment_op {
     ($op:ident,$input:ty,$arg:ident,$order:expr) => {
         impl $op::Guest for Probe {
@@ -288,10 +330,20 @@ macro_rules! payment_op {
                     .unwrap();
                     assert!(plaintext == b"verified plaintext");
                 }
+                if mode == "transport-offline"
+                    || mode.starts_with("transport-result:")
+                        && (mode.ends_with(":early")
+                            || responses.len() > usize::from(mode.ends_with(":twice")))
+                {
+                    return match terminal_result(&mode, order) {
+                        Ok(done) => $op::Step::Done(done),
+                        Err(failure) => $op::Step::Fail(failure),
+                    };
+                }
                 if mode == "fail" {
                     return $op::Step::Fail(Failure::Unknown(order.wire_id));
                 }
-                if mode == "transport-repeat" || mode == "transport-twice" && responses.len() < 2 {
+                if mode == "transport-repeat" || mode.ends_with("twice") && responses.len() < 2 {
                     return $op::Step::Request(request(order.wire_id, &mode));
                 }
                 if mode == "transport-clock"
@@ -324,6 +376,18 @@ macro_rules! payment_op {
                 }
                 match responses.pop() {
                     None => $op::Step::Request(request(order.wire_id, &mode)),
+                    Some(r) if mode.starts_with("transport") => {
+                        let mut p = payment(order, "unknown".into());
+                        p.upstream_id.get_or_insert_with(|| "upstream".into());
+                        p.expires_at = None;
+                        $op::Step::Done((
+                            p,
+                            Extra {
+                                code: Some(r.status.to_string()),
+                                state: None,
+                            },
+                        ))
+                    }
                     Some(r) => $op::Step::Done((payment(order, mode), extra(r))),
                 }
             }

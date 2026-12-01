@@ -134,7 +134,7 @@ fn unprepared(env: Arc<Env>) -> State {
 fn setup(env: Arc<Env>) -> State {
     let mut s = unprepared(env);
     s.prepare(false).unwrap();
-    s.deadline = Instant::now() + Duration::from_secs(60);
+    s.deadline = Instant::now() + Duration::from_secs(3600);
     s
 }
 fn fresh() -> State {

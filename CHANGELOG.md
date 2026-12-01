@@ -6,7 +6,7 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 - The v4 host supports capability-checked digest, HMAC, RSA signing and verification, constant-time equality, and AES-256-GCM opening with host-side key derivation. Graphs can decode hex and base64 credentials. HTTP placements can apply up to four digest and encoding steps while preserving the journal placeholder.
 
-- The v4 host can execute bounded HTTP operations with manifest endpoints, credential placements, identifier mapping, and dispatch receipts. Guest results await validation.
+- The v4 host can execute bounded HTTP operations with manifest endpoints, credential placements, identifier mapping, and dispatch receipts. It now validates create, query and close payment results, including movement totals, instruction destinations and evidence for order binding.
 
 - The host can load ABI v4 release-candidate components and run individual sandbox steps alongside v3. Production admission still rejects v4 packages.
 - `plugin-package`: manifest v4 release candidate and capability registry; the gateway does not use it yet.

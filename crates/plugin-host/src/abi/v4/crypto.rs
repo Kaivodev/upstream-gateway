@@ -136,6 +136,8 @@ impl State {
         result.or_else(|code| self.fail(code))
     }
 
+    /// Compute a result and whether it used a secret, or an `open` key and whether the
+    /// key itself may never leave the host.
     fn graph(&self, nodes: &[Node], open: Option<(&str, &Operand)>) -> Check<(Bytes, bool)> {
         let key = open.map(|(_, key)| key);
         let mut operand_count = 0usize;
@@ -222,20 +224,18 @@ impl State {
                 flow: input.flow,
             });
         }
-        let result = if let Some(key) = key {
-            let (bytes, _) = budget.operand(key, self, &values)?;
+        if let Some(key) = key {
+            let (bytes, flow) = budget.operand(key, self, &values)?;
             budget.check_used(values.len())?;
-            Zeroizing::new(bytes.to_vec())
-        } else {
-            let last = values.pop().ok_or("crypto_graph")?;
-            if last.flow.sensitive {
-                return Err("crypto_secret");
-            }
-            budget.check_used(values.len())?;
-            scan(&self.scan, &last.bytes)?;
-            last.bytes
-        };
-        Ok((result, budget.used_secret))
+            return Ok((Zeroizing::new(bytes.to_vec()), flow.sensitive));
+        }
+        let last = values.pop().ok_or("crypto_graph")?;
+        if last.flow.sensitive {
+            return Err("crypto_secret");
+        }
+        budget.check_used(values.len())?;
+        scan(&self.scan, &last.bytes)?;
+        Ok((last.bytes, budget.used_secret))
     }
 }
 
@@ -305,7 +305,7 @@ impl Host for State {
             for field in [alg.as_bytes(), &nonce, &aad, &buffer] {
                 scan(&s.scan, field)?;
             }
-            let (bytes, _) = s.graph(&nodes, Some((&alg, &key)))?;
+            let (bytes, sensitive) = s.graph(&nodes, Some((&alg, &key)))?;
             let cipher = match alg.as_str() {
                 "aes-256-gcm" => &aead::AES_256_GCM,
                 _ => return Err("crypto_algorithm"),
@@ -322,13 +322,17 @@ impl Host for State {
                 )
             {
                 scan(&s.scan, plain)?;
-                return Ok(Ok(plain.len()));
+                return Ok(Ok((plain.len(), sensitive)));
             }
             scan(&s.scan, failed.as_bytes())?;
             Ok(Err(failed.to_owned()))
         })?;
-        Ok(result.map(|len| {
+        Ok(result.map(|(len, sensitive)| {
             self.opened_plaintext |= len != 0;
+            // A plugin that can hold the key could have sealed this plaintext itself.
+            if sensitive {
+                self.observe(&buffer[..len]);
+            }
             buffer[len..].zeroize();
             buffer.truncate(len);
             std::mem::take(&mut *buffer)

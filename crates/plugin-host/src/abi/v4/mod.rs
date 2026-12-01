@@ -44,6 +44,7 @@ pub(crate) mod execute;
 mod http;
 mod identifiers;
 mod measure;
+mod results;
 mod scan;
 type Check<T> = Result<T, &'static str>;
 type Config = std::collections::BTreeMap<String, String>;

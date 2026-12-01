@@ -6,7 +6,11 @@ use zeroize::Zeroizing;
 
 // Decode valid escapes even beside malformed ones. Queries otherwise remain opaque.
 pub(super) fn decoded(bytes: &[u8]) -> Cow<'_, [u8]> {
-    if memchr::memchr2(b'%', b'+', bytes).is_none() {
+    percent_decoded(bytes, true)
+}
+
+pub(super) fn percent_decoded(bytes: &[u8], form: bool) -> Cow<'_, [u8]> {
+    if !bytes.contains(&b'%') && !(form && bytes.contains(&b'+')) {
         return Cow::Borrowed(bytes);
     }
     let mut out = Vec::with_capacity(bytes.len());
@@ -19,7 +23,7 @@ pub(super) fn decoded(bytes: &[u8]) -> Cow<'_, [u8]> {
             out.push((16 * hi + lo) as u8);
             rest = more;
         } else {
-            out.push(if *b == b'+' { b' ' } else { *b });
+            out.push(if form && *b == b'+' { b' ' } else { *b });
             rest = tail;
         }
     }
@@ -47,6 +51,13 @@ pub(super) fn encoded(bytes: &[u8], form: bool, lower: bool) -> Vec<u8> {
 
 // Walk string tokens without collapsing duplicate object members.
 pub(super) fn escaped_match(bytes: &[u8], mut hit: impl FnMut(&[u8]) -> bool) -> bool {
+    escaped_strings(bytes, |_, text| hit(text))
+}
+
+pub(super) fn escaped_strings(
+    bytes: &[u8],
+    mut hit: impl FnMut(std::ops::Range<usize>, &[u8]) -> bool,
+) -> bool {
     if !bytes.contains(&b'\\') {
         return false;
     }
@@ -60,7 +71,7 @@ pub(super) fn escaped_match(bytes: &[u8], mut hit: impl FnMut(&[u8]) -> bool) ->
             if bytes[pos - 1] == b'"' {
                 if escaped
                     && serde_json::from_slice::<String>(&bytes[start..pos])
-                        .is_ok_and(|s| hit(Zeroizing::new(s).as_bytes()))
+                        .is_ok_and(|s| hit(start..pos, Zeroizing::new(s).as_bytes()))
                 {
                     return true;
                 }

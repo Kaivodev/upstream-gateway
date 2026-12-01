@@ -123,7 +123,7 @@ pub(super) fn normalize(headers: Headers, outbound: bool) -> Check<Headers> {
     Ok(sorted.into_iter().collect())
 }
 
-fn base<'a>(
+pub(super) fn base<'a>(
     m: &'a Manifest,
     endpoint: &str,
     config: &'a Config,

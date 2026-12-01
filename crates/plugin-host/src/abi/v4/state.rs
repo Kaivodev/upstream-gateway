@@ -49,6 +49,8 @@ pub(crate) struct State {
     pub(super) public_keys: BTreeMap<String, BTreeMap<String, PublicKey>>,
     pub(super) compute_results: Vec<Zeroizing<Vec<u8>>>,
     pub(super) opened_plaintext: bool,
+    pub(super) wire_id: String,
+    pub(super) saw_wire_id: bool,
     pub(super) route: bool,
     calls: u32,
     random_bytes: usize,
@@ -81,6 +83,8 @@ impl State {
             public_keys: BTreeMap::new(),
             compute_results: Vec::new(),
             opened_plaintext: false,
+            wire_id: String::new(),
+            saw_wire_id: false,
             route: false,
             deadline: Instant::now(),
             calls: 0,
@@ -210,6 +214,11 @@ impl State {
 
     pub(super) fn config_values(&self) -> &Config {
         self.config.as_ref().expect("operation prepared")
+    }
+    pub(super) fn observe(&mut self, bytes: &[u8]) {
+        if !self.saw_wire_id && !self.wire_id.is_empty() {
+            self.saw_wire_id = super::identifiers::sighted(bytes, self.wire_id.as_bytes());
+        }
     }
     pub(super) fn active(&self) -> Check<()> {
         if self.cancel.flag.load(Ordering::Acquire)

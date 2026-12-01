@@ -832,3 +832,137 @@ fn fixed_nonempty_data_allows_the_caller_to_decrypt_with_the_returned_key() {
         .unwrap();
     assert!(plain == b"caller plaintext");
 }
+
+#[test]
+fn binding_observes_only_plaintext_the_plugin_could_not_have_sealed() {
+    let env = Arc::new(Env::default());
+    let shared = &env.shared;
+    let own = random(32);
+    let half = random(16);
+    let direct = || (vec![], secret("shared"), shared.to_vec());
+    for (what, (nodes, key, bytes), plain, authenticated, seen) in [
+        ("forged tag", direct(), b"A1".as_slice(), false, false),
+        ("longer token", direct(), b"A10", true, false),
+        (
+            "escaped",
+            direct(),
+            br#"{"order":"\u0041\u0031"}"#,
+            true,
+            true,
+        ),
+        ("plain", direct(), b"A1", true, true),
+        ("no id", direct(), b"other", true, false),
+        (
+            "digest of the secret",
+            (
+                vec![digest(vec![secret("shared")])],
+                Operand::Node(0),
+                Sha256::digest(shared.as_slice()).to_vec(),
+            ),
+            b"A1",
+            true,
+            true,
+        ),
+        (
+            "secret beside data",
+            (
+                vec![concat(vec![secret("half"), data(b"0123456789abcdef")])],
+                Operand::Node(0),
+                [&half[..], b"0123456789abcdef"].concat(),
+            ),
+            b"A1",
+            true,
+            true,
+        ),
+        (
+            "public constant",
+            (
+                vec![digest(vec![])],
+                Operand::Node(0),
+                Sha256::digest(b"").to_vec(),
+            ),
+            b"A1",
+            true,
+            false,
+        ),
+        // The plugin holds every one of these keys, so it can seal what it likes.
+        (
+            "own key",
+            (vec![], data(&own), own.clone()),
+            b"A1",
+            true,
+            false,
+        ),
+        (
+            "own key through a graph",
+            (
+                vec![concat(vec![data(&own)])],
+                Operand::Node(0),
+                own.clone(),
+            ),
+            b"A1",
+            true,
+            false,
+        ),
+        (
+            "returnable digest",
+            (
+                vec![digest(vec![secret("shared"), data(b"salt")])],
+                Operand::Node(0),
+                Sha256::digest([shared.as_slice(), b"salt"].concat()).to_vec(),
+            ),
+            b"A1",
+            true,
+            false,
+        ),
+        (
+            "returnable MAC",
+            (
+                vec![node(
+                    "hmac",
+                    "sha256",
+                    Some(secret("shared")),
+                    vec![data(b"salt")],
+                    "raw",
+                )],
+                Operand::Node(0),
+                ring::hmac::sign(
+                    &ring::hmac::Key::new(ring::hmac::HMAC_SHA256, shared),
+                    b"salt",
+                )
+                .as_ref()
+                .to_vec(),
+            ),
+            b"A1",
+            true,
+            false,
+        ),
+    ] {
+        let mut s = setup(env.clone());
+        s.wire_id = "A1".into();
+        s.secrets
+            .shared
+            .insert("half".into(), Zeroizing::new(half.clone()));
+        // The tag behind the plaintext is not part of it and must not end its last token.
+        let (nonce, mut sealed) = loop {
+            let sealed = seal(&bytes, b"", plain);
+            if sealed.1[plain.len()].is_ascii_alphanumeric() {
+                break sealed;
+            }
+        };
+        if !authenticated {
+            *sealed.last_mut().unwrap() ^= 1;
+        }
+        let r = s
+            .open(AES.into(), nodes, key, nonce, vec![], sealed)
+            .unwrap();
+        assert_eq!(r.is_ok(), authenticated, "{what}");
+        assert_eq!(s.saw_wire_id, seen, "{what}");
+        assert_eq!(s.opened_plaintext, authenticated, "{what}");
+        // One sighting lasts for the operation.
+        s.open(AES.into(), vec![], secret("shared"), vec![], vec![], vec![])
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(s.saw_wire_id, seen, "{what}");
+    }
+}

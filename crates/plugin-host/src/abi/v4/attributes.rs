@@ -5,14 +5,12 @@ use std::{
     net::IpAddr,
 };
 
-/// HTTPS payment instruction URL. Its destination may be an IP literal.
-fn instruction_url(s: &str) -> bool {
-    let Some(rest) = s.strip_prefix("https://") else {
-        return false;
-    };
+/// Return the host of a payment instruction URL. IP literals are allowed.
+pub(super) fn instruction_host(s: &str, development: impl FnOnce(&str) -> bool) -> Option<&str> {
+    let (scheme, rest) = s.split_once("://")?;
     let authority = rest.split(['/', '?']).next().unwrap_or("");
-    if authority.is_empty()
-        || authority.contains(['@', '%'])
+    if !(scheme == "https" || scheme == "http" && development(authority))
+        || authority.is_empty()
         || s.bytes()
             .any(|b| b <= 32 || matches!(b, 127 | b'\\' | b'#'))
         || s.match_indices('%').any(|(i, _)| {
@@ -21,16 +19,16 @@ fn instruction_url(s: &str) -> bool {
                 .is_some_and(|p| p.iter().all(u8::is_ascii_hexdigit))
         })
     {
-        return false;
+        return None;
     }
     let port_ok = |port: &str| {
-        !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+        port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p != 0)
     };
     if let Some(addr) = authority.strip_prefix('[') {
-        return addr.split_once(']').is_some_and(|(ip, tail)| {
-            ip.parse::<std::net::Ipv6Addr>().is_ok()
-                && (tail.is_empty() || tail.strip_prefix(':').is_some_and(port_ok))
-        });
+        let (ip, tail) = addr.split_once(']')?;
+        return (ip.parse::<std::net::Ipv6Addr>().is_ok()
+            && (tail.is_empty() || tail.strip_prefix(':').is_some_and(port_ok)))
+        .then_some(ip);
     }
     let (host, port) = authority
         .split_once(':')
@@ -40,9 +38,10 @@ fn instruction_url(s: &str) -> bool {
             || s.strip_prefix("0x")
                 .is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
     });
-    port.is_none_or(port_ok)
+    (port.is_none_or(port_ok)
         && plugin_package::dns_name(&host.trim_end_matches('.').to_ascii_lowercase())
-        && (!numeric || host.parse::<std::net::Ipv4Addr>().is_ok())
+        && (!numeric || host.parse::<std::net::Ipv4Addr>().is_ok()))
+    .then_some(host.trim_end_matches('.'))
 }
 
 fn valid(rule: &Rule, s: &str) -> bool {
@@ -57,7 +56,7 @@ fn valid(rule: &Rule, s: &str) -> bool {
             .is_some_and(|v| v.iter().any(|x| x == s)),
         "token" => (1..=limit).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic()),
         "digits" => (1..=limit).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()),
-        "https_url" => s.len() <= limit && instruction_url(s),
+        "https_url" => s.len() <= limit && instruction_host(s, |_| false).is_some(),
         "text" => {
             (1..=limit).contains(&s.chars().count())
                 && !s.chars().any(|c| {
