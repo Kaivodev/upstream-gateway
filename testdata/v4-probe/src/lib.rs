@@ -66,6 +66,84 @@ fn mode() -> String {
     let (name, arg) = mode.split_once(':').unwrap_or((&mode, ""));
     let n: u32 = arg.parse().unwrap_or_default();
     match name {
+        #[cfg(feature = "crypto-probe")]
+        "crypto-max" => {
+            use crypto::{Node, Operand};
+            let graph = (0..16)
+                .map(|i| {
+                    let mut operands = vec![Operand::Data(vec![]); 2];
+                    operands.push(if i == 0 {
+                        Operand::Data(vec![0; n as usize])
+                    } else {
+                        Operand::Node(i - 1)
+                    });
+                    Node {
+                        op: "sign".into(),
+                        algorithm: "rsa-pkcs1-sha512".into(),
+                        key: Some(Operand::Secret("sign".into())),
+                        operands,
+                        encoding: "raw".into(),
+                    }
+                })
+                .collect::<Vec<_>>();
+            let signature = crypto::compute(&graph);
+            assert!(!signature.is_empty());
+        }
+        #[cfg(feature = "crypto-probe")]
+        "crypto-fault" => {
+            use crypto::{Node, Operand};
+            let mut n = Node {
+                op: "digest".into(),
+                algorithm: "sha256".into(),
+                key: None,
+                operands: vec![],
+                encoding: "raw".into(),
+            };
+            match arg {
+                "algorithm" => n.algorithm = "ext:unavailable".into(),
+                "graph" => n.operands.push(Operand::Node(1)),
+                "key" => n.operands.push(Operand::Secret("unknown".into())),
+                "secret" => {
+                    n.op = "concat".into();
+                    n.algorithm.clear();
+                    n.operands.push(Operand::Secret("shared".into()));
+                }
+                _ => {
+                    let (left, right) = arg.split_once(':').unwrap();
+                    n.operands
+                        .push(Operand::Data([left.as_bytes(), right.as_bytes()].concat()));
+                }
+            }
+            crypto::compute(&[n]);
+        }
+        #[cfg(feature = "crypto-probe")]
+        "crypto-equal" => {
+            assert!(crypto::equal(&[], &[]));
+        }
+        #[cfg(feature = "crypto-probe")]
+        "crypto-open" => {
+            assert!(
+                crypto::open(
+                    "aes-256-gcm",
+                    &[],
+                    &crypto::Operand::Data(vec![0; 32]),
+                    &[],
+                    &[],
+                    &[]
+                )
+                .is_err()
+            );
+        }
+        #[cfg(feature = "crypto-probe")]
+        "crypto-verify" => {
+            assert!(!crypto::verify(
+                "rsa-pkcs1-sha256",
+                "verify",
+                None,
+                &[],
+                &[]
+            ));
+        }
         "fresh" => {
             use std::sync::atomic::{AtomicBool, Ordering};
             static VISITED: AtomicBool = AtomicBool::new(false);
@@ -184,6 +262,32 @@ macro_rules! payment_op {
             fn run($arg: $input, mut responses: Vec<Response>) -> $op::Step {
                 let mode = mode();
                 let order = $order;
+                #[cfg(feature = "crypto-probe")]
+                if mode == "crypto-open-graph" || mode == "crypto-open-decoded" {
+                    use crypto::{Node, Operand};
+                    let (op, algorithm, encoding) = if mode == "crypto-open-decoded" {
+                        ("decode", "", "base64url")
+                    } else {
+                        ("digest", "md5", "hex")
+                    };
+                    let nodes = [Node {
+                        op: op.into(),
+                        algorithm: algorithm.into(),
+                        key: None,
+                        operands: vec![Operand::Secret("shared".into())],
+                        encoding: encoding.into(),
+                    }];
+                    let plaintext = crypto::open(
+                        "aes-256-gcm",
+                        &nodes,
+                        &Operand::Node(0),
+                        &[7; 12],
+                        b"bound request",
+                        &responses[0].body,
+                    )
+                    .unwrap();
+                    assert!(plaintext == b"verified plaintext");
+                }
                 if mode == "fail" {
                     return $op::Step::Fail(Failure::Unknown(order.wire_id));
                 }

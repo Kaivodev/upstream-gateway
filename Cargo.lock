@@ -1455,6 +1455,7 @@ dependencies = [
  "md-5",
  "memchr",
  "plugin-package",
+ "ring",
  "rsa",
  "serde",
  "serde_json",

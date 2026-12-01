@@ -21,6 +21,7 @@ use std::{
 
 mod admission;
 mod concurrency;
+mod crypto;
 mod execution;
 mod generations;
 
@@ -61,23 +62,29 @@ fn root() -> PathBuf {
 fn probe() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
     WASM.get_or_init(|| {
-        let tmp = Scratch::new();
-        run(Command::new(env!("CARGO"))
-            .current_dir(root().join("testdata/v4-probe"))
-            .args([
-                "build",
-                "--release",
-                "--locked",
-                "--offline",
-                "--target",
-                "wasm32-unknown-unknown",
-                "--all-features",
-                "--target-dir",
-            ])
-            .arg(&tmp.0));
-        let core = tmp.0.join("wasm32-unknown-unknown/release/v4_probe.wasm");
-        component(&tmp.0, &core)
+        build_probe(
+            "create-payment,query-payment,close-payment,create-refund,query-refund,callback",
+        )
     })
+}
+fn build_probe(features: &str) -> Vec<u8> {
+    let tmp = Scratch::new();
+    run(Command::new(env!("CARGO"))
+        .current_dir(root().join("testdata/v4-probe"))
+        .args([
+            "build",
+            "--release",
+            "--locked",
+            "--offline",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--features",
+            features,
+            "--target-dir",
+        ])
+        .arg(&tmp.0));
+    let core = tmp.0.join("wasm32-unknown-unknown/release/v4_probe.wasm");
+    component(&tmp.0, &core)
 }
 fn component(dir: &Path, core: &Path) -> Vec<u8> {
     let dest = dir.join("plugin.wasm");

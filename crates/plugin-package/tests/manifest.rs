@@ -752,6 +752,77 @@ fn credentials_and_secret_placements() {
 }
 
 #[test]
+fn placement_transform_chains_and_position_uniqueness() {
+    let mut m = verification();
+    m["credentials"] = json!({"key":"shared","other":"shared"});
+    for (kind, field) in [
+        ("header", "name"),
+        ("query", "name"),
+        ("form", "name"),
+        ("json", "pointer"),
+    ] {
+        let pos = if kind == "json" { "/pass" } else { "pass" };
+        let plain = json!({"in":kind,(field):pos,"credential":"key"});
+        let placement = |steps: Value| {
+            let mut p = plain.clone();
+            p["transform"] = steps;
+            p
+        };
+        for alg in plugin_package::Registry::values("digest") {
+            for enc in ["hex", "hex-upper", "base64", "base64url"] {
+                let step = json!({"digest":alg,"encoding":enc});
+                check(
+                    &m,
+                    "/secret_placements",
+                    json!([placement(json!([step]))]),
+                    true,
+                );
+                check(
+                    &m,
+                    "/secret_placements",
+                    json!([placement(json!([
+                        {"digest":alg,"encoding":"raw"},step,step,step
+                    ]))]),
+                    true,
+                );
+            }
+        }
+        let step = json!({"digest":"md5","encoding":"hex"});
+        for bad in [
+            Value::Null,
+            json!([]),
+            json!([step, step, step, step, step]),
+            json!([{"digest":"md5","encoding":"raw"}]),
+            json!([step,{"digest":"sha1","encoding":"raw"}]),
+            json!([{"digest":"ext:md5","encoding":"hex"},step]),
+            json!([{"encoding":"hex"}]),
+            json!([{"digest":"md5"}]),
+            json!([{"digest":"sha1","encoding":"HEX"}]),
+            json!([step,{"digest":"md5","encoding":"hex","extra":1}]),
+            json!(step),
+        ] {
+            check(&m, "/secret_placements", json!([placement(bad)]), false);
+        }
+        let mut legacy = plain.clone();
+        legacy["digest"] = json!("md5");
+        legacy["encoding"] = json!("hex");
+        check(&m, "/secret_placements", json!([legacy]), false);
+        let first = placement(json!([step]));
+        let second = placement(json!([step, step]));
+        for pair in [
+            json!([plain, first]),
+            json!([first, second]),
+            json!([first, first]),
+        ] {
+            check(&m, "/secret_placements", pair, false);
+        }
+        let mut other = second;
+        other["credential"] = json!("other");
+        check(&m, "/secret_placements", json!([first, other]), true);
+    }
+}
+
+#[test]
 fn attributes_and_constraints() {
     let m = verification();
     let ip = json!({"type":"ip","required":true});

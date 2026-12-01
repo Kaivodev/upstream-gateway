@@ -188,14 +188,22 @@ impl Manifest {
                 }
             }
         }
+        self.validate_secret_placements()
+    }
+
+    /// Check placement definitions before admitting a deserialized or constructed manifest.
+    pub fn validate_secret_placements(&self) -> Result<()> {
         ensure!(
-            self.secret_placements.len() <= 64 && unique(&self.secret_placements),
+            self.secret_placements.len() <= 64,
             "invalid secret_placements"
         );
+        let mut positions = BTreeSet::new();
         for p in &self.secret_placements {
-            let (credential, valid) = match p {
-                Placement::Header { name, credential } => (
-                    credential,
+            let credential = p.credential();
+            // One placeholder in one position has one meaning.
+            let unique = positions.insert((p.capability(), p.field(), &credential.name));
+            let valid = match p {
+                Placement::Header { name, .. } => {
                     lowercase_token(name)
                         && !matches!(
                             name.as_str(),
@@ -209,22 +217,31 @@ impl Manifest {
                                 | "te"
                                 | "trailer"
                                 | "upgrade"
-                        ),
-                ),
-                Placement::Query { name, credential } | Placement::Form { name, credential } => (
-                    credential,
-                    (1..=128).contains(&name.len()) && !name.chars().any(char::is_control),
-                ),
-                Placement::Json {
-                    pointer: path,
-                    credential,
-                } => (credential, pointer(path)),
+                        )
+                }
+                Placement::Query { name, .. } | Placement::Form { name, .. } => {
+                    (1..=128).contains(&name.len()) && !name.chars().any(char::is_control)
+                }
+                Placement::Json { pointer: path, .. } => pointer(path),
             };
+            let transform_valid = credential.transform.as_ref().is_none_or(|steps| {
+                (1..=4).contains(&steps.len())
+                    && steps.iter().enumerate().all(|(i, step)| {
+                        registered("digest", &step.digest)
+                            && match step.encoding.as_str() {
+                                "raw" => i + 1 < steps.len(),
+                                "hex" | "hex-upper" | "base64" | "base64url" => true,
+                                _ => false,
+                            }
+                    })
+            });
             ensure!(
                 valid
+                    && transform_valid
+                    && unique
                     && self
                         .credentials
-                        .get(credential)
+                        .get(&credential.name)
                         .is_some_and(|k| k == "shared"),
                 "invalid secret placement or shared credential"
             );

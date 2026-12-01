@@ -118,6 +118,7 @@ impl Host {
         responses: &[Response],
         class: Class,
     ) -> (State, Result<Step, &'static str>, Metric) {
+        state.route = matches!(input, Input::Route(_));
         state.memory = 0;
         state.fault = None;
         let _permits = match self.v4_permits(class, &state.cancel) {

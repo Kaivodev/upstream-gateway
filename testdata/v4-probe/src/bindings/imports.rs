@@ -38,7 +38,7 @@ pub mod kaivo {
             #[derive(Clone)]
             pub struct Node {
                 pub op: _rt::String,
-                /// digest, hmac, concat, encode, sign
+                /// digest, hmac, concat, encode, decode, sign
                 pub algorithm: _rt::String,
                 pub key: ::core::option::Option<Operand>,
                 pub operands: _rt::Vec<Operand>,
@@ -412,12 +412,14 @@ pub mod kaivo {
             #[allow(async_fn_in_trait)]
             pub fn open(
                 algorithm: &str,
+                nodes: &[Node],
                 key: &Operand,
                 nonce: &[u8],
                 aad: &[u8],
                 sealed: &[u8],
             ) -> ::core::result::Result<_rt::Vec<u8>, _rt::String> {
                 unsafe {
+                    let mut cleanup_list = _rt::Vec::new();
                     #[cfg_attr(target_pointer_width = "64", repr(align(8)))]
                     #[cfg_attr(target_pointer_width = "32", repr(align(4)))]
                     struct RetArea(
@@ -432,36 +434,189 @@ pub mod kaivo {
                     let vec0 = algorithm;
                     let ptr0 = vec0.as_ptr().cast::<u8>();
                     let len0 = vec0.len();
-                    let (result3_0, result3_1, result3_2) = match key {
-                        Operand::Data(e) => {
-                            let vec1 = e;
-                            let ptr1 = vec1.as_ptr().cast::<u8>();
-                            let len1 = vec1.len();
-                            (0i32, ptr1.cast_mut(), len1)
-                        }
-                        Operand::Secret(e) => {
-                            let vec2 = e;
+                    let vec10 = nodes;
+                    let len10 = vec10.len();
+                    let layout10 = _rt::alloc::Layout::from_size_align(
+                            vec10.len() * (12 * ::core::mem::size_of::<*const u8>()),
+                            ::core::mem::size_of::<*const u8>(),
+                        )
+                        .unwrap();
+                    let (result10, _cleanup10) = wit_bindgen::rt::Cleanup::new(layout10);
+                    for (i, e) in vec10.into_iter().enumerate() {
+                        let base = result10
+                            .add(i * (12 * ::core::mem::size_of::<*const u8>()));
+                        {
+                            let Node {
+                                op: op1,
+                                algorithm: algorithm1,
+                                key: key1,
+                                operands: operands1,
+                                encoding: encoding1,
+                            } = e;
+                            let vec2 = op1;
                             let ptr2 = vec2.as_ptr().cast::<u8>();
                             let len2 = vec2.len();
-                            (1i32, ptr2.cast_mut(), len2)
+                            *base
+                                .add(::core::mem::size_of::<*const u8>())
+                                .cast::<usize>() = len2;
+                            *base.add(0).cast::<*mut u8>() = ptr2.cast_mut();
+                            let vec3 = algorithm1;
+                            let ptr3 = vec3.as_ptr().cast::<u8>();
+                            let len3 = vec3.len();
+                            *base
+                                .add(3 * ::core::mem::size_of::<*const u8>())
+                                .cast::<usize>() = len3;
+                            *base
+                                .add(2 * ::core::mem::size_of::<*const u8>())
+                                .cast::<*mut u8>() = ptr3.cast_mut();
+                            match key1 {
+                                Some(e) => {
+                                    *base
+                                        .add(4 * ::core::mem::size_of::<*const u8>())
+                                        .cast::<u8>() = (1i32) as u8;
+                                    match e {
+                                        Operand::Data(e) => {
+                                            *base
+                                                .add(5 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>() = (0i32) as u8;
+                                            let vec4 = e;
+                                            let ptr4 = vec4.as_ptr().cast::<u8>();
+                                            let len4 = vec4.len();
+                                            *base
+                                                .add(7 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len4;
+                                            *base
+                                                .add(6 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr4.cast_mut();
+                                        }
+                                        Operand::Secret(e) => {
+                                            *base
+                                                .add(5 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>() = (1i32) as u8;
+                                            let vec5 = e;
+                                            let ptr5 = vec5.as_ptr().cast::<u8>();
+                                            let len5 = vec5.len();
+                                            *base
+                                                .add(7 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len5;
+                                            *base
+                                                .add(6 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr5.cast_mut();
+                                        }
+                                        Operand::Node(e) => {
+                                            *base
+                                                .add(5 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>() = (2i32) as u8;
+                                            *base
+                                                .add(6 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<i32>() = _rt::as_i32(e);
+                                        }
+                                    }
+                                }
+                                None => {
+                                    *base
+                                        .add(4 * ::core::mem::size_of::<*const u8>())
+                                        .cast::<u8>() = (0i32) as u8;
+                                }
+                            };
+                            let vec8 = operands1;
+                            let len8 = vec8.len();
+                            let layout8 = _rt::alloc::Layout::from_size_align(
+                                    vec8.len() * (3 * ::core::mem::size_of::<*const u8>()),
+                                    ::core::mem::size_of::<*const u8>(),
+                                )
+                                .unwrap();
+                            let (result8, _cleanup8) = wit_bindgen::rt::Cleanup::new(
+                                layout8,
+                            );
+                            cleanup_list.extend(_cleanup8);
+                            for (i, e) in vec8.into_iter().enumerate() {
+                                let base = result8
+                                    .add(i * (3 * ::core::mem::size_of::<*const u8>()));
+                                {
+                                    match e {
+                                        Operand::Data(e) => {
+                                            *base.add(0).cast::<u8>() = (0i32) as u8;
+                                            let vec6 = e;
+                                            let ptr6 = vec6.as_ptr().cast::<u8>();
+                                            let len6 = vec6.len();
+                                            *base
+                                                .add(2 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len6;
+                                            *base
+                                                .add(::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr6.cast_mut();
+                                        }
+                                        Operand::Secret(e) => {
+                                            *base.add(0).cast::<u8>() = (1i32) as u8;
+                                            let vec7 = e;
+                                            let ptr7 = vec7.as_ptr().cast::<u8>();
+                                            let len7 = vec7.len();
+                                            *base
+                                                .add(2 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len7;
+                                            *base
+                                                .add(::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr7.cast_mut();
+                                        }
+                                        Operand::Node(e) => {
+                                            *base.add(0).cast::<u8>() = (2i32) as u8;
+                                            *base
+                                                .add(::core::mem::size_of::<*const u8>())
+                                                .cast::<i32>() = _rt::as_i32(e);
+                                        }
+                                    }
+                                }
+                            }
+                            *base
+                                .add(9 * ::core::mem::size_of::<*const u8>())
+                                .cast::<usize>() = len8;
+                            *base
+                                .add(8 * ::core::mem::size_of::<*const u8>())
+                                .cast::<*mut u8>() = result8;
+                            let vec9 = encoding1;
+                            let ptr9 = vec9.as_ptr().cast::<u8>();
+                            let len9 = vec9.len();
+                            *base
+                                .add(11 * ::core::mem::size_of::<*const u8>())
+                                .cast::<usize>() = len9;
+                            *base
+                                .add(10 * ::core::mem::size_of::<*const u8>())
+                                .cast::<*mut u8>() = ptr9.cast_mut();
+                        }
+                    }
+                    let (result13_0, result13_1, result13_2) = match key {
+                        Operand::Data(e) => {
+                            let vec11 = e;
+                            let ptr11 = vec11.as_ptr().cast::<u8>();
+                            let len11 = vec11.len();
+                            (0i32, ptr11.cast_mut(), len11)
+                        }
+                        Operand::Secret(e) => {
+                            let vec12 = e;
+                            let ptr12 = vec12.as_ptr().cast::<u8>();
+                            let len12 = vec12.len();
+                            (1i32, ptr12.cast_mut(), len12)
                         }
                         Operand::Node(e) => (2i32, _rt::as_i32(e) as *mut u8, 0usize),
                     };
-                    let vec4 = nonce;
-                    let ptr4 = vec4.as_ptr().cast::<u8>();
-                    let len4 = vec4.len();
-                    let vec5 = aad;
-                    let ptr5 = vec5.as_ptr().cast::<u8>();
-                    let len5 = vec5.len();
-                    let vec6 = sealed;
-                    let ptr6 = vec6.as_ptr().cast::<u8>();
-                    let len6 = vec6.len();
-                    let ptr7 = ret_area.0.as_mut_ptr().cast::<u8>();
+                    let vec14 = nonce;
+                    let ptr14 = vec14.as_ptr().cast::<u8>();
+                    let len14 = vec14.len();
+                    let vec15 = aad;
+                    let ptr15 = vec15.as_ptr().cast::<u8>();
+                    let len15 = vec15.len();
+                    let vec16 = sealed;
+                    let ptr16 = vec16.as_ptr().cast::<u8>();
+                    let len16 = vec16.len();
+                    let ptr17 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
                     #[link(wasm_import_module = "kaivo:crypto/crypto@1.0.0-rc.1")]
                     unsafe extern "C" {
                         #[link_name = "open"]
-                        fn wit_import8(
+                        fn wit_import18(
+                            _: *mut u8,
+                            _: usize,
                             _: *mut u8,
                             _: usize,
                             _: i32,
@@ -477,7 +632,9 @@ pub mod kaivo {
                         );
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    unsafe extern "C" fn wit_import8(
+                    unsafe extern "C" fn wit_import18(
+                        _: *mut u8,
+                        _: usize,
                         _: *mut u8,
                         _: usize,
                         _: i32,
@@ -493,58 +650,60 @@ pub mod kaivo {
                     ) {
                         unreachable!()
                     }
-                    wit_import8(
+                    wit_import18(
                         ptr0.cast_mut(),
                         len0,
-                        result3_0,
-                        result3_1,
-                        result3_2,
-                        ptr4.cast_mut(),
-                        len4,
-                        ptr5.cast_mut(),
-                        len5,
-                        ptr6.cast_mut(),
-                        len6,
-                        ptr7,
+                        result10,
+                        len10,
+                        result13_0,
+                        result13_1,
+                        result13_2,
+                        ptr14.cast_mut(),
+                        len14,
+                        ptr15.cast_mut(),
+                        len15,
+                        ptr16.cast_mut(),
+                        len16,
+                        ptr17,
                     );
-                    let l9 = i32::from(*ptr7.add(0).cast::<u8>());
-                    let result16 = match l9 {
+                    let l19 = i32::from(*ptr17.add(0).cast::<u8>());
+                    let result26 = match l19 {
                         0 => {
                             let e = {
-                                let l10 = *ptr7
+                                let l20 = *ptr17
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l11 = *ptr7
+                                let l21 = *ptr17
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len12 = l11;
+                                let len22 = l21;
                                 <_ as From<
                                     _rt::Vec<_>,
-                                >>::from(_rt::Vec::from_raw_parts(l10.cast(), len12, len12))
+                                >>::from(_rt::Vec::from_raw_parts(l20.cast(), len22, len22))
                             };
                             Ok(e)
                         }
                         1 => {
                             let e = {
-                                let l13 = *ptr7
+                                let l23 = *ptr17
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l14 = *ptr7
+                                let l24 = *ptr17
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len15 = l14;
-                                let bytes15 = _rt::Vec::from_raw_parts(
-                                    l13.cast(),
-                                    len15,
-                                    len15,
+                                let len25 = l24;
+                                let bytes25 = _rt::Vec::from_raw_parts(
+                                    l23.cast(),
+                                    len25,
+                                    len25,
                                 );
-                                _rt::string_lift(bytes15)
+                                _rt::string_lift(bytes25)
                             };
                             Err(e)
                         }
                         _ => _rt::invalid_enum_discriminant(),
                     };
-                    result16
+                    result26
                 }
             }
         }
@@ -1151,8 +1310,8 @@ mod _rt {
 )]
 #[doc(hidden)]
 #[allow(clippy::octal_escapes)]
-pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 1455] = *b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb1\x0a\x01A\x02\x01\
+pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 1462] = *b"\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb8\x0a\x01A\x02\x01\
 A\x07\x01B#\x01r\x02\x07secondsx\x05nanosy\x04\0\x08utc-time\x03\0\0\x01r\x02\x06\
 amounts\x08currencys\x04\0\x05money\x03\0\x02\x01r\x02\x04names\x05values\x04\0\x09\
 attribute\x03\0\x04\x01ps\x01o\x02s\x06\x01p\x07\x04\0\x07headers\x03\0\x08\x01p\
@@ -1180,11 +1339,11 @@ p\x02\x01r\x05\x02ops\x09algorithms\x03key\x03\x08operands\x04\x08encodings\x04\
 \x04node\x03\0\x05\x01p\x06\x01@\x01\x05nodes\x07\0\0\x04\0\x07compute\x01\x08\x01\
 ks\x01@\x05\x09algorithms\x03keys\x06key-id\x09\x04data\x04\x09signature\0\0\x7f\
 \x04\0\x06verify\x01\x0a\x01@\x02\x01a\0\x01b\0\0\x7f\x04\0\x05equal\x01\x0b\x01\
-j\x01\0\x01s\x01@\x05\x09algorithms\x03key\x02\x05nonce\0\x03aad\0\x06sealed\0\0\
-\x0c\x04\0\x04open\x01\x0d\x03\0\x1ekaivo:crypto/crypto@1.0.0-rc.1\x05\x03\x04\0\
-!kaivo:upstream/imports@4.0.0-rc.1\x04\0\x0b\x0d\x01\0\x07imports\x03\0\0\0G\x09\
-producers\x01\x0cprocessed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rus\
-t\x060.63.0";
+j\x01\0\x01s\x01@\x06\x09algorithms\x05nodes\x07\x03key\x02\x05nonce\0\x03aad\0\x06\
+sealed\0\0\x0c\x04\0\x04open\x01\x0d\x03\0\x1ekaivo:crypto/crypto@1.0.0-rc.1\x05\
+\x03\x04\0!kaivo:upstream/imports@4.0.0-rc.1\x04\0\x0b\x0d\x01\0\x07imports\x03\0\
+\0\0G\x09producers\x01\x0cprocessed-by\x02\x0dwit-component\x070.262.0\x10wit-bi\
+ndgen-rust\x060.63.0";
 #[inline(never)]
 #[doc(hidden)]
 pub fn __link_custom_section_describing_imports() {

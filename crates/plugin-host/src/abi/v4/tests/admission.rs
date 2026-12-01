@@ -14,14 +14,8 @@ fn dummy_with_dependency(wit: &str, world: &str, dependency: Option<&str>) -> Ve
     )
     .unwrap();
     if let Some(interface) = dependency {
-        let (path, version) = interface.rsplit_once('@').unwrap();
-        let (package, name) = path.split_once('/').unwrap();
         fs::create_dir(src.join("deps")).unwrap();
-        fs::write(
-            src.join("deps/other.wit"),
-            format!("package {package}@{version}; interface {name} {{ ping: func(); }}"),
-        )
-        .unwrap();
+        fs::write(src.join("deps/other.wit"), interface).unwrap();
     }
     let core = tmp.0.join("dummy.wasm");
     run(Command::new("wasm-tools")
@@ -30,6 +24,11 @@ fn dummy_with_dependency(wit: &str, world: &str, dependency: Option<&str>) -> Ve
         .args(["--world", "probe", "--dummy", "-o"])
         .arg(&core));
     component(&tmp.0, &core)
+}
+fn ping_interface(interface: &str) -> String {
+    let (path, version) = interface.rsplit_once('@').unwrap();
+    let (package, name) = path.split_once('/').unwrap();
+    format!("package {package}@{version}; interface {name} {{ ping: func(); }}")
 }
 fn name(op: &str) -> String {
     format!("kaivo:upstream/{op}@4.0.0-rc.1")
@@ -184,19 +183,23 @@ fn exact_names_and_shapes() {
     for import in [
         "wasi:cli/environment@0.2.0",
         "kaivo:upstream-draft/runtime@4.0.0-rc.1",
-        "kaivo:crypto/crypto@1.0.0-rc.1",
+        "kaivo:crypto/crypto@1.0.0-rc.2",
         "kaivo:upstream/runtime@4.0.0-rc.2",
         "kaivo:upstream/types@4.0.0",
     ] {
         let wasm = dummy_with_dependency(
             WIT,
             &format!("import {import}; export query-payment;"),
-            Some(import),
+            Some(&ping_interface(import)),
         );
         reject(h, m(), &wasm, "component_import", vec![import.into()]);
     }
     let other = name("query-payment").replace("rc.1", "rc.2");
-    let wasm = dummy_with_dependency(WIT, &format!("export {other};"), Some(&other));
+    let wasm = dummy_with_dependency(
+        WIT,
+        &format!("export {other};"),
+        Some(&ping_interface(&other)),
+    );
     reject(
         h,
         m(),
@@ -374,5 +377,33 @@ fn aggregate_memories_and_core_traps() {
             Some(code)
         );
         h.step_v4(good, state(good, "ok"), &query(), &[]).1.unwrap();
+    }
+}
+
+#[test]
+fn crypto_import_requires_a_declaration_and_matches_the_reference_subset() {
+    const IMPORT: &str = "kaivo:crypto/crypto@1.0.0-rc.1";
+    let (h, _) = shared("payment");
+    let m = || manifest("payment", &["query_payment"], "standard");
+    let world = format!("import {IMPORT}; export query-payment;");
+    for (interface, correct) in [
+        ("equal: func(a: list<u8>, b: list<u8>) -> bool;", true),
+        ("equal: func(a: list<u8>, b: list<u8>) -> string;", false),
+        ("other: func();", false),
+        (
+            "variant operand { data(list<u8>), secret(string), node(u32) } open: func(algorithm: string, key: operand, nonce: list<u8>, aad: list<u8>, sealed: list<u8>) -> result<list<u8>, string>;",
+            false,
+        ),
+    ] {
+        let dep = format!("package kaivo:crypto@1.0.0-rc.1; interface crypto {{ {interface} }}");
+        let wasm = dummy_with_dependency(WIT, &world, Some(&dep));
+        reject(h, m(), &wasm, "capability_undeclared", vec![IMPORT.into()]);
+        let mut declared = m();
+        declared.requires.push("crypto.digest@1".into());
+        if correct {
+            load(h, declared, &wasm).unwrap();
+        } else {
+            reject(h, declared, &wasm, "component_type", vec![IMPORT.into()]);
+        }
     }
 }

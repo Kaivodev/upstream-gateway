@@ -60,7 +60,7 @@ pub(super) fn escaped_match(bytes: &[u8], mut hit: impl FnMut(&[u8]) -> bool) ->
             if bytes[pos - 1] == b'"' {
                 if escaped
                     && serde_json::from_slice::<String>(&bytes[start..pos])
-                        .is_ok_and(|s| hit(s.as_bytes()))
+                        .is_ok_and(|s| hit(Zeroizing::new(s).as_bytes()))
                 {
                     return true;
                 }
@@ -112,6 +112,16 @@ impl Scanner {
         ] {
             add(engine.encode(bytes).into_bytes());
         }
+        // Adjacent bytes shift base64 and change only the characters they share.
+        if bytes.len() >= 16 {
+            for (shift, first) in [(0, 0), (1, 2), (2, 3)] {
+                let shifted = Zeroizing::new([&[0; 2][..shift], bytes].concat());
+                for engine in [BASE64_STANDARD_NO_PAD, BASE64_URL_SAFE_NO_PAD] {
+                    let text = Zeroizing::new(engine.encode(&shifted));
+                    add(text.as_bytes()[first..shifted.len() * 4 / 3].to_vec());
+                }
+            }
+        }
         if let Ok(s) = std::str::from_utf8(bytes) {
             let quoted = Zeroizing::new(serde_json::to_vec(s).unwrap());
             add(quoted[1..quoted.len() - 1].to_vec());
@@ -122,10 +132,14 @@ impl Scanner {
             return false;
         }
         let raw = |b: &[u8]| self.0.iter().any(|p| memmem::find(b, p).is_some());
-        let matches = |b: &[u8]| raw(b) || matches!(decoded(b), Cow::Owned(d) if raw(&d));
+        let decoded_owned = |b: &[u8]| match decoded(b) {
+            Cow::Owned(d) => Some(Zeroizing::new(d)),
+            Cow::Borrowed(_) => None,
+        };
+        let matches = |b: &[u8]| raw(b) || decoded_owned(b).is_some_and(|d| raw(&d));
         raw(bytes)
             || escaped_match(bytes, matches)
-            || matches!(decoded(bytes), Cow::Owned(d) if raw(&d) || escaped_match(&d, raw))
+            || decoded_owned(bytes).is_some_and(|d| raw(&d) || escaped_match(&d, raw))
     }
     pub(super) fn value(&self, v: &Value) -> bool {
         match v {

@@ -10,6 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [features]
+crypto-probe = []
 create-payment = []
 query-payment = []
 close-payment = []

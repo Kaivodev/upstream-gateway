@@ -11,6 +11,7 @@ use crate::{
     types::HttpRequest,
 };
 use base64::prelude::*;
+use plugin_package::Placement;
 use std::{
     cell::Cell,
     io::{self, Cursor, Read},
@@ -1200,5 +1201,326 @@ fn transport_deadline_is_capped_by_request_and_operation() {
         );
         assert!(out.result.is_ok());
         assert_eq!((out.requests, out.responses), (1, 1));
+    }
+}
+
+fn digest_manifest(steps: &[(&str, &str)]) -> Manifest {
+    let mut m = serde_json::to_value(transport_manifest()).unwrap();
+    m["credentials"] = json!({"password":"shared"});
+    m["requires"] = json!([
+        "crypto.digest@1",
+        "http.secret-header@1",
+        "http.secret-query@1",
+        "http.secret-form@1",
+        "http.secret-json@1"
+    ]);
+    let placements = m["secret_placements"].as_array_mut().unwrap();
+    for p in placements.iter_mut() {
+        p["credential"] = json!("password");
+        p["transform"] = steps
+            .iter()
+            .map(|(alg, enc)| json!({"digest":alg,"encoding":enc}))
+            .collect();
+        if p["in"] == "json" {
+            p["pointer"] = json!("/password");
+        } else if p["in"] != "header" {
+            p["name"] = json!("password");
+        }
+    }
+    Manifest::parse(&canonical(&m)).unwrap()
+}
+
+fn reference_steps(credential: &[u8], steps: &[(&str, &str)]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    use sha2::Digest;
+    let mut result = Vec::new();
+    let mut input = credential.to_vec();
+    for &(alg, enc) in steps {
+        let raw = match alg {
+            "md5" => md5::Md5::digest(&input).to_vec(),
+            "sha1" => sha1::Sha1::digest(&input).to_vec(),
+            "sha256" => sha2::Sha256::digest(&input).to_vec(),
+            "sha384" => sha2::Sha384::digest(&input).to_vec(),
+            _ => unreachable!(),
+        };
+        input = match enc {
+            "raw" => raw.clone(),
+            "hex" => crate::package::hex(&raw).into_bytes(),
+            "hex-upper" => crate::package::hex(&raw).to_ascii_uppercase().into_bytes(),
+            "base64" => BASE64_STANDARD.encode(&raw).into_bytes(),
+            "base64url" => BASE64_URL_SAFE_NO_PAD.encode(&raw).into_bytes(),
+            _ => unreachable!(),
+        };
+        result.push((raw, input.clone()));
+    }
+    result
+}
+
+#[test]
+fn transformed_placements_require_both_capabilities_at_component_load() {
+    let (h, _) = shared("payment");
+    for cap in [
+        "crypto.digest@1",
+        "http.secret-header@1",
+        "http.secret-query@1",
+        "http.secret-form@1",
+        "http.secret-json@1",
+    ] {
+        let mut m = digest_manifest(&[("md5", "hex")]);
+        m.requires.retain(|s| s != cap);
+        let e = load(h, m, probe()).err().unwrap();
+        assert_eq!(e.code, "capability_undeclared");
+        assert_eq!(e.names, [cap]);
+    }
+}
+
+#[test]
+fn typed_component_admission_rejects_ambiguous_or_invalid_placement_chains() {
+    let (h, _) = shared("payment");
+    let mut duplicate = digest_manifest(&[("md5", "hex")]);
+    duplicate
+        .secret_placements
+        .extend(digest_manifest(&[("sha1", "hex")]).secret_placements);
+    assert_eq!(
+        load(h, duplicate, probe()).err().unwrap().code,
+        "manifest_invalid"
+    );
+    for transform in [json!([]), json!([{"digest":"sha1","encoding":"raw"}])] {
+        let mut m = digest_manifest(&[("sha1", "hex")]);
+        m.secret_placements = serde_json::from_value(
+            json!([{"in":"query","name":"pass","credential":"password","transform": transform}]),
+        )
+        .unwrap();
+        assert_eq!(load(h, m, probe()).err().unwrap().code, "manifest_invalid");
+    }
+}
+
+#[test]
+fn password_digest_placements_expand_only_on_the_wire() {
+    let (h, _) = shared("payment");
+    for steps in [
+        &[("md5", "hex")][..],
+        &[("md5", "hex-upper")],
+        &[("md5", "base64")],
+        &[("md5", "hex"), ("md5", "hex")],
+        &[("sha1", "raw"), ("sha1", "hex")],
+        &[
+            ("sha256", "base64"),
+            ("md5", "hex-upper"),
+            ("sha384", "raw"),
+            ("sha1", "base64url"),
+        ],
+    ] {
+        let l = load(h, digest_manifest(steps), probe()).unwrap();
+        for is_json in [true, false] {
+            let mut f = Fixture::default();
+            let (_, last) = reference_steps(&f.key, steps).pop().unwrap();
+            let value = String::from_utf8(last).unwrap();
+            let escape = value
+                .replace('+', "%2B")
+                .replace('/', "%2F")
+                .replace('=', "%3D");
+            let token = "{{secret:password}}";
+            let quoted = "%7b%7bsecret%3apassword%7d%7d";
+            let path = format!("/login?a=%2f&password={quoted}&v=1");
+            let (media, body) = if is_json {
+                (
+                    "application/json",
+                    format!("{{ \"password\" : \"{token}\", \"v\":1 }}"),
+                )
+            } else {
+                (
+                    "application/x-www-form-urlencoded",
+                    format!("v=1&&password={quoted}&a=%2f"),
+                )
+            };
+            f.set("target", &path);
+            f.set("header", "authorization");
+            f.set("value", &format!("Bearer {token}!"));
+            f.set("content_type", media);
+            f.set("body", &body);
+            let f = Arc::new(f);
+            let out = h.execute_v4(&l, query(), f.clone(), f.cancel.clone());
+            assert!(out.result.is_ok());
+            assert_eq!((out.steps, out.requests, out.responses), (2, 1, 1));
+            let url = format!("https://api.example.com:8443/base{path}");
+            let headers = |value: &str| {
+                vec![
+                    ("Authorization".to_owned(), vec![format!("Bearer {value}!")]),
+                    ("Content-Type".to_owned(), vec![media.to_owned()]),
+                ]
+            };
+            let templates = f.templates.lock().unwrap();
+            assert_eq!(templates.len(), 4); // connect, authorize, send and journal
+            for t in &*templates {
+                assert!(
+                    t.method == "POST"
+                        && t.url == url
+                        && t.headers == headers(token)
+                        && t.body == body.as_bytes()
+                );
+            }
+            let requests = f.wire.lock().unwrap();
+            assert_eq!(requests.len(), 1);
+            let wire = &requests[0];
+            let wire_body = if is_json {
+                body.replace(token, &value)
+            } else {
+                body.replace(quoted, &escape)
+            };
+            assert!(
+                wire.method == "POST"
+                    && wire.url == url.replace(quoted, &escape)
+                    && wire.headers == headers(&value)
+                    && wire.body == wire_body.as_bytes()
+            );
+        }
+    }
+}
+
+#[test]
+fn reflected_placement_digests_quarantine_responses_outputs_and_logs() {
+    let (h, _) = shared("payment");
+    let steps = [
+        ("md5", "hex"),
+        ("sha1", "raw"),
+        ("sha384", "base64url"),
+        ("sha256", "hex-upper"),
+    ];
+    let l = load(h, digest_manifest(&steps), probe()).unwrap();
+    // The first raw digest is also printable UTF-8, allowing a raw value in string-only fields.
+    let password = 40_235u64.to_le_bytes().repeat(4);
+    for (raw, wire) in reference_steps(&password, &steps) {
+        for bytes in [raw, wire.clone(), BASE64_STANDARD.encode(wire).into_bytes()] {
+            for location in ["body", "header", "output", "log", "config"] {
+                let mut f = Fixture {
+                    key: password.clone(),
+                    ..Fixture::default()
+                };
+                let sent = matches!(location, "body" | "header");
+                f.set("target", "/login?password={{secret:password}}");
+                match location {
+                    "body" => f.body = bytes.clone(),
+                    "header" => f.headers = vec![("x-reply".into(), vec![bytes.clone()])],
+                    _ => {
+                        let Ok(text) = std::str::from_utf8(&bytes) else {
+                            continue;
+                        };
+                        if text.chars().any(char::is_control) {
+                            continue;
+                        }
+
+                        if location == "config" {
+                            f.set("left", text);
+                        } else {
+                            let (left, right) =
+                                text.split_at(text.floor_char_boundary(text.len() / 2));
+                            f.set("left", left);
+                            f.set("right", right);
+                            f.set(
+                                "mode",
+                                if location == "log" {
+                                    "transport-log"
+                                } else {
+                                    "transport-leak"
+                                },
+                            );
+                        }
+                    }
+                }
+                let f = Arc::new(f);
+                let out = h.execute_v4(&l, query(), f.clone(), f.cancel.clone());
+                err(
+                    out,
+                    if sent {
+                        Error::Unknown("secret_leak")
+                    } else {
+                        Error::NotSent("secret_leak")
+                    },
+                );
+                assert!(f.logs.lock().unwrap().is_empty());
+                assert_eq!(f.calls.lock().unwrap().last(), Some(&"alert"));
+                if sent {
+                    let receipts = f.receipts.lock().unwrap();
+                    assert_eq!(receipts.len(), 1);
+                    let (code, response) = &receipts[0];
+                    assert_eq!(code, "secret_leak");
+                    assert!(response.as_ref().is_some_and(|r| r.empty && !r.complete));
+                    assert!(
+                        f.templates
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .all(|r| r.url.ends_with("/login?password={{secret:password}}"))
+                    );
+                } else {
+                    assert!(
+                        f.wire.lock().unwrap().is_empty() && f.receipts.lock().unwrap().is_empty()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn each_position_selects_its_own_transform_of_the_same_credential() {
+    use sha2::{Digest, Sha256, Sha384, Sha512};
+    let (h, _) = shared("payment");
+    let mut m = digest_manifest(&[("md5", "hex")]);
+    for p in &mut m.secret_placements {
+        let (c, alg, enc) = match p {
+            Placement::Header { credential, .. } => (credential, "sha1", "hex"),
+            Placement::Query { credential, .. } => (credential, "sha256", "hex-upper"),
+            Placement::Form { credential, .. } => (credential, "sha384", "base64"),
+            Placement::Json { credential, .. } => (credential, "sha512", "base64"),
+        };
+        c.transform = Some(vec![plugin_package::TransformStep {
+            digest: alg.into(),
+            encoding: enc.into(),
+        }]);
+    }
+    m.secret_placements.extend(serde_json::from_value::<Vec<Placement>>(json!([
+        {"in":"query","name":"lower","credential":"password","transform":[{"digest":"sha256","encoding":"hex"}]},
+        {"in":"query","name":"raw","credential":"password"}
+    ])).unwrap());
+    let l = load(h, m, probe()).unwrap();
+    for json_body in [true, false] {
+        let mut f = Fixture::default();
+        let token = "{{secret:password}}";
+        f.set(
+            "target",
+            &format!("/login?password={token}&lower={token}&raw={token}"),
+        );
+        f.set("header", "authorization");
+        f.set("value", token);
+        let (media, body) = if json_body {
+            ("application/json", format!(r#"{{"password":"{token}"}}"#))
+        } else {
+            (
+                "application/x-www-form-urlencoded",
+                format!("password={token}"),
+            )
+        };
+        f.set("content_type", media);
+        f.set("body", &body);
+        let f = Arc::new(f);
+        let out = h.execute_v4(&l, query(), f.clone(), f.cancel.clone());
+        assert!(out.result.is_ok());
+        let wire = f.wire.lock().unwrap();
+        let t = &wire[0];
+        assert!(t.headers[0].1 == [crate::package::hex(&sha1::Sha1::digest(&f.key))]);
+        let lower = crate::package::hex(&Sha256::digest(&f.key));
+        let upper = lower.to_ascii_uppercase();
+        let raw = crate::form::query_escape(&f.key).replace('+', "%20");
+        assert!(
+            t.url
+                .ends_with(&format!("/login?password={upper}&lower={lower}&raw={raw}"))
+        );
+        let value = if json_body {
+            BASE64_STANDARD.encode(Sha512::digest(&f.key))
+        } else {
+            crate::form::query_escape(BASE64_STANDARD.encode(Sha384::digest(&f.key)).as_bytes())
+        };
+        assert!(t.body == body.replace(token, &value).as_bytes());
     }
 }

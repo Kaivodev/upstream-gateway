@@ -1,7 +1,14 @@
 use super::{Check, Config, Loaded, runtime, scan::Scanner, types};
 use crate::environment::{Cancellation, Environment};
-use plugin_package::Manifest;
-use rsa::{PrivateKey, pkcs8::DecodePrivateKey, traits::PublicKeyParts};
+use plugin_package::{
+    Manifest, PlacementCredential,
+    json::{canonical, object},
+};
+use rsa::{
+    PrivateKey, PublicKey,
+    pkcs8::{DecodePrivateKey, DecodePublicKey},
+    traits::PublicKeyParts,
+};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -10,6 +17,23 @@ use std::{
 };
 use wasmtime::{Error, ResourceLimiter, Result};
 use zeroize::Zeroizing;
+
+#[derive(Default)]
+pub(super) struct Secrets {
+    pub(super) shared: BTreeMap<String, Zeroizing<Vec<u8>>>,
+    digests: BTreeMap<PlacementCredential, Zeroizing<Vec<u8>>>,
+}
+
+impl Secrets {
+    pub(super) fn placement(&self, key: &PlacementCredential) -> Option<&[u8]> {
+        let value = if key.transform.is_some() {
+            self.digests.get(key)
+        } else {
+            self.shared.get(&key.name)
+        };
+        value.map(|v| v.as_slice())
+    }
+}
 
 pub(crate) struct State {
     pub(super) manifest: Arc<Manifest>,
@@ -20,8 +44,12 @@ pub(crate) struct State {
     config: Option<BTreeMap<String, String>>,
     pub(super) private: Scanner,
     pub(super) scan: Scanner,
-    pub(super) secrets: BTreeMap<String, Zeroizing<Vec<u8>>>,
-    private_keys: BTreeMap<String, Arc<PrivateKey>>,
+    pub(super) secrets: Secrets,
+    pub(super) private_keys: BTreeMap<String, Arc<PrivateKey>>,
+    pub(super) public_keys: BTreeMap<String, BTreeMap<String, PublicKey>>,
+    pub(super) compute_results: Vec<Zeroizing<Vec<u8>>>,
+    pub(super) opened_plaintext: bool,
+    pub(super) route: bool,
     calls: u32,
     random_bytes: usize,
     logs: Vec<Value>,
@@ -48,8 +76,12 @@ impl State {
             config: None,
             private,
             scan: Scanner::default(),
-            secrets: BTreeMap::new(),
+            secrets: Secrets::default(),
             private_keys: BTreeMap::new(),
+            public_keys: BTreeMap::new(),
+            compute_results: Vec::new(),
+            opened_plaintext: false,
+            route: false,
             deadline: Instant::now(),
             calls: 0,
             random_bytes: 0,
@@ -61,6 +93,7 @@ impl State {
     }
 
     pub(super) fn prepare(&mut self, route: bool) -> Check<()> {
+        self.route = route;
         if !route {
             for (name, kind) in &self.manifest.credentials {
                 self.active()?;
@@ -73,28 +106,52 @@ impl State {
                             return Err("credential_unavailable");
                         }
                         self.scan.add(&value);
-                        self.secrets.insert(name.clone(), value);
+                        self.secrets.shared.insert(name.clone(), value);
                     }
                     "rsa-private" => {
-                        let mut key = self.env.private_key(name, &self.cancel);
+                        let typed = self.env.private_key(name, &self.cancel);
                         self.active()?;
-                        if key.is_none() {
+                        let key = if let Some(key) = typed {
+                            key
+                        } else {
                             let pem = self.env.secret(name, &self.cancel);
                             self.active()?;
-                            key = pem
+                            let pem = pem.map_err(|_| "credential_unavailable")?;
+                            let key = std::str::from_utf8(&pem)
                                 .ok()
-                                .and_then(|pem| {
-                                    PrivateKey::from_pkcs8_pem(std::str::from_utf8(&pem).ok()?).ok()
-                                })
-                                .map(Arc::new);
+                                .and_then(|text| PrivateKey::from_pkcs8_pem(text).ok())
+                                .ok_or("credential_unavailable")?;
+                            self.scan.add(&pem);
+                            Arc::new(key)
+                        };
+                        if !(2048..=8192).contains(&key.n().bit_width()) || key.validate().is_err()
+                        {
+                            return Err("credential_unavailable");
                         }
-                        let key = key
-                            .filter(|k| k.n().bit_width() >= 2048 && k.validate().is_ok())
-                            .ok_or("credential_unavailable")?;
                         self.private_keys.insert(name.clone(), key);
                     }
                     "rsa-public" | "rsa-public-set" => (),
                     _ => return Err("credential_unavailable"),
+                }
+            }
+            for placement in &self.manifest.secret_placements {
+                let credential = placement.credential();
+                if let Some(steps) = &credential.transform
+                    && !self.secrets.digests.contains_key(credential)
+                {
+                    let mut value = Zeroizing::new(self.shared_secret(&credential.name)?.to_vec());
+                    for step in steps {
+                        self.active()?;
+                        let raw = super::crypto::hash(&step.digest, &value, None)?;
+                        if raw.len() >= 16 {
+                            self.scan.add(&raw);
+                        }
+                        value = super::crypto::encode(raw, &step.encoding)?;
+                        if value.len() >= 16 {
+                            self.scan.add(&value);
+                        }
+                    }
+                    self.secrets.digests.insert(credential.clone(), value);
                 }
             }
         }
@@ -121,6 +178,36 @@ impl State {
         self.config = Some(config);
         Ok(())
     }
+    pub(super) fn shared_secret(&self, name: &str) -> Check<&[u8]> {
+        self.secrets
+            .shared
+            .get(name)
+            .map(|v| v.as_slice())
+            .ok_or("crypto_key")
+    }
+
+    pub(super) fn verification_key(
+        &mut self,
+        name: &str,
+        id: Option<&str>,
+    ) -> Check<Option<&PublicKey>> {
+        let set = match (self.manifest.credentials.get(name).map(String::as_str), id) {
+            (Some("rsa-public"), None) => false,
+            (Some("rsa-public-set"), Some(_)) => true,
+            _ => return Err("crypto_key"),
+        };
+        if !self.public_keys.contains_key(name) {
+            let pem = self
+                .env
+                .public_key_pem(name, self.deadline, &self.host_cancel());
+            self.step_active()?;
+            let text = pem.map_err(|_| "credential_unavailable")?;
+            self.public_keys
+                .insert(name.to_owned(), public_keys(&text, set)?);
+        }
+        Ok(self.public_keys[name].get(id.unwrap_or("")))
+    }
+
     pub(super) fn config_values(&self) -> &Config {
         self.config.as_ref().expect("operation prepared")
     }
@@ -137,9 +224,9 @@ impl State {
         if scanner.is_empty() || self.logs.is_empty() {
             return false;
         }
-        let mut messages = String::new();
-        let mut fields = BTreeMap::<&str, String>::new();
-        let mut combined = String::new();
+        let mut messages = Zeroizing::new(String::new());
+        let mut fields = BTreeMap::<&str, Zeroizing<String>>::new();
+        let mut combined = Zeroizing::new(String::new());
         for log in &self.logs {
             if scanner.value(log) {
                 return true;
@@ -160,7 +247,15 @@ impl State {
             || scanner.bytes(combined.as_bytes())
             || fields.values().any(|v| scanner.bytes(v.as_bytes()))
     }
-    pub(crate) fn finish(self) {
+    pub(crate) fn finish(mut self) {
+        if self.opened_plaintext || self.logs.is_empty() {
+            return;
+        }
+        for bytes in &self.compute_results {
+            if (8..=self.log_bytes).contains(&bytes.len()) {
+                self.private.add(bytes);
+            }
+        }
         if self.logs_match(&self.private) {
             return;
         }
@@ -173,27 +268,33 @@ impl State {
         self.fault = Some(code);
         Err(Error::msg(code))
     }
-    pub(super) fn checked(&mut self) -> Result<()> {
+    pub(super) fn step_active(&self) -> Check<()> {
         if self.cancel.flag.load(Ordering::Acquire) {
-            self.fail("cancelled")
+            Err("cancelled")
         } else if (self.clock)() >= self.deadline {
             // A late host return may observe both deadlines; the earlier one owns the error.
             if self.cancel.deadline == Some(self.deadline) {
-                self.fail("cancelled")
+                Err("cancelled")
             } else {
-                self.fail("sandbox_timeout")
+                Err("sandbox_timeout")
             }
         } else {
             Ok(())
         }
     }
-    fn host_cancel(&self) -> Cancellation {
+    pub(super) fn checked(&mut self) -> Result<()> {
+        match self.step_active() {
+            Ok(()) => Ok(()),
+            Err(code) => self.fail(code),
+        }
+    }
+    pub(super) fn host_cancel(&self) -> Cancellation {
         Cancellation {
             flag: self.cancel.flag.clone(),
             deadline: Some(self.deadline),
         }
     }
-    fn enter(&mut self) -> Result<()> {
+    pub(super) fn enter(&mut self) -> Result<()> {
         self.checked()?;
         self.calls += 1;
         if self.calls > 128 {
@@ -201,6 +302,36 @@ impl State {
         }
         Ok(())
     }
+}
+
+fn public_keys(text: &str, set: bool) -> Check<BTreeMap<String, PublicKey>> {
+    let invalid = "credential_unavailable";
+    let parse = |pem: &str| {
+        let pem = pem.trim_ascii();
+        if !pem.starts_with("-----BEGIN PUBLIC KEY-----") {
+            return Err(invalid);
+        }
+        PublicKey::from_public_key_pem(pem)
+            .ok()
+            .filter(|k| k.n().bit_width() >= 2048)
+            .ok_or(invalid)
+    };
+    if !set {
+        return Ok(BTreeMap::from([(String::new(), parse(text)?)]));
+    }
+    let obj = object(text.as_bytes()).map_err(|_| invalid)?;
+    let map = obj.as_object().ok_or(invalid)?;
+    if !(1..=4).contains(&map.len()) || canonical(&obj) != text.as_bytes() {
+        return Err(invalid);
+    }
+    map.iter()
+        .map(|(id, pem)| {
+            if !(1..=128).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(invalid);
+            }
+            Ok((id.clone(), parse(pem.as_str().ok_or(invalid)?)?))
+        })
+        .collect()
 }
 
 impl types::Host for State {}

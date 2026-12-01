@@ -1,11 +1,12 @@
 use super::{
     Check, Config,
     scan::{decoded, encoded, escaped_match},
+    state::Secrets,
     types::{Headers, Request},
 };
 use crate::{engine::Options, types::HttpRequest};
 use memchr::memmem;
-use plugin_package::{Endpoint, Manifest, Placement};
+use plugin_package::{Endpoint, Manifest, Placement, PlacementCredential};
 mod json;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -55,8 +56,8 @@ fn marker(b: &[u8]) -> bool {
 fn braces(b: &[u8]) -> bool {
     has(b, b"{{") || has(b, b"}}")
 }
-fn placeholder(key: &str) -> String {
-    format!("{{{{secret:{key}}}}}")
+fn placeholder(key: &PlacementCredential) -> String {
+    format!("{{{{secret:{}}}}}", key.name)
 }
 
 fn token(s: &str) -> bool {
@@ -148,7 +149,7 @@ fn base<'a>(
 
 struct Edit<'a> {
     at: Range<usize>,
-    key: &'a str,
+    key: &'a PlacementCredential,
 }
 type Edits<'a> = Vec<Edit<'a>>;
 
@@ -338,11 +339,8 @@ impl<'a> Template<'a> {
         })
     }
 
-    pub(super) fn expand(
-        &self,
-        secrets: &BTreeMap<String, Zeroizing<Vec<u8>>>,
-    ) -> Check<Zeroizing<HttpRequest>> {
-        let secret = |key: &str| secrets.get(key).map(|v| v.as_slice()).ok_or(BAD);
+    pub(super) fn expand(&self, secrets: &Secrets) -> Check<Zeroizing<HttpRequest>> {
+        let secret = |key: &PlacementCredential| secrets.placement(key).ok_or(BAD);
         let mut wire = Zeroizing::new(self.request.clone());
         let mut header_bytes: usize = wire
             .headers
@@ -362,30 +360,31 @@ impl<'a> Template<'a> {
         }
         let replace = |input: &[u8], edits: &[Edit], query: bool| -> Check<Vec<u8>> {
             let limit = if query { URL_LIMIT } else { BODY_LIMIT };
+            let json = self.json && !query;
+            // Bound by length alone: an exact size would reveal credential contents.
             let mut size = input.len() - edits.iter().map(|e| e.at.len()).sum::<usize>();
-            let mut pieces = Vec::new();
+            for e in edits {
+                let len = secret(e.key)?.len();
+                size += if json { 6 * len + 2 } else { 3 * len };
+            }
+            if size > limit {
+                return Err("request_limit");
+            }
+            let mut out = Zeroizing::new(Vec::with_capacity(size));
+            let mut start = 0;
             for e in edits {
                 let s = secret(e.key)?;
-                let value = Zeroizing::new(if self.json && !query {
+                let value = Zeroizing::new(if json {
                     serde_json::to_vec(std::str::from_utf8(s).map_err(|_| BAD)?).unwrap()
                 } else {
                     encoded(s, !query, false)
                 });
-                size += value.len();
-                if size > limit {
-                    return Err("request_limit");
-                }
-                pieces.push((e, value));
-            }
-            let mut out = Vec::with_capacity(size);
-            let mut start = 0;
-            for (e, value) in pieces {
                 out.extend_from_slice(&input[start..e.at.start]);
                 out.extend_from_slice(&value);
                 start = e.at.end;
             }
             out.extend_from_slice(&input[start..]);
-            Ok(out)
+            Ok(std::mem::take(&mut *out))
         };
         if !self.query.is_empty() {
             wire.url = String::from_utf8(replace(wire.url.as_bytes(), &self.query, true)?)

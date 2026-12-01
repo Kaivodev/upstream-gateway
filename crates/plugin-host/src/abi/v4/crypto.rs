@@ -1,0 +1,337 @@
+//! Bounded crypto over host-held credentials. Only the final graph value crosses the ABI.
+use super::{
+    Check,
+    common::kaivo::crypto::crypto::{Host, Node, Operand},
+    scan::Scanner,
+    state::State,
+};
+mod primitives;
+use plugin_package::Registry;
+use primitives::rsa_hash;
+pub(super) use primitives::{encode, hash};
+use ring::aead;
+use rsa::traits::PublicKeyParts;
+use subtle::ConstantTimeEq;
+use zeroize::{Zeroize, Zeroizing};
+
+const BYTE_LIMIT: usize = 1 << 20;
+type Bytes = Zeroizing<Vec<u8>>;
+
+fn scan(scanner: &Scanner, bytes: &[u8]) -> Check<()> {
+    if scanner.bytes(bytes) {
+        Err("secret_leak")
+    } else {
+        Ok(())
+    }
+}
+
+fn scan_operand(scanner: &Scanner, operand: &Operand) -> Check<()> {
+    match operand {
+        Operand::Data(bytes) => scan(scanner, bytes),
+        Operand::Secret(name) => scan(scanner, name.as_bytes()),
+        Operand::Node(_) => Ok(()),
+    }
+}
+
+fn algorithm(state: &State, name: &str, kind: &str, capability: &str) -> Check<()> {
+    if !state.manifest.requires.iter().any(|s| s == capability) {
+        return Err("capability_undeclared");
+    }
+    if !Registry::values(kind).iter().any(|s| s == name) {
+        return Err("crypto_algorithm");
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Default)]
+struct Flow {
+    sensitive: bool,
+    has_data: bool,
+}
+struct Value {
+    bytes: Bytes,
+    flow: Flow,
+}
+
+#[derive(Default)]
+struct Budget {
+    bytes: usize,
+    used: [bool; 16],
+    used_secret: bool,
+}
+
+impl Budget {
+    fn check_used(&self, count: usize) -> Check<()> {
+        if self.used[..count].contains(&false) {
+            Err("crypto_graph")
+        } else {
+            Ok(())
+        }
+    }
+
+    fn operand<'a>(
+        &mut self,
+        op: &'a Operand,
+        state: &'a State,
+        nodes: &'a [Value],
+    ) -> Check<(&'a [u8], Flow)> {
+        let mut flow = Flow::default();
+        let bytes: &[u8] = match op {
+            Operand::Data(bytes) => {
+                flow.has_data = !bytes.is_empty();
+                bytes
+            }
+            Operand::Secret(name) => {
+                self.used_secret = true;
+                flow.sensitive = true;
+                state.shared_secret(name)?
+            }
+            Operand::Node(i) => {
+                let node = nodes.get(*i as usize).ok_or("crypto_graph")?;
+                self.used[*i as usize] = true;
+                flow = node.flow;
+                &node.bytes
+            }
+        };
+        self.bytes += bytes.len();
+        if self.bytes > BYTE_LIMIT {
+            return Err("crypto_graph");
+        }
+        Ok((bytes, flow))
+    }
+
+    fn join(
+        &mut self,
+        ops: &[Operand],
+        state: &State,
+        nodes: &[Value],
+        encoding: bool,
+    ) -> Check<Value> {
+        let mut parts = Vec::with_capacity(ops.len());
+        let mut flow = Flow::default();
+        for op in ops {
+            let (bytes, part) = self.operand(op, state, nodes)?;
+            if encoding && part.sensitive && matches!(op, Operand::Node(_)) {
+                return Err("crypto_secret");
+            }
+            parts.push(bytes);
+            flow.sensitive |= part.sensitive;
+            flow.has_data |= part.has_data;
+        }
+        Ok(Value {
+            bytes: Zeroizing::new(parts.concat()),
+            flow,
+        })
+    }
+}
+
+impl State {
+    fn crypto_call<T>(&mut self, run: impl FnOnce(&mut Self) -> Check<T>) -> wasmtime::Result<T> {
+        self.enter()?;
+        if self.route {
+            return self.fail("route_crypto_forbidden");
+        }
+        let result = run(self);
+        self.checked()?;
+        result.or_else(|code| self.fail(code))
+    }
+
+    fn graph(&self, nodes: &[Node], open: Option<(&str, &Operand)>) -> Check<(Bytes, bool)> {
+        let key = open.map(|(_, key)| key);
+        let mut operand_count = 0usize;
+        for operand in nodes
+            .iter()
+            .flat_map(|n| n.operands.iter().chain(&n.key))
+            .chain(key)
+        {
+            scan_operand(&self.scan, operand)?;
+            operand_count += 1;
+        }
+        if let Some((alg, _)) = open {
+            algorithm(self, alg, "aead", "crypto.aead-open@1")?;
+        }
+        if nodes.len() > 16 || operand_count > 64 {
+            return Err("crypto_graph");
+        }
+        let mut budget = Budget::default();
+        let mut values: Vec<Value> = Vec::with_capacity(nodes.len());
+        for n in nodes {
+            self.step_active()?;
+            let op = n.op.as_str();
+            let alg = n.algorithm.as_str();
+            match (op, n.key.is_some()) {
+                ("digest", false) => algorithm(self, alg, "digest", "crypto.digest@1")?,
+                ("hmac", true) => algorithm(self, alg, "hmac", "crypto.hmac@1")?,
+                ("sign", true) => algorithm(self, alg, "rsa_sign", "crypto.rsa-sign@1")?,
+                ("concat", false) if alg.is_empty() && n.encoding == "raw" => (),
+                ("encode", false) if alg.is_empty() => (),
+                ("decode", false) if alg.is_empty() => {
+                    let [operand @ Operand::Secret(_)] = n.operands.as_slice() else {
+                        return Err("crypto_graph");
+                    };
+                    let (text, flow) = budget.operand(operand, self, &values)?;
+                    values.push(Value {
+                        bytes: primitives::decode(text, &n.encoding)?,
+                        flow,
+                    });
+                    continue;
+                }
+                _ => return Err("crypto_graph"),
+            }
+            let mut input = budget.join(&n.operands, self, &values, op == "encode")?;
+            let raw = match &n.key {
+                None if op == "digest" => hash(alg, &input.bytes, None)?,
+                None => input.bytes,
+                Some(key) if op == "hmac" => {
+                    let (key, key_flow) = budget.operand(key, self, &values)?;
+                    // HMAC normalizes its key. Only message operands contribute data.
+                    input.flow.sensitive |= key_flow.sensitive;
+                    hash(alg, &input.bytes, Some(key))?
+                }
+                Some(key) => {
+                    let name = match key {
+                        Operand::Secret(name) => name,
+                        Operand::Node(i) => {
+                            let node = values.get(*i as usize).ok_or("crypto_graph")?;
+                            return Err(if node.flow.sensitive {
+                                "crypto_secret"
+                            } else {
+                                "crypto_key"
+                            });
+                        }
+                        Operand::Data(_) => return Err("crypto_key"),
+                    };
+                    let key = self.private_keys.get(name).ok_or("crypto_key")?;
+                    budget.used_secret = true;
+                    input.flow.sensitive = true;
+                    let (scheme, digest) = rsa_hash(alg, &input.bytes)?;
+                    Zeroizing::new(
+                        key.sign_with_rng(&mut getrandom::SysRng, scheme, &digest)
+                            .map_err(|_| "host_service")?,
+                    )
+                }
+            };
+            let bytes = encode(raw, &n.encoding)?;
+            // PKCS#1 v1.5 verification recovers the signed digest. Signing alone
+            // cannot declassify a constant derived only from credentials.
+            if matches!(op, "digest" | "hmac" | "sign") && input.flow.has_data {
+                input.flow.sensitive = false;
+            }
+            values.push(Value {
+                bytes,
+                flow: input.flow,
+            });
+        }
+        let result = if let Some(key) = key {
+            let (bytes, _) = budget.operand(key, self, &values)?;
+            budget.check_used(values.len())?;
+            Zeroizing::new(bytes.to_vec())
+        } else {
+            let last = values.pop().ok_or("crypto_graph")?;
+            if last.flow.sensitive {
+                return Err("crypto_secret");
+            }
+            budget.check_used(values.len())?;
+            scan(&self.scan, &last.bytes)?;
+            last.bytes
+        };
+        Ok((result, budget.used_secret))
+    }
+}
+
+impl Host for State {
+    fn compute(&mut self, nodes: Vec<Node>) -> wasmtime::Result<Vec<u8>> {
+        let (mut value, recorded) = self.crypto_call(|s| {
+            let (value, secret) = s.graph(&nodes, None)?;
+            let retain = secret
+                && value.len() <= 16 << 10
+                && value.len() + s.compute_results.iter().map(|r| r.len()).sum::<usize>()
+                    <= BYTE_LIMIT;
+            let recorded = retain.then(|| value.clone());
+            Ok((value, recorded))
+        })?;
+        self.compute_results.extend(recorded);
+        Ok(std::mem::take(&mut *value))
+    }
+
+    fn verify(
+        &mut self,
+        alg: String,
+        key: String,
+        id: Option<String>,
+        data: Vec<Operand>,
+        signature: Vec<u8>,
+    ) -> wasmtime::Result<bool> {
+        self.crypto_call(|s| {
+            for field in [&alg, &key].into_iter().chain(&id) {
+                scan(&s.scan, field.as_bytes())?;
+            }
+            scan(&s.scan, &signature)?;
+            for op in &data {
+                scan_operand(&s.scan, op)?;
+            }
+            if data.len() > 64 {
+                return Err("crypto_graph");
+            }
+            algorithm(s, &alg, "rsa_verify", "crypto.rsa-verify@1")?;
+            let message = Budget::default().join(&data, s, &[], false)?;
+            let (scheme, digest) = rsa_hash(&alg, &message.bytes)?;
+            let selected = s.verification_key(&key, id.as_deref())?;
+            Ok(selected.is_some_and(|k| {
+                k.size() == signature.len() && k.verify(scheme, &digest, &signature).is_ok()
+            }))
+        })
+    }
+
+    fn equal(&mut self, a: Vec<u8>, b: Vec<u8>) -> wasmtime::Result<bool> {
+        self.crypto_call(|s| {
+            scan(&s.scan, &a)?;
+            scan(&s.scan, &b)?;
+            Ok(bool::from(a.ct_eq(&b)))
+        })
+    }
+
+    fn open(
+        &mut self,
+        alg: String,
+        nodes: Vec<Node>,
+        key: Operand,
+        nonce: Vec<u8>,
+        aad: Vec<u8>,
+        sealed: Vec<u8>,
+    ) -> wasmtime::Result<Result<Vec<u8>, String>> {
+        let mut buffer = Zeroizing::new(sealed);
+        let result = self.crypto_call(|s| {
+            for field in [alg.as_bytes(), &nonce, &aad, &buffer] {
+                scan(&s.scan, field)?;
+            }
+            let (bytes, _) = s.graph(&nodes, Some((&alg, &key)))?;
+            let cipher = match alg.as_str() {
+                "aes-256-gcm" => &aead::AES_256_GCM,
+                _ => return Err("crypto_algorithm"),
+            };
+            let k = aead::UnboundKey::new(cipher, &bytes).map_err(|_| "crypto_key")?;
+            let failed = "open_failed";
+            let nonce = aead::Nonce::try_assume_unique_for_key(&nonce).ok();
+            if buffer.len() <= BYTE_LIMIT + cipher.tag_len()
+                && let Some(nonce) = nonce
+                && let Ok(plain) = aead::LessSafeKey::new(k).open_in_place(
+                    nonce,
+                    aead::Aad::from(&aad),
+                    &mut buffer,
+                )
+            {
+                scan(&s.scan, plain)?;
+                return Ok(Ok(plain.len()));
+            }
+            scan(&s.scan, failed.as_bytes())?;
+            Ok(Err(failed.to_owned()))
+        })?;
+        Ok(result.map(|len| {
+            self.opened_plaintext |= len != 0;
+            buffer[len..].zeroize();
+            buffer.truncate(len);
+            std::mem::take(&mut *buffer)
+        }))
+    }
+}

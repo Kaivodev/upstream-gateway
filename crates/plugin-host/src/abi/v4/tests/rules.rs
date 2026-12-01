@@ -3,12 +3,18 @@ use super::super::{
     http::{BODY_LIMIT, Template},
     identifiers::{identity, platform, wire},
     scan::Scanner,
+    state::Secrets,
 };
 use super::*;
 use base64::prelude::*;
 use plugin_package::{Endpoint, Identifier};
 use zeroize::Zeroizing;
 
+fn key(bytes: Vec<u8>) -> Secrets {
+    let mut secrets = Secrets::default();
+    secrets.shared.insert("key".into(), Zeroizing::new(bytes));
+    secrets
+}
 fn request(target: &str) -> Request {
     Request {
         transport: "http".into(),
@@ -335,7 +341,6 @@ fn expansion_limits_and_credentials() {
     let m = transport_manifest();
     let opts = Options::production("payment");
     let q = "/?q={{secret:key}}";
-    let key = |bytes| BTreeMap::from([("key".into(), Zeroizing::new(bytes))]);
     for (r, s, want) in [
         (
             Request {
@@ -730,7 +735,7 @@ fn raw_json_tokens_and_unused_placements() {
             &Options::production("payment"),
         )
         .unwrap();
-        assert_eq!(t.expand(&BTreeMap::new()).unwrap().body, body.as_bytes());
+        assert_eq!(t.expand(&Secrets::default()).unwrap().body, body.as_bytes());
     }
 }
 
@@ -742,8 +747,7 @@ fn expansion_accepts_exact_url_limit() {
         credential: "key".into(),
     });
     let base = "https://api.example.com:8443/base";
-    let key = Zeroizing::new(vec![0xff; 10_900]);
-    let keys = BTreeMap::from([("key".into(), key)]);
+    let keys = key(vec![0xff; 10_900]);
     let path_len = 65534 - base.len() - "/?q=&second=".len() - 2 * 10900 * 3;
     for extra in [0, 1] {
         let target = format!(
@@ -768,6 +772,90 @@ fn expansion_accepts_exact_url_limit() {
                 assert_eq!(code, "request_limit");
             }
         }
+    }
+}
+
+#[test]
+fn expansion_limits_depend_on_credential_length_alone() {
+    let m = transport_manifest();
+    let form = "application/x-www-form-urlencoded";
+    let name = "%E5%95%86+%2B%26%3D";
+    let (open, close) = (r#"{"data":[{"a/b":"#, r#"}],"pad":"#);
+    let base = "https://api.example.com:8443/base";
+    for len in [16, 31, 1000] {
+        for (place, fixed, worst) in [
+            ("query", base.len() + "/?q=".len(), 3 * len),
+            ("form", name.len() + "=&pad=".len(), 3 * len),
+            (
+                "json",
+                open.len() + close.len() + r#"""}"#.len(),
+                6 * len + 2,
+            ),
+        ] {
+            let limit = if place == "query" { 65534 } else { BODY_LIMIT };
+            let room = limit - fixed - worst;
+            for (pad, want) in [(room, None), (room + 1, Some("request_limit"))] {
+                let pad = "x".repeat(pad);
+                let r = match place {
+                    "query" => request(&format!("/{pad}?q={{{{secret:key}}}}")),
+                    "form" => Request {
+                        headers: headers("content-type", form),
+                        body: format!("{name}={{{{secret:key}}}}&pad={pad}").into(),
+                        ..request("/")
+                    },
+                    _ => Request {
+                        headers: headers("content-type", "application/json"),
+                        body: format!(r#"{open}"{{{{secret:key}}}}"{close}"{pad}"}}"#).into(),
+                        ..request("/")
+                    },
+                };
+                let t = Template::validate(&m, r, &Config::new(), &Options::production("payment"))
+                    .unwrap();
+                for byte in [b'a', b' ', b'+', b'/', b'"', 1] {
+                    for other in [b'a', byte] {
+                        let mut value = vec![byte; len];
+                        value[len / 2..].fill(other);
+                        assert_eq!(t.expand(&key(value)).err(), want, "{place} {len}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn scanner_finds_base64_at_every_alignment() {
+    for len in 16..22 {
+        let mut secret = vec![0; len];
+        getrandom::fill(&mut secret).unwrap();
+        let mut scanner = Scanner::default();
+        scanner.add(&secret);
+        for before in 0..7 {
+            for after in 0..4 {
+                let mut text = vec![b'~'; before];
+                text.extend_from_slice(&secret);
+                text.resize(before + len + after, 0xff);
+                for engine in [
+                    BASE64_STANDARD,
+                    BASE64_STANDARD_NO_PAD,
+                    BASE64_URL_SAFE,
+                    BASE64_URL_SAFE_NO_PAD,
+                ] {
+                    assert!(scanner.bytes(engine.encode(&text).as_bytes()));
+                }
+                for (at, bit) in [(before, 1), (before + len - 1, 0x80)] {
+                    text[at] ^= bit;
+                    assert!(!scanner.bytes(BASE64_STANDARD.encode(&text).as_bytes()));
+                    text[at] ^= bit;
+                }
+            }
+        }
+        // Short values keep the exact forms, so a few shared characters never match.
+        let mut scanner = Scanner::default();
+        scanner.add(&secret[..15]);
+        assert!(scanner.bytes(BASE64_STANDARD.encode(&secret[..15]).as_bytes()));
+        let shifted = [b"~", &secret[..15]].concat();
+        assert!(!scanner.bytes(BASE64_STANDARD.encode(shifted).as_bytes()));
     }
 }
 
@@ -817,7 +905,7 @@ fn body_placement_uses_form_media_or_json_syntax() {
         }
     };
     let secret = format!("k{:016x}\"", getrandom::u64().unwrap());
-    let keys = BTreeMap::from([("key".to_owned(), Zeroizing::new(secret.as_bytes().to_vec()))]);
+    let keys = key(secret.as_bytes().to_vec());
     let json = br#"{ "data": [{"a/b":"{{secret:key}}"}] }"#;
     for types in [
         &[][..],
@@ -910,7 +998,7 @@ fn binary_secrets_expand_in_query_and_form() {
     let mut bytes = vec![0; 16];
     getrandom::fill(&mut bytes).unwrap();
     bytes.extend([0, 0xff, b' ']);
-    let keys = BTreeMap::from([("key".into(), Zeroizing::new(bytes.clone()))]);
+    let keys = key(bytes.clone());
     let wire = t.expand(&keys).unwrap();
     let form = crate::form::query_escape(&bytes);
     assert!(
@@ -993,7 +1081,7 @@ fn json_placement_uses_the_declared_array_index() {
         credential: "key".into(),
     }];
     let secret = format!("{:016x}", getrandom::u64().unwrap());
-    let keys = BTreeMap::from([("key".into(), Zeroizing::new(secret.as_bytes().into()))]);
+    let keys = key(secret.as_bytes().into());
     for index in 0..3 {
         let mut items = json!({"items":[{"key":"zero"},{"key":"one"},{"key":"two"}]});
         items["items"][index]["key"] = json!("{{secret:key}}");

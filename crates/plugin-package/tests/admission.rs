@@ -199,7 +199,7 @@ fn manifest_implies_all_declared_uses() {
     v["requires"] = json!([]);
     v["credentials"] = json!({"key":"shared"});
     v["secret_placements"] = json!([
-        {"in":"json","pointer":"/k","credential":"key"},{"in":"form","name":"key","credential":"key"},
+        {"in":"json","pointer":"/k","credential":"key","transform":[{"digest":"md5","encoding":"hex"}]},{"in":"form","name":"key","credential":"key"},
         {"in":"header","name":"x-key","credential":"key"},{"in":"query","name":"key","credential":"key"},
         {"in":"header","name":"x-key2","credential":"key"}]);
     v["instructions"] = json!(["form_post", "qr", "redirect"]);
@@ -222,6 +222,7 @@ fn manifest_implies_all_declared_uses() {
         "callback.event-refund@1",
         "callback.route-url@1",
         "create.offline@1",
+        "crypto.digest@1",
         "http.secret-form@1",
         "http.secret-header@1",
         "http.secret-json@1",

@@ -3,7 +3,7 @@ package kaivo:crypto@1.0.0-rc.1;
 interface crypto {
     variant operand { data(list<u8>), secret(string), node(u32) }
     record node {
-        op: string,                    // digest, hmac, concat, encode, sign
+        op: string,                    // digest, hmac, concat, encode, decode, sign
         algorithm: string,
         key: option<operand>,
         operands: list<operand>,       // concatenated in order
@@ -12,5 +12,5 @@ interface crypto {
     compute: func(nodes: list<node>) -> list<u8>;            // the result of the last node
     verify: func(algorithm: string, key: string, key-id: option<string>, data: list<operand>, signature: list<u8>) -> bool;
     equal: func(a: list<u8>, b: list<u8>) -> bool;
-    open: func(algorithm: string, key: operand, nonce: list<u8>, aad: list<u8>, sealed: list<u8>) -> result<list<u8>, string>;
+    open: func(algorithm: string, nodes: list<node>, key: operand, nonce: list<u8>, aad: list<u8>, sealed: list<u8>) -> result<list<u8>, string>;
 }

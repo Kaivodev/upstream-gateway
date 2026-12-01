@@ -47,13 +47,79 @@ pub enum Endpoint {
     Config { config: String, hosts: Vec<String> },
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementCredential {
+    #[serde(rename = "credential")]
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transform: Option<Vec<TransformStep>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct TransformStep {
+    pub digest: String,
+    pub encoding: String,
+}
+
+impl From<&str> for PlacementCredential {
+    fn from(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            transform: None,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "in", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Placement {
-    Header { name: String, credential: String },
-    Query { name: String, credential: String },
-    Form { name: String, credential: String },
-    Json { pointer: String, credential: String },
+    Header {
+        name: String,
+        #[serde(flatten)]
+        credential: PlacementCredential,
+    },
+    Query {
+        name: String,
+        #[serde(flatten)]
+        credential: PlacementCredential,
+    },
+    Form {
+        name: String,
+        #[serde(flatten)]
+        credential: PlacementCredential,
+    },
+    Json {
+        pointer: String,
+        #[serde(flatten)]
+        credential: PlacementCredential,
+    },
+}
+
+impl Placement {
+    pub fn credential(&self) -> &PlacementCredential {
+        match self {
+            Self::Header { credential, .. }
+            | Self::Query { credential, .. }
+            | Self::Form { credential, .. }
+            | Self::Json { credential, .. } => credential,
+        }
+    }
+    pub fn field(&self) -> &str {
+        match self {
+            Self::Header { name, .. } | Self::Query { name, .. } | Self::Form { name, .. } => name,
+            Self::Json { pointer, .. } => pointer,
+        }
+    }
+    pub fn capability(&self) -> &'static str {
+        match self {
+            Self::Header { .. } => "http.secret-header@1",
+            Self::Query { .. } => "http.secret-query@1",
+            Self::Form { .. } => "http.secret-form@1",
+            Self::Json { .. } => "http.secret-json@1",
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

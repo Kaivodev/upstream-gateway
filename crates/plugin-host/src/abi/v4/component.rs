@@ -1,6 +1,6 @@
 use super::{
-    callback, close_payment, create_payment, create_refund, query_payment, query_refund, runtime,
-    state::State, types,
+    callback, close_payment, common::kaivo::crypto::crypto, create_payment, create_refund,
+    query_payment, query_refund, runtime, state::State, types,
 };
 use crate::engine::Host;
 use plugin_package::{ABI_RC, Manifest, json::canonical, package_sha256};
@@ -62,11 +62,30 @@ fn check_surface<'a>(
     imports: impl Iterator<Item = &'a str>,
     exports: impl Iterator<Item = &'a str>,
 ) -> Result<(), LoadError> {
+    const CRYPTO: &str = "kaivo:crypto/crypto@1.0.0-rc.1";
     let allowed = [upstream("types"), upstream("runtime")];
+    let mut uses_crypto = false;
     LoadError::check_names(
         "component_import",
-        imports.filter(|n| !allowed.iter().any(|s| s == n)),
+        imports.filter(|&n| {
+            uses_crypto |= n == CRYPTO;
+            n != CRYPTO && !allowed.iter().any(|s| s == n)
+        }),
     )?;
+    if uses_crypto && !manifest.requires.iter().any(|s| s.starts_with("crypto.")) {
+        return Err(LoadError {
+            code: "capability_undeclared",
+            names: vec![CRYPTO.into()],
+        });
+    }
+    let missing: BTreeSet<_> = manifest
+        .secret_placements
+        .iter()
+        .filter(|p| p.credential().transform.is_some())
+        .flat_map(|p| [p.capability(), "crypto.digest@1"])
+        .filter(|cap| !manifest.requires.iter().any(|s| s == cap))
+        .collect();
+    LoadError::check_names("capability_undeclared", missing)?;
     let required: BTreeSet<_> = manifest
         .operations
         .iter()
@@ -93,6 +112,7 @@ impl Runtime {
         let mut linker = Linker::new(engine);
         types::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
         runtime::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
+        crypto::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
         Ok(Self {
             linker,
             reference,
@@ -168,6 +188,9 @@ impl Host {
         if wasm.is_empty() || wasm.len() > 4 << 20 {
             return Err(LoadError::new("component_size"));
         }
+        manifest
+            .validate_secret_placements()
+            .map_err(|_| LoadError::new("manifest_invalid"))?;
         let value =
             serde_json::to_value(manifest.as_ref()).map_err(|_| LoadError::new("host_service"))?;
         let digest = package_sha256(&canonical(&value), wasm);

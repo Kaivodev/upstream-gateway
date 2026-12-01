@@ -1,5 +1,5 @@
 use crate::{
-    CallbackBody, Manifest, Placement, Registry, Risk, Tier,
+    CallbackBody, Manifest, Registry, Risk, Tier,
     manifest::{manifest_object, requirement},
     registry::capability_name,
 };
@@ -84,15 +84,10 @@ impl Enabled {
 fn implied(m: &Manifest) -> BTreeSet<String> {
     let mut used = BTreeSet::new();
     for placement in &m.secret_placements {
-        used.insert(
-            match placement {
-                Placement::Header { .. } => "http.secret-header@1",
-                Placement::Query { .. } => "http.secret-query@1",
-                Placement::Form { .. } => "http.secret-form@1",
-                Placement::Json { .. } => "http.secret-json@1",
-            }
-            .into(),
-        );
+        used.insert(placement.capability().into());
+        if placement.credential().transform.is_some() {
+            used.insert("crypto.digest@1".into());
+        }
     }
     used.extend(
         m.instructions
