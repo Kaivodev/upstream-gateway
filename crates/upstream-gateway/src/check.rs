@@ -26,6 +26,8 @@ pub(crate) async fn rejections(
 ) -> Result<Vec<String>> {
     let mut client = pool.get().await?;
     let tx = client.build_transaction().read_only(true).start().await?;
+    let mut enabled = enabled.clone();
+    crate::schema::restrict_state(&*tx, role, &mut enabled).await?;
     let mut rejected = Vec::new();
     {
         let rows = tx
@@ -46,7 +48,7 @@ pub(crate) async fn rejections(
                 .unwrap_or_default();
             let generation = plugin_package::generation(manifest).ok();
             if let Err(status) =
-                Packages::admit(generation.unwrap_or(0), manifest, role, mode, enabled)
+                Packages::admit(generation.unwrap_or(0), manifest, role, mode, &enabled)
             {
                 let generation = generation.map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                 let reason = status.message();

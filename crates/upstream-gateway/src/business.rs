@@ -285,6 +285,7 @@ pub(crate) struct Outcome {
     pub result: ExecutionResult,
     pub output: Option<Vec<u8>>,
     pub canonical: Option<Vec<u8>>,
+    pub state: Option<zeroize::Zeroizing<Vec<u8>>>,
 }
 impl Outcome {
     // Only fixed completion codes may become log or metric labels.
@@ -313,6 +314,7 @@ impl Outcome {
             },
             output: None,
             canonical: None,
+            state: None,
         }
     }
     pub fn from_host(x: Execution) -> Result<Self, Status> {
@@ -335,6 +337,7 @@ impl Outcome {
             },
             output: None,
             canonical: None,
+            state: None,
         };
         let Some(result) = x.result else {
             return Ok(out);

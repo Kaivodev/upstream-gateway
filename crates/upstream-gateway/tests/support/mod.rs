@@ -199,6 +199,19 @@ fence_ms=1500
     }
     pub async fn start(&mut self) -> Result<Rpc> {
         self.spawn()?;
+        self.wait_ready().await
+    }
+    pub async fn start_binary(&mut self, binary: &Path, url: &str) -> Result<Rpc> {
+        self.child = Some(
+            Command::new(binary)
+                .arg("--config")
+                .arg(self.config())
+                .env("GATEWAY_TEST_DSN", url)
+                .spawn()?,
+        );
+        self.wait_ready().await
+    }
+    async fn wait_ready(&mut self) -> Result<Rpc> {
         let (cert, key) = self.ca.leaf(&[spiffe(self.owner())], false)?;
         tokio::time::timeout(Duration::from_secs(45), async {
             loop {

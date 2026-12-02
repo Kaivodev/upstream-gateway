@@ -1590,3 +1590,32 @@ fn cancellation_after_a_valid_receipt_preserves_the_journal_response_count() {
         assert_eq!((out.requests, out.responses, out.steps), (1, 1, 1));
     }
 }
+
+#[test]
+fn cancellation_takes_precedence_over_a_failed_receive() {
+    for (at, interrupt, failure, recorded) in [
+        // The host clock expires before the connection reports missing response headers.
+        ("send", "deadline", "missing", "transport_response"),
+        // The body read fails and the cancellation flag is set while recording it.
+        ("record", "cancel", "read", "transport_error"),
+    ] {
+        let (f, out) = run(
+            Fixture {
+                at,
+                interrupt,
+                failure,
+                ..Default::default()
+            },
+            query(),
+        );
+        let receipts = f.receipts.lock().unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].0, recorded);
+        assert_eq!((out.requests, out.responses, out.steps), (1, 0, 1));
+        assert_eq!(
+            error(&out),
+            Some(Error::Unknown("cancelled")),
+            "{interrupt}"
+        );
+    }
+}

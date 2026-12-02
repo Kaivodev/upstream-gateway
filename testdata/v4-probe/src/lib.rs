@@ -298,6 +298,11 @@ fn terminal_result(mode: &str, order: Order) -> Result<(Payment, Extra), Failure
             "unknown" => return Err(Failure::Unknown(value)),
             "failed" => return Err(Failure::Failed(value)),
             "rejected" => return Err(Failure::Rejected(value)),
+            "state" => {
+                p.status = "unknown".into();
+                e.state = Some(value.into_bytes());
+                return Ok((p, e));
+            }
             "code" => {
                 p.status = "unknown".into();
                 e.code = Some(value);
@@ -416,16 +421,34 @@ macro_rules! payment_op {
                 match responses.pop() {
                     None => $op::Step::Request(request(order.wire_id, &mode)),
                     Some(r) if mode.starts_with("transport") => {
+                        let mut extra = Extra {
+                            code: Some(r.status.to_string()),
+                            state: None,
+                        };
+                        if mode.starts_with("transport-state-") {
+                            let value = String::from_utf8(r.body.clone()).unwrap();
+                            runtime::log("info", &value, &[]);
+                            match mode.as_str() {
+                                "transport-state-read" if order.state.as_ref() == Some(&r.body) => {
+                                    extra.code = Some("state_matches".into())
+                                }
+                                "transport-state-write" => extra.state = Some(r.body),
+                                "transport-state-echo" => {
+                                    extra.state = Some(r.body);
+                                    extra.code = Some(value);
+                                }
+                                "transport-state-read-echo" => {
+                                    extra.code = Some(
+                                        String::from_utf8(order.state.clone().unwrap()).unwrap(),
+                                    )
+                                }
+                                _ => (),
+                            }
+                        }
                         let mut p = payment(order, "unknown".into());
                         p.upstream_id.get_or_insert_with(|| "upstream".into());
                         p.expires_at = None;
-                        $op::Step::Done((
-                            p,
-                            Extra {
-                                code: Some(r.status.to_string()),
-                                state: None,
-                            },
-                        ))
+                        $op::Step::Done((p, extra))
                     }
                     Some(r) => $op::Step::Done((payment(order, mode), extra(r))),
                 }

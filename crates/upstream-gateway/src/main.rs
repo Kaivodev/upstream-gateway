@@ -4,21 +4,24 @@ enum Command {
     Serve(PathBuf),
     Check(PathBuf),
     Wrap(PathBuf, i32),
-    Migrate(PathBuf, Option<upstream_gateway::AppRole>),
+    Migrate(PathBuf, Option<upstream_gateway::AppRole>, bool),
 }
 
-const USAGE: &str = "usage: upstream-gateway --config <path> | upstream-gateway check --config <path> | upstream-gateway migrate --config <path> [--app-role <lowercase_identifier>] | upstream-gateway wrap-kek --config <path> [--version <n>]";
+const USAGE: &str = "usage: upstream-gateway --config <path> | upstream-gateway check --config <path> | upstream-gateway migrate --config <path> [--app-role <lowercase_identifier>] [--include-draft] | upstream-gateway wrap-kek --config <path> [--version <n>]";
 
 fn command(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static str> {
     let mut args = args.into_iter().peekable();
     let subcommand = args.next_if(|a| a == "wrap-kek" || a == "migrate" || a == "check");
     let subcommand = subcommand.as_deref().and_then(|s| s.to_str());
+    let mut include_draft = false;
     let mut app_role = None;
     let mut config = None;
     let mut version = None;
     while let Some(flag) = args.next() {
         if flag == "--config" && config.is_none() {
             config = Some(PathBuf::from(args.next().ok_or(USAGE)?));
+        } else if subcommand == Some("migrate") && flag == "--include-draft" && !include_draft {
+            include_draft = true;
         } else if subcommand == Some("migrate") && flag == "--app-role" && app_role.is_none() {
             let name = args.next().ok_or(USAGE)?;
             app_role = Some(name.to_str().ok_or("app role must be ASCII")?.parse()?);
@@ -42,7 +45,7 @@ fn command(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static
     Ok(match subcommand {
         Some("wrap-kek") => Command::Wrap(config, version.unwrap_or(1)),
         Some("check") => Command::Check(config),
-        Some("migrate") => Command::Migrate(config, app_role),
+        Some("migrate") => Command::Migrate(config, app_role, include_draft),
         _ => Command::Serve(config),
     })
 }
@@ -53,6 +56,10 @@ fn report_check(rejected: &[String], mut out: impl std::io::Write) -> anyhow::Re
     }
     anyhow::ensure!(rejected.is_empty(), "{} rejected packages", rejected.len());
     Ok(())
+}
+
+fn draft_skipped(version: i32, requested: bool) -> bool {
+    !requested && version < 3
 }
 
 fn main() -> std::process::ExitCode {
@@ -71,8 +78,11 @@ fn main() -> std::process::ExitCode {
                 report_check(&rejected, std::io::stdout().lock())
             }
             Command::Serve(path) => upstream_gateway::run(&path).await,
-            Command::Migrate(path, app_role) => {
-                let version = upstream_gateway::migrate(&path, app_role.as_ref()).await?;
+            Command::Migrate(path, app_role, include_draft) => {
+                let version = upstream_gateway::migrate_with_draft(&path, app_role.as_ref(), include_draft).await?;
+                if draft_skipped(version, include_draft) {
+                    eprintln!("migration 003 is a draft; skipped by default (development opt-in: --include-draft)");
+                };
                 let grants = if app_role.is_some() {
                     "applied"
                 } else {
@@ -101,16 +111,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn draft_notice_is_printed_only_when_003_is_skipped() {
+        assert!(draft_skipped(2, false));
+        assert!(!draft_skipped(3, false));
+        assert!(!draft_skipped(4, false));
+        assert!(!draft_skipped(3, true));
+    }
+
+    #[test]
     fn migrate_accepts_only_a_single_plain_application_role() {
         let parse = |args: &[&str]| command(args.iter().map(OsString::from)).ok();
         assert!(matches!(
             parse(&["migrate", "--config", "instance"]),
-            Some(Command::Migrate(_, None))
+            Some(Command::Migrate(_, None, false))
         ));
         for name in ["a", "_", "select", "_app01", &"a".repeat(63)] {
             assert!(
                 matches!(parse(&["migrate", "--app-role", name, "--config", "instance"]),
-                Some(Command::Migrate(p, Some(_))) if p == std::path::Path::new("instance"))
+                Some(Command::Migrate(p, Some(_), false)) if p == std::path::Path::new("instance"))
             );
         }
         for name in [
@@ -194,6 +212,25 @@ mod tests {
         let lines = ["first".to_string(), "second".to_string()];
         assert!(report_check(&lines, &mut output).is_err());
         assert_eq!(output, b"first\nsecond\n");
+    }
+
+    #[test]
+    fn include_draft_is_an_explicit_migrate_only_switch() {
+        let parse = |args: &[&str]| command(args.iter().map(OsString::from));
+        assert!(parse(&["migrate", "--config", "instance", "--include-draft"]).is_ok());
+        for args in [
+            &[
+                "migrate",
+                "--config",
+                "instance",
+                "--include-draft",
+                "--include-draft",
+            ][..],
+            &["--config", "instance", "--include-draft"],
+            &["check", "--config", "instance", "--include-draft"],
+        ] {
+            assert!(parse(args).is_err());
+        }
     }
 
     #[test]

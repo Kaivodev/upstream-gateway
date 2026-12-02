@@ -44,6 +44,7 @@ impl Limits {
     pub const STEPS: usize = Self::REQUESTS + 1;
     pub const BODY_BYTES: usize = http::BODY_LIMIT;
     pub const URL_BYTES: usize = http::URL_LIMIT;
+    pub const ORDER_STATE_BYTES: usize = 4096;
     pub const STEP_IO_BYTES: usize = measure::STEP_BYTES;
     pub const CALLBACK_QUERY_BYTES: usize = 16 << 10;
     pub const CALLBACK_BODY_BYTES: usize = 64 << 10;
@@ -84,6 +85,7 @@ pub use ops::{
     query_refund::Input as QueryRefundInput,
 };
 pub use results::PaymentResult;
+pub use scan::OrderStateScan;
 pub use state::valid_credential;
 pub use step::Input;
 pub use types::{Attribute, Extra, Instruction, Money, Movement, Order, Payment, Refund, UtcTime};

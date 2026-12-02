@@ -94,6 +94,9 @@ impl Scanner {
         self.0.is_empty()
     }
     pub(super) fn add(&mut self, bytes: &[u8]) {
+        self.add_with_window_min(bytes, 16);
+    }
+    fn add_with_window_min(&mut self, bytes: &[u8], min_bytes: usize) {
         let mut add = |v| {
             let v = Zeroizing::new(v);
             if !self.0.contains(&v) {
@@ -124,12 +127,18 @@ impl Scanner {
             add(engine.encode(bytes).into_bytes());
         }
         // Adjacent bytes shift base64 and change only the characters they share.
-        if bytes.len() >= 16 {
+        if bytes.len() >= min_bytes {
             for (shift, first) in [(0, 0), (1, 2), (2, 3)] {
+                let end = (shift + bytes.len()) * 4 / 3;
+                // One byte at offset 1 mod 3 determines no complete base64 character.
+                // An empty pattern would match every fragment.
+                if first >= end {
+                    continue;
+                }
                 let shifted = Zeroizing::new([&[0; 2][..shift], bytes].concat());
                 for engine in [BASE64_STANDARD_NO_PAD, BASE64_URL_SAFE_NO_PAD] {
                     let text = Zeroizing::new(engine.encode(&shifted));
-                    add(text.as_bytes()[first..shifted.len() * 4 / 3].to_vec());
+                    add(text.as_bytes()[first..end].to_vec());
                 }
             }
         }
@@ -161,5 +170,39 @@ impl Scanner {
                 .any(|(k, v)| self.bytes(k.as_bytes()) || self.value(v)),
             _ => false,
         }
+    }
+}
+
+const ORDER_STATE_ECHO_MIN_BYTES: usize = 16;
+
+/// Evidence and buffered logs screen every non-empty state. Public guest output
+/// permits echoes of state shorter than the echo threshold.
+#[derive(Default)]
+pub struct OrderStateScan {
+    any_length: Scanner,
+    echo: Scanner,
+}
+impl OrderStateScan {
+    pub fn new(state: Option<&[u8]>) -> Self {
+        let mut scan = Self::default();
+        scan.include(state);
+        scan
+    }
+    pub(super) fn include(&mut self, state: Option<&[u8]>) {
+        if let Some(bytes) = state.filter(|v| !v.is_empty()) {
+            self.any_length.add_with_window_min(bytes, 1);
+            if bytes.len() >= ORDER_STATE_ECHO_MIN_BYTES {
+                self.echo.add_with_window_min(bytes, 1);
+            }
+        }
+    }
+    pub fn matches(&self, bytes: &[u8]) -> bool {
+        self.any_length.bytes(bytes)
+    }
+    pub(super) fn any_length_scanner(&self) -> &Scanner {
+        &self.any_length
+    }
+    pub(super) fn echo_scanner(&self) -> &Scanner {
+        &self.echo
     }
 }

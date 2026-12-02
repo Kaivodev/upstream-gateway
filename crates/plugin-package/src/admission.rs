@@ -54,10 +54,15 @@ pub struct Rejection {
     pub names: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enabled(BTreeSet<String>);
 
 impl Enabled {
+    /// Narrow an instance policy when its storage cannot provide a capability.
+    pub fn disable(&mut self, name: &str) {
+        self.0.remove(name);
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.0.contains(name)
     }

@@ -47,12 +47,12 @@ fn embedded_capabilities_match_the_release_candidate() {
         (
             Tier::Implemented,
             Risk::R3,
-            "http.secret-header http.secret-query http.secret-form http.secret-json crypto.digest crypto.hmac crypto.rsa-sign crypto.rsa-verify crypto.aead-open",
+            "order.state http.secret-header http.secret-query http.secret-form http.secret-json crypto.digest crypto.hmac crypto.rsa-sign crypto.rsa-verify crypto.aead-open",
         ),
         (
             Tier::Stub,
             Risk::R3,
-            "order.state resource.large op.open_session session.token transport.client-cert transport.private-ca crypto.sm crypto.seal crypto.signer callback.dynamic-ack callback.route-sealed runtime.sequence query.replay http.redirect-response http.secret-basic callback.header-authorization identifier.allocated type.signer",
+            "resource.large op.open_session session.token transport.client-cert transport.private-ca crypto.sm crypto.seal crypto.signer callback.dynamic-ack callback.route-sealed runtime.sequence query.replay http.redirect-response http.secret-basic callback.header-authorization identifier.allocated type.signer",
         ),
         (
             Tier::Reserved,
@@ -186,6 +186,11 @@ fn each_implemented_v4_capability_has_a_host_test() {
             "op.create_payment op.query_payment op.close_payment op.callback op.create_refund op.query_refund",
             "execution",
             "all_calls_decode",
+        ),
+        (
+            "order.state",
+            "results",
+            "state_writes_deliver_exact_bytes_only_to_declared_operations",
         ),
         (
             "create.offline",

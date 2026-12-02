@@ -14,7 +14,8 @@
   ],
   "execution": [
     "input_unsupported",
-    "route_unsupported"
+    "route_unsupported",
+    "state_unavailable"
   ],
   "package": [
     "component_export",

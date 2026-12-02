@@ -4,6 +4,8 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- Development trade plugins can persist encrypted per-order state with their terminal journal record after opting in to draft migration 003 and enabling `order.state@1`.
+
 - Development ABI v4 packages now execute payments, refunds and single-payment callbacks through the gateway with journaled evidence.
 
 - The gateway admits, replays and registers ABI v4 packages in development, checks stored packages against configured capabilities on load, and offers a read-only predeployment `check`.

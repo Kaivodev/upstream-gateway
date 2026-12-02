@@ -264,12 +264,20 @@ impl Outcome {
                         out.result.upstream_code = r.code;
                         let p = payment(*r.payment)?;
                         e.payment(&p);
+                        out.state = r.state.map(zeroize::Zeroizing::new);
+                        e.tagged(14, out.state.as_ref(), |e, bytes| {
+                            e.bytes(&crate::encoding::hash(bytes))
+                        });
                         Some(p.encode_to_vec())
                     }
                     host::Completed::Refund { refund: r, extra } => {
                         out.result.upstream_code = extra.code;
                         let p = refund(*r)?;
                         e.refund(&p);
+                        out.state = extra.state.map(zeroize::Zeroizing::new);
+                        e.tagged(10, out.state.as_ref(), |e, bytes| {
+                            e.bytes(&crate::encoding::hash(bytes))
+                        });
                         Some(p.encode_to_vec())
                     }
                     // RouteCallbackOutput has no ack, so an ack-only result is unsupported

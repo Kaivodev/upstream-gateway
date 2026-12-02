@@ -176,11 +176,12 @@ fn read_config<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 impl StartupConfig {
-    pub fn migration_pool(path: &Path) -> Result<deadpool_postgres::Pool> {
+    pub fn migration_pool(path: &Path, requested: bool) -> Result<(deadpool_postgres::Pool, bool)> {
         let mut settings: Self = read_config(path)?;
         let mode = settings.mode()?;
+        let draft = crate::schema::draft_enabled(mode, requested)?;
         settings.resolve_database(path.parent().unwrap_or(Path::new(".")), mode)?;
-        settings.pool(mode)
+        Ok((settings.pool(mode)?, draft))
     }
 
     fn mode(&self) -> Result<Mode> {
@@ -675,9 +676,9 @@ mod tests {
                 "op.unknown@1",
             ),
             (
-                "enabled_capabilities=['order.state@1']",
+                "enabled_capabilities=['resource.large@1']",
                 false,
-                "order.state@1",
+                "resource.large@1",
             ),
             (
                 "enabled_capabilities=['op.create_refund@1']",

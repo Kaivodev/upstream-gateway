@@ -86,7 +86,7 @@ mod health;
 mod kms;
 pub use kms::wrap_kek;
 mod schema;
-pub use schema::{AppRole, migrate};
+pub use schema::{AppRole, migrate, migrate_with_draft};
 mod server;
 mod service_token;
 mod tls;
@@ -97,6 +97,7 @@ mod admin;
 mod business;
 mod callback;
 mod journal;
+mod order_state;
 mod service;
 pub use service::{Events, Gateway};
 

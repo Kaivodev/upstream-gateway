@@ -215,7 +215,11 @@ fn route_maps_only_a_single_order_subject() {
     assert_eq!(out.result.category(), ExecutionCategory::NotSent);
     assert_eq!(out.result.error_code, "route_unsupported");
     assert!(out.output.is_none() && out.canonical.is_none());
-    for code in ["input_unsupported", "route_unsupported"] {
+    for code in [
+        "input_unsupported",
+        "route_unsupported",
+        "state_unavailable",
+    ] {
         assert!(
             plugin_package::Registry::codes("execution")
                 .iter()
@@ -643,6 +647,12 @@ fn real_component_checks_refund_totals_and_the_routed_wire_id() {
         let routed = run(Input::Route(raw.clone()));
         let wire = if url {
             assert_eq!(routed.result.error_code, "unsupported_operation");
+            let disallowed = run(Input::Route(CallbackPayload {
+                method: "GET".into(),
+                ..raw.clone()
+            }));
+            assert_eq!(disallowed.result.category(), ExecutionCategory::NotSent);
+            assert_eq!(disallowed.result.error_code, "unsupported_operation");
             None
         } else {
             let route = RouteCallbackOutput::decode(routed.output.unwrap().as_slice()).unwrap();
@@ -699,7 +709,31 @@ fn real_component_checks_refund_totals_and_the_routed_wire_id() {
         }
         let mut c = create();
         c.attributes = vec![attr("buyer.ip", "::1"), attr("buyer.ip", "::1")];
-        assert_eq!(run(Input::Create(c)).result.error_code, "attribute_invalid");
+        assert_eq!(
+            run(Input::Create(c.clone())).result.error_code,
+            "attribute_invalid"
+        );
+        // Check the same boundary the gateway calls before binding credentials.
+        // Execution would repeat the attribute check during prepare.
+        c.attributes = vec![attr("buyer.ip", "invalid-ip")];
+        let refund = RefundInput {
+            money: Some(money("24")),
+            attributes: c.attributes.clone(),
+            ..bad
+        };
+        for (operation, input) in [
+            ("CreatePayment", Input::Create(c)),
+            ("Refund", Input::Refund(refund)),
+        ] {
+            assert_eq!(
+                input
+                    .to_v4()
+                    .unwrap()
+                    .check_input(&loaded, &Env.config(&Default::default())),
+                Err("attribute_invalid"),
+                "{operation}",
+            );
+        }
     }
 }
 
@@ -913,4 +947,457 @@ fn production_packages_refuse_development_hosts() {
         allow_uncommitted: false,
     };
     assert!(Packages::new(Role::Trade, development, settings()).is_ok());
+}
+
+#[test]
+fn reviewed_state_adds_only_its_digest_to_payment_and_refund_evidence() {
+    let plain = b"opaque synthetic session";
+    let project = |is_refund, state: Option<Vec<u8>>| {
+        let done = if is_refund {
+            host::Completed::Refund {
+                refund: Box::new(host::Refund {
+                    order_id: "id".into(),
+                    refund_id: "rid".into(),
+                    upstream_refund_id: None,
+                    total: payment("qr").money,
+                    money: payment("qr").money,
+                    status: "pending".into(),
+                    binding: "none".into(),
+                    succeeded_at: None,
+                    facts: vec![],
+                }),
+                extra: host::Extra { code: None, state },
+            }
+        } else {
+            host::Completed::Payment(host::PaymentResult {
+                payment: Box::new(payment("qr")),
+                code: None,
+                state,
+            })
+        };
+        Outcome::from_v4(execution(host::Outcome::Completed(done))).unwrap()
+    };
+    for (refund, tag) in [(false, 14), (true, 10)] {
+        let bare = project(refund, None);
+        for bytes in [plain.as_slice(), &[]] {
+            let with = project(refund, Some(bytes.to_vec()));
+            let mut expected = Encoder(bare.canonical.clone().unwrap());
+            expected.u32(tag);
+            expected.bytes(&hash(bytes));
+            assert_eq!(with.canonical.unwrap(), expected.0);
+            assert_eq!(with.output, bare.output);
+            assert_eq!(with.result, bare.result);
+        }
+    }
+}
+
+#[test]
+fn state_aad_authenticates_every_key_field_and_version() {
+    use crate::order_state::Key;
+    let key = Key {
+        role: Role::Trade,
+        channel: "ch".into(),
+        order: "ord".into(),
+        code: "plug".into(),
+        schema: 2,
+    };
+    let aad = key.aad(19);
+    let mut expected = Encoder::default();
+    for field in [
+        "aipay.upstream.order-state.v1",
+        "trade",
+        "ch",
+        "ord",
+        "plug",
+        "2",
+        "19",
+    ] {
+        expected.string(field);
+    }
+    assert_eq!(aad, expected.0);
+    let vault = crypto::Vault(std::sync::Arc::new(crypto::LocalKms::ephemeral()));
+    let sealed = vault.seal(b"opaque", &aad).unwrap();
+    for (other, version) in [
+        (
+            Key {
+                role: Role::Verification,
+                ..key.clone()
+            },
+            19,
+        ),
+        (
+            Key {
+                channel: "c".into(),
+                order: "hord".into(),
+                ..key.clone()
+            },
+            19,
+        ),
+        (
+            Key {
+                order: "ord2".into(),
+                ..key.clone()
+            },
+            19,
+        ),
+        (
+            Key {
+                code: "plug2".into(),
+                ..key.clone()
+            },
+            19,
+        ),
+        (
+            Key {
+                schema: 1,
+                ..key.clone()
+            },
+            19,
+        ),
+        (key, 20),
+    ] {
+        assert!(vault.open(&sealed, &other.aad(version)).is_err());
+    }
+}
+
+#[test]
+fn verification_and_unbound_routes_have_no_order_state_access() {
+    use crate::order_state::Access;
+    let decl = plugin_package::State {
+        schema: 2,
+        write: vec!["close_payment".into(), "create_refund".into()],
+    };
+    let order = Input::Query(PaymentInput {
+        order_id: "id".into(),
+        money: Some(money("7")),
+        order_facts: Some(facts()),
+    })
+    .to_v4()
+    .unwrap();
+    assert!(Access::for_input(Role::Verification, "ch", "code", Some(&decl), &order).is_none());
+    assert!(Access::for_input(Role::Trade, "ch", "code", None, &order).is_none());
+    let route = Input::Route(CallbackPayload::default()).to_v4().unwrap();
+    assert!(Access::for_input(Role::Trade, "ch", "code", Some(&decl), &route).is_none());
+    let query = Access::for_input(Role::Trade, "ch", "code", Some(&decl), &order).unwrap();
+    assert!(!query.write);
+}
+
+#[test]
+fn draft_migration_requires_both_development_and_opt_in() {
+    let dev = Mode::Development {
+        allow_loopback_http: false,
+        allow_private_http: false,
+        allow_uncommitted: false,
+    };
+    for mode in [dev, Mode::Production] {
+        assert!(!schema::draft_enabled(mode, false).unwrap());
+    }
+    assert!(schema::draft_enabled(dev, true).unwrap());
+    assert!(
+        schema::draft_enabled(Mode::Production, true)
+            .unwrap_err()
+            .message()
+            .contains("development")
+    );
+}
+
+#[test]
+fn a_later_create_on_the_same_order_can_read_its_committed_state() {
+    use crate::order_state::Access;
+    let decl = plugin_package::State {
+        schema: 1,
+        write: vec!["create_payment".into()],
+    };
+    let input = Input::Create(CreatePaymentInput {
+        order_id: "existing".into(),
+        money: Some(money("7")),
+        method: "card".into(),
+        order_facts: Some(facts()),
+        ..Default::default()
+    })
+    .to_v4()
+    .unwrap();
+    let access = Access::for_input(Role::Trade, "account", "probe", Some(&decl), &input).unwrap();
+    let query = Input::Query(PaymentInput {
+        order_id: "existing".into(),
+        money: Some(money("7")),
+        order_facts: Some(facts()),
+    })
+    .to_v4()
+    .unwrap();
+    let reader = Access::for_input(Role::Trade, "account", "probe", Some(&decl), &query).unwrap();
+    assert!(access.write && !reader.write);
+    assert_eq!(access.key.order, "existing");
+    assert_eq!(access.key.aad(1), reader.key.aad(1));
+}
+
+#[test]
+fn wire_evidence_keeps_clean_parts_and_hashes_parts_containing_order_state() {
+    use crate::order_state::EvidencePart;
+    let bytes = b"opaque_session_12345";
+    let screen = host::OrderStateScan::new(Some(bytes));
+    let clear = host::OrderStateScan::new(None);
+    let mut req = HttpRequest {
+        method: "POST".into(),
+        url: "https://api.example.com/pay".into(),
+        headers: vec![],
+        body: bytes.to_vec(),
+    };
+    let captured = CapturedResponse {
+        status: 200,
+        body: bytes.to_vec(),
+        headers: vec![],
+        complete: true,
+    };
+    let mut cb = Encoder::default();
+    cb.callback(&CallbackPayload {
+        method: "POST".into(),
+        body: bytes.to_vec(),
+        ..Default::default()
+    });
+    for (part, raw) in [
+        (EvidencePart::Attempt(1), Encoder::attempt(1, &req).0),
+        (
+            EvidencePart::Reception(""),
+            Encoder::reception(Some(&captured), ""),
+        ),
+        (EvidencePart::Callback, cb.0),
+    ] {
+        assert_eq!(part.screen(&raw, &clear).unwrap().as_ref(), raw);
+        let protected = part.screen(&raw, &screen).unwrap();
+        assert!(!protected.windows(bytes.len()).any(|w| w == bytes));
+        assert!(protected.windows(32).any(|w| w == hash(&raw)));
+    }
+    req.body.clear();
+    let raw = Encoder::attempt(1, &req).0;
+    assert_eq!(
+        EvidencePart::Attempt(1)
+            .screen(&raw, &screen)
+            .unwrap()
+            .as_ref(),
+        raw
+    );
+}
+
+#[test]
+fn shifted_short_state_commits_reader_and_writer_wire_evidence() {
+    use crate::order_state::{EvidencePart, WireEvidence};
+    use base64::prelude::*;
+    let state = b"tok12345";
+    let part = EvidencePart::Attempt(1);
+    let raw = Encoder::attempt(
+        1,
+        &HttpRequest {
+            method: "POST".into(),
+            url: "https://u.example/x".into(),
+            headers: vec![],
+            body: BASE64_STANDARD
+                .encode([b":".as_slice(), state, b"!"].concat())
+                .into_bytes(),
+        },
+    )
+    .0;
+    let mut expected = Encoder::default();
+    expected.u32(1);
+    expected.string("");
+    expected.string("");
+    expected.u32(0);
+    expected.bytes(&hash(&raw));
+
+    let reader = WireEvidence::new(Some(state), false);
+    let captured = reader.capture(1, &part, raw.clone()).unwrap();
+    let writer = WireEvidence::new(None, true);
+    let stored = writer.capture(1, &part, raw).unwrap();
+    let mut published = Encoder::default();
+    writer
+        .publish(
+            &mut published,
+            1,
+            &part,
+            &stored,
+            &host::OrderStateScan::new(Some(state)),
+            true,
+        )
+        .unwrap();
+    assert_eq!(
+        (captured == expected.0, published.0 == expected.0),
+        (true, true),
+        "reader capture and writer publication"
+    );
+}
+
+#[test]
+fn interrupted_writers_persist_only_wire_commitments_until_terminal_review() {
+    use crate::order_state::{EvidencePart, WireEvidence};
+    let bytes = b"candidate upstream session";
+    let part = EvidencePart::Reception("");
+    let receipt = Encoder::reception(
+        Some(&CapturedResponse {
+            status: 200,
+            headers: vec![],
+            body: bytes.to_vec(),
+            complete: true,
+        }),
+        "",
+    );
+    let writer = WireEvidence::new(None, true);
+    let durable = writer.capture(1, &part, receipt.clone()).unwrap();
+    assert!(!durable.windows(bytes.len()).any(|w| w == bytes));
+    let recover = WireEvidence::default();
+    for (wire, successful, state, expected) in [
+        (&recover, false, None, &durable),
+        (&writer, false, None, &durable),
+        (&writer, true, Some(bytes.as_slice()), &durable),
+        (&writer, true, None, &receipt),
+    ] {
+        let mut e = Encoder::default();
+        wire.publish(
+            &mut e,
+            1,
+            &part,
+            &durable,
+            &host::OrderStateScan::new(state),
+            successful,
+        )
+        .unwrap();
+        assert_eq!(e.0, *expected);
+    }
+    assert!(
+        writer
+            .publish(
+                &mut Encoder::default(),
+                1,
+                &part,
+                b"wrong commitment",
+                &Default::default(),
+                true
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn wire_commitments_preserve_attempt_number_and_receipt_metadata() {
+    use crate::order_state::EvidencePart;
+    let bytes = b"opaque_session_12345";
+    let screen = host::OrderStateScan::new(Some(bytes));
+    for (complete, code) in [(true, ""), (false, "transport_error")] {
+        let captured = CapturedResponse {
+            status: 200,
+            body: bytes.to_vec(),
+            headers: vec![("X-Id".into(), vec![b"v".to_vec()])],
+            complete,
+        };
+        let raw = Encoder::reception(Some(&captured), code);
+        let got = EvidencePart::Reception(code).screen(&raw, &screen).unwrap();
+        let mut want = Encoder::default();
+        want.0.push(1);
+        want.u32(200);
+        want.u32(0);
+        want.bytes(&hash(&raw));
+        want.u32(if complete { 1 } else { 2 });
+        want.string(code);
+        assert_eq!(got.as_ref(), want.0.as_slice(), "{code}");
+    }
+    let raw = Encoder::attempt(
+        3,
+        &HttpRequest {
+            method: "POST".into(),
+            url: "https://u.example/x".into(),
+            headers: vec![],
+            body: bytes.to_vec(),
+        },
+    )
+    .0;
+    let got = EvidencePart::Attempt(3).screen(&raw, &screen).unwrap();
+    let mut want = Encoder::default();
+    want.u32(3);
+    want.string("");
+    want.string("");
+    want.u32(0);
+    want.bytes(&hash(&raw));
+    assert_eq!(got.as_ref(), want.0.as_slice());
+}
+
+#[test]
+fn verify_commits_only_matching_callback_fragments_before_execution() {
+    let raw = CallbackPayload {
+        method: "POST".into(),
+        body: b"synthetic_callback_token".to_vec(),
+        ..Default::default()
+    };
+    let mut fragment = Encoder::default();
+    fragment.callback(&raw);
+    let scan = host::OrderStateScan::new(Some(&raw.body));
+    let mut expected = Encoder::default();
+    expected.string("");
+    expected.bytes(&[]);
+    expected.u32(0);
+    expected.bytes(&hash(&fragment.0));
+    expected.0.push(0);
+    assert_eq!(
+        crate::journal::callback_commitment(&raw, Some(&scan)).unwrap(),
+        Some(expected.0.clone())
+    );
+    assert_eq!(
+        crate::journal::callback_commitment(&raw, None).unwrap(),
+        Some(expected.0)
+    );
+    assert!(
+        crate::journal::callback_commitment(&raw, Some(&Default::default()))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn unreadable_state_is_a_not_sent_outcome_before_guest_execution() {
+    use crate::order_state::Key;
+    let key = Key {
+        role: Role::Trade,
+        channel: "channel".into(),
+        order: "id".into(),
+        code: "p".into(),
+        schema: 1,
+    };
+    let vault = crate::crypto::Vault(std::sync::Arc::new(crate::crypto::LocalKms::ephemeral()));
+    let expected = b"opaque";
+    for (sealed, digest) in [
+        (vault.seal(expected, &key.aad(2)).unwrap(), hash(expected)),
+        (vault.seal(expected, &key.aad(1)).unwrap(), hash(b"other")),
+        {
+            let bytes = vec![0u8; 4097];
+            (vault.seal(&bytes, &key.aad(1)).unwrap(), hash(&bytes))
+        },
+    ] {
+        let result = key.open(&vault, 1, &sealed, &digest);
+        let code = crate::order_state::state_read(result).unwrap_err();
+        let out = Outcome::failure(code);
+        assert_eq!(out.result.category(), ExecutionCategory::NotSent);
+        assert_eq!(out.result.error_code, "state_unavailable");
+    }
+    let pool = crate::pool(tokio_postgres::Config::new()).unwrap();
+    pool.close();
+    use crate::db::Db;
+    let result = crate::service::retry_storage(|| async { pool.get().await.db() }).await;
+    assert_eq!(
+        crate::order_state::state_read(result).err(),
+        Some("state_unavailable")
+    );
+}
+
+#[test]
+fn host_emitted_execution_codes_are_registered() {
+    for code in [
+        "state_unavailable",
+        "route_unsupported",
+        "input_unsupported",
+    ] {
+        assert!(
+            plugin_package::Registry::codes("execution")
+                .iter()
+                .any(|c| c == code),
+            "{code}"
+        );
+    }
 }

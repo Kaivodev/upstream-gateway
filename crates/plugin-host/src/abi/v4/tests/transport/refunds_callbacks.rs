@@ -1388,6 +1388,36 @@ fn callback_probe_reduction_sightings_privacy_and_diagnostics() {
 }
 
 #[test]
+fn verify_ack_body_and_content_type_screen_state_echoes_from_sixteen_bytes() {
+    let mut m = policy_manifest(false);
+    m.requires.push("order.state@1".into());
+    m.state = Some(plugin_package::State {
+        schema: 1,
+        write: vec!["close_payment".into()],
+    });
+    let l = load(loaded().0, m, probe()).unwrap();
+    let ack = &l.manifest().callback.as_ref().unwrap().acks["ok"];
+    for token in [&ack.body, ack.content_type.as_ref().unwrap()] {
+        for len in [16, 15] {
+            let mut input = verify_input(false);
+            input.order.as_mut().unwrap().state =
+                Some(token.as_bytes()[token.len() - len..].to_vec());
+            let out = execute(&l, Input::Verify(input), fixture("callback-ok"));
+            assert_eq!(
+                error(&out),
+                (len == 16).then_some(Error::NotSent("secret_leak"))
+            );
+            if len == 15 {
+                assert!(matches!(
+                    out.result,
+                    Outcome::Completed(Completed::Verify { .. })
+                ));
+            }
+        }
+    }
+}
+
+#[test]
 fn callback_ack_event_and_subject_secret_scanning() {
     let l = policy(false);
     let token = crate::package::hex(&getrandom::u64().unwrap().to_ne_bytes());
@@ -1518,4 +1548,29 @@ fn preflight_checks_routed_refund_ids_against_the_platform_binding() {
         Input::Verify(i).check_input(loaded, &config),
         Err("input_subject")
     );
+}
+
+#[test]
+fn refund_subject_requires_both_the_wire_refund_id_and_the_binding() {
+    let loaded = policy(false);
+    let config = &fixture("callback-ok").config;
+    for (wire_id, binding) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut input = verify_input(true);
+        if !wire_id {
+            input.subject.wire_refund_id = None;
+        }
+        if !binding {
+            input.refund = None;
+        }
+        let expected = if wire_id && binding {
+            Ok(())
+        } else {
+            Err("input_subject")
+        };
+        assert_eq!(
+            Input::Verify(input).check_input(loaded, config),
+            expected,
+            "wire_refund_id present: {wire_id}, refund binding present: {binding}"
+        );
+    }
 }

@@ -5,6 +5,7 @@ use crate::{
     crypto::aad,
     db::{self, Db, unavailable},
     encoding::{Encoder, hash},
+    order_state::{EvidencePart, Key, WireEvidence},
 };
 use plugin_host::{
     environment::{CapturedResponse, Dispatch},
@@ -14,6 +15,22 @@ use prost::Message;
 use tokio_postgres::{Row, Transaction};
 use tonic::Status;
 use uuid::Uuid;
+
+pub(crate) fn callback_commitment(
+    raw: &crate::api::CallbackPayload,
+    scan: Option<&plugin_host::abi::v4::OrderStateScan>,
+) -> Result<Option<Vec<u8>>, Status> {
+    let mut encoded = Encoder::default();
+    encoded.callback(raw);
+    let bytes = zeroize::Zeroizing::new(encoded.0);
+    let Some(scan) = scan else {
+        return EvidencePart::Callback.commitment(&bytes).map(Some);
+    };
+    Ok(match EvidencePart::Callback.screen(&bytes, scan)? {
+        std::borrow::Cow::Owned(commitment) => Some(commitment),
+        std::borrow::Cow::Borrowed(_) => None,
+    })
+}
 
 pub(crate) enum Claim {
     Done(Vec<u8>),
@@ -26,6 +43,7 @@ pub(crate) struct Lease {
     pub generation: i64,
     pub caller: String,
     pub blocked: bool,
+    pub wire: std::sync::Arc<WireEvidence>,
 }
 pub(crate) struct Receipt {
     number: i32,
@@ -76,17 +94,47 @@ impl Lease {
         tx.commit().await.db()?;
         Ok(None)
     }
+    // A reclaimed Verify can see a newer state. Preserve the original screening
+    // decision under the lease before the guest receives that version.
+    pub async fn protect_callback(
+        &self,
+        g: &Gateway,
+        raw: &crate::api::CallbackPayload,
+        scan: Option<&plugin_host::abi::v4::OrderStateScan>,
+    ) -> Result<(), Status> {
+        let Some(commitment) = callback_commitment(raw, scan)? else {
+            return Ok(());
+        };
+        let sealed = g.0.vault.seal(
+            &commitment,
+            &g.evidence_aad(&self.caller, &self.exchange, "callback"),
+        )?;
+        crate::service::retry_storage(|| async {
+            let mut c = g.0.pool.get().await.db()?;
+            let tx = c.transaction().await.db()?;
+            self.lock(g, &tx).await?;
+            tx.execute(
+                "UPDATE operations SET callback=$2 WHERE exchange=$1",
+                &[&self.exchange, &sealed],
+            )
+            .await
+            .db()?;
+            tx.commit().await.db()
+        })
+        .await
+    }
+
     pub async fn authorize(
         &self,
         g: &Gateway,
         n: usize,
         r: &HttpRequest,
     ) -> Result<Dispatch, Status> {
+        let request = self
+            .wire
+            .capture(n, &EvidencePart::Attempt(n), Encoder::attempt(n, r).0)?;
         let n = n as i32;
-        let sealed = g.0.vault.seal(
-            &Encoder::attempt(n as usize, r).0,
-            &self.context(g, "request", n),
-        )?;
+        let sealed = g.0.vault.seal(&request, &self.context(g, "request", n))?;
         let mut c = g.0.pool.get().await.db()?;
         let tx = c.transaction().await.db()?;
         let row = self.lock(g, &tx).await?;
@@ -130,13 +178,19 @@ impl Lease {
         let request = (code == "dispatch_unconfirmed")
             .then(|| {
                 g.0.vault.seal(
-                    &Encoder::attempt(n, r).0,
+                    &self
+                        .wire
+                        .capture(n, &EvidencePart::Attempt(n), Encoder::attempt(n, r).0)?,
                     &self.context(g, "request", n as i32),
                 )
             })
             .transpose()?;
         let reception = g.0.vault.seal(
-            &Encoder::reception(response, code),
+            &self.wire.capture(
+                n,
+                &EvidencePart::Reception(code),
+                Encoder::reception(response, code),
+            )?,
             &self.context(g, "response", n as i32),
         )?;
         Ok(Receipt {
@@ -194,6 +248,16 @@ impl Lease {
     pub async fn finish(&self, g: &Gateway, out: Outcome) -> Result<Vec<u8>, Status> {
         let mut c = g.0.pool.get().await.db()?;
         let tx = c.transaction().await.db()?;
+        self.finish_transaction(g, tx, out, None).await
+    }
+
+    pub async fn finish_transaction(
+        &self,
+        g: &Gateway,
+        tx: deadpool_postgres::Transaction<'_>,
+        out: Outcome,
+        writer: Option<&Key>,
+    ) -> Result<Vec<u8>, Status> {
         // A previous commit may have been acknowledged by PostgreSQL only.
         if let Some(bytes) = tx
             .query_one(
@@ -208,7 +272,11 @@ impl Lease {
         }
         let row = self.lock(g, &tx).await?;
         let event = out.completion_event(row.get("method"));
-        let response = g.terminal(&tx, row, out).await?;
+        if let Some(bytes) = &out.state {
+            let key = writer.ok_or_else(|| Status::internal("unexpected reviewed state"))?;
+            key.append(&tx, &g.0.vault, bytes).await?;
+        }
+        let response = g.terminal(&tx, row, out, &self.wire).await?;
         tx.commit().await.db()?;
         if let Some(code) = event {
             g.0.events.completion(code);
@@ -346,6 +414,7 @@ impl Gateway {
                 exchange,
                 generation: row.get(4),
                 caller: caller.into(),
+                wire: Default::default(),
                 blocked: self.0.role == Role::Verification
                     || matches!(m.op, "refund" | "create_payment"),
             })
@@ -368,7 +437,10 @@ impl Gateway {
         tx: &Transaction<'_>,
         row: Row,
         mut out: Outcome,
+        wire: &WireEvidence,
     ) -> Result<Vec<u8>, Status> {
+        let returned =
+            plugin_host::abi::v4::OrderStateScan::new(out.state.as_ref().map(|v| v.as_slice()));
         let x = &mut out.result;
         let id: &str = row.get("exchange");
         let caller: &str = row.get("caller");
@@ -393,10 +465,10 @@ impl Gateway {
                     .open(v, &self.evidence_aad(caller, id, "callback"))
             })
             .transpose()?;
-        e.optional(callback, |e, b| e.0.extend(&*b));
+        e.optional(callback, |e, b| e.0.extend_from_slice(&b));
         let attempts = tx
             .query(
-                "SELECT number, request, reception FROM attempts WHERE exchange=$1 ORDER BY
+                "SELECT number, request, reception, outcome FROM attempts WHERE exchange=$1 ORDER BY
                  number",
                 &[&id],
             )
@@ -411,15 +483,34 @@ impl Gateway {
             if n as usize != index + 1 {
                 return Err(unavailable());
             }
-            e.0.extend(&*self.0.vault.open(
+            let request = self.0.vault.open(
                 a.get(1),
                 &self.evidence_aad(caller, id, &format!("request/{n}")),
-            )?);
+            )?;
+            let successful = x.category() == ExecutionCategory::Succeeded;
+            wire.publish(
+                &mut e,
+                n as usize,
+                &EvidencePart::Attempt(n as usize),
+                &request,
+                &returned,
+                successful,
+            )?;
             match a.get::<_, Option<&[u8]>>(2) {
-                Some(bytes) => e.0.extend(&*self.0.vault.open(
-                    bytes,
-                    &self.evidence_aad(caller, id, &format!("response/{n}")),
-                )?),
+                Some(bytes) => {
+                    let receipt = self.0.vault.open(
+                        bytes,
+                        &self.evidence_aad(caller, id, &format!("response/{n}")),
+                    )?;
+                    wire.publish(
+                        &mut e,
+                        n as usize,
+                        &EvidencePart::Reception(a.get(3)),
+                        &receipt,
+                        &returned,
+                        successful,
+                    )?;
+                }
                 None if x.error_code == "dispatch_interrupted" => {
                     e.0.extend(Encoder::reception(None, "dispatch_interrupted"))
                 }
@@ -514,7 +605,7 @@ impl Gateway {
                 x.requests = row.get::<_, i32>("requests") as u32;
                 x.responses = row.get::<_, i32>("responses") as u32;
                 x.steps = row.get::<_, i32>("steps") as u32;
-                self.terminal(&tx, row, out).await?;
+                self.terminal(&tx, row, out, &Default::default()).await?;
             }
             tx.commit().await.db()?;
         }

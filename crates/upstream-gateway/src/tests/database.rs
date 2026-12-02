@@ -2276,25 +2276,66 @@ async fn predeploy_check_reads_startup_registrations_without_writes() -> Result<
 
 // Tests from the independent review of S3h-a to S3h-c.
 
+async fn start_url_routed_probe(s: &Suite) -> Result<(Gateway, OperationContext)> {
+    use crate::tests::v4::{EXEC_CAPS, execution_package};
+    let pkg = execution_package(true);
+    // The all-export probe is loaded from storage, as in the seven-RPC server test.
+    s.pool
+        .get()
+        .await?
+        .execute(
+            "INSERT INTO packages(digest,code,version,material,approval,binding,ready)
+         VALUES ($1,'execution_probe','2.0.0',$2,$3,$4,true)",
+            &[
+                &pkg.package_sha256,
+                &pkg.encode_to_vec(),
+                &Vec::<u8>::new(),
+                &vec![0u8; 32],
+            ],
+        )
+        .await?;
+    let g = s.start_with_caps(EXEC_CAPS).await?;
+    let credentials = g
+        .store_credentials(
+            s.caller(),
+            StoreCredentialsRequest {
+                idempotency_key: uid(),
+                channel_account_id: s.ctx.channel_account_id.clone(),
+                channel_code: "execution_probe".into(),
+                credentials_json: serde_json::to_vec(&json!({"key":uid()}))?,
+                ..Default::default()
+            },
+        )
+        .await?;
+    let ctx = OperationContext {
+        package_sha256: pkg.package_sha256,
+        credentials_ref: credentials.credentials_ref,
+        credentials_sha256: credentials.credentials_sha256,
+        config_json: plugin_package::json::canonical(
+            &json!({"base":"https://api.example.com","prefix":"p-"}),
+        ),
+        ..s.ctx.clone()
+    };
+    Ok((g, ctx))
+}
+
 #[tokio::test]
 #[ignore = "requires PostgreSQL and packaged components"]
 async fn v4_host_input_checks_precede_credential_access() -> Result<()> {
-    use crate::tests::v4::{CAPS, package};
     schema(Role::Trade, |s| async move {
-        let pkg = package();
-        let g = s.start_with_caps(CAPS).await?;
-        publish(&g, &pkg, "publish-v4").await?;
+        let (g, ctx) = start_url_routed_probe(&s).await?;
+        let context = || {
+            Some(OperationContext {
+                idempotency_key: uid(),
+                ..ctx.clone()
+            })
+        };
         s.pool
             .get()
             .await?
             .batch_execute("ALTER TABLE credentials RENAME TO hidden_credentials")
             .await?;
-        let mut req = s.query(&uid());
-        let ctx = req.context.as_mut().unwrap();
-        ctx.package_sha256 = pkg.package_sha256.clone();
-        let input = req.input.as_mut().unwrap();
-        input.money.as_mut().unwrap().currency = "EUR".into();
-        input.order_facts = Some(OrderFacts {
+        let facts = Some(OrderFacts {
             created_at: Some(prost_types::Timestamp {
                 seconds: 42,
                 nanos: 0,
@@ -2302,11 +2343,96 @@ async fn v4_host_input_checks_precede_credential_access() -> Result<()> {
             ..Default::default()
         });
         let reads = s.kms.credential_reads.load(Ordering::SeqCst);
+        let check = |execution: Option<ExecutionResult>, code: &str| {
+            let x = execution.unwrap();
+            assert_eq!(x.category(), ExecutionCategory::NotSent);
+            assert_eq!(x.error_code, code);
+            assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), reads);
+        };
+        let mut req = s.query(&uid());
+        req.context = context();
+        let input = req.input.as_mut().unwrap();
+        input.money.as_mut().unwrap().currency = "EUR".into();
+        input.order_facts = facts.clone();
         let reply = g.query_payment(s.caller(), req).await?;
-        let x = reply.execution.unwrap();
-        assert_eq!(x.category(), ExecutionCategory::NotSent);
-        assert_eq!(x.error_code, "currency_unsupported");
-        assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), reads);
+        check(reply.execution, "currency_unsupported");
+
+        let money = Some(Money {
+            amount: "73".into(),
+            currency: "USD".into(),
+        });
+        let attributes = vec![Attribute {
+            name: "buyer.ip".into(),
+            value: "invalid-ip".into(),
+        }];
+        let create = CreatePaymentRequest {
+            context: context(),
+            input: Some(CreatePaymentInput {
+                order_id: "order-id".into(),
+                method: "card".into(),
+                money: money.clone(),
+                order_facts: facts.clone(),
+                attributes: attributes.clone(),
+                ..Default::default()
+            }),
+        };
+        check(
+            g.create_payment(s.caller(), create).await?.execution,
+            "attribute_invalid",
+        );
+        let refund = RefundRequest {
+            context: context(),
+            input: Some(RefundInput {
+                order_id: "order-id".into(),
+                refund_id: "refund-id".into(),
+                money,
+                order_facts: facts,
+                attributes,
+                ..Default::default()
+            }),
+        };
+        check(
+            g.refund(s.caller(), refund).await?.execution,
+            "attribute_invalid",
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn url_routed_package_refuses_route_callback_without_opening_credentials() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let (g, ctx) = start_url_routed_probe(&s).await?;
+        // Callback screening can still read the fingerprint markers.
+        s.pool
+            .get()
+            .await?
+            .batch_execute("ALTER TABLE credentials RENAME COLUMN sealed TO hidden_sealed")
+            .await?;
+        let reads = s.kms.credential_reads.load(Ordering::SeqCst);
+        for method in ["POST", "GET"] {
+            let reply = g
+                .route_callback(
+                    s.caller(),
+                    RouteCallbackRequest {
+                        context: Some(OperationContext {
+                            idempotency_key: uid(),
+                            ..ctx.clone()
+                        }),
+                        input: Some(CallbackPayload {
+                            method: method.into(),
+                            ..Default::default()
+                        }),
+                    },
+                )
+                .await?;
+            let x = reply.execution.unwrap();
+            assert_eq!(x.category(), ExecutionCategory::NotSent);
+            assert_eq!(x.error_code, "unsupported_operation", "{method}");
+            assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), reads);
+        }
         Ok(())
     })
     .await
@@ -2388,3 +2514,6 @@ async fn check_reports_revoked_trade_packages_that_restart_would_reject() -> Res
     })
     .await
 }
+
+mod order_state;
+mod state_execution;

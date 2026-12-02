@@ -24,6 +24,7 @@ fn gateway_with_caps(role: Role, mode: Mode, caps: &[&str]) -> Gateway {
     let mut key = [0; 32];
     getrandom::fill(&mut key).unwrap();
     Gateway(Arc::new(Inner {
+        state_writers: tokio::sync::Semaphore::new(1),
         pool: pool(tokio_postgres::Config::new()).unwrap(),
         role,
         mode,
@@ -392,4 +393,17 @@ async fn malformed_v3_and_v4_packages_return_registered_failure_codes() {
         .await
         .unwrap_err();
     assert_eq!(status.message(), "package_digest_mismatch");
+}
+
+#[test]
+fn writers_can_reserve_only_half_the_pool() {
+    for max_size in [1, 4, 5, 16, 63, 64] {
+        let slots = writer_slots(max_size);
+        let permits: Vec<_> = (0..max_size / 2)
+            .map(|_| slots.try_acquire().unwrap())
+            .collect();
+        assert!(slots.try_acquire().is_err(), "pool of {max_size}");
+        drop(permits);
+        assert_eq!(slots.available_permits(), max_size / 2);
+    }
 }

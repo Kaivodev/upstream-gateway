@@ -239,7 +239,7 @@ impl State {
             Ok(())
         }
     }
-    fn logs_match(&self, scanner: &Scanner) -> bool {
+    pub(super) fn logs_match(&self, scanner: &Scanner) -> bool {
         if scanner.is_empty() || self.logs.is_empty() {
             return false;
         }

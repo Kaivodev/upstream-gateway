@@ -602,3 +602,281 @@ fn offline_create_and_instruction_secret_scan_through_component() {
         assert!(f.calls.lock().unwrap().contains(&"alert"));
     }
 }
+
+fn state_operation(mode: &str, input: Input, body: &[u8]) -> (Arc<Fixture>, Execution) {
+    static COMPONENT: OnceLock<Arc<Loaded>> = OnceLock::new();
+    let (host, _) = loaded();
+    let component = COMPONENT.get_or_init(|| {
+        let mut m = transport_manifest();
+        m.requires.push("order.state@1".into());
+        m.state = Some(plugin_package::State {
+            schema: 1,
+            write: vec!["close_payment".into()],
+        });
+        load(host, m, probe()).unwrap()
+    });
+    let mut f = Fixture {
+        body: body.to_vec(),
+        ..Default::default()
+    };
+    f.set("mode", mode);
+    let f = Arc::new(f);
+    let out = host.execute_v4(component, input, f.clone(), f.cancel.clone());
+    (f, out)
+}
+
+#[test]
+fn one_byte_state_is_delivered_by_a_writer() {
+    for &byte in b"1e0a" {
+        let (f, out) = state_operation(
+            "transport-state-write",
+            Input::ClosePayment(order()),
+            &[byte],
+        );
+        assert_eq!(error(&out), None, "one-byte state {byte}");
+        assert!(f.logs.lock().unwrap().is_empty());
+        assert!(
+            matches!(out.result, Outcome::Completed(Completed::Payment(p))
+            if p.state.as_deref() == Some([byte].as_slice()))
+        );
+    }
+}
+
+#[test]
+fn one_byte_prior_state_preserves_a_dispatched_refund_result() {
+    let mut input = super::refunds_callbacks::plain_refund(true);
+    // The public refund ID "ref-id" contains the prior state.
+    input.order_mut().unwrap().state = Some(b"e".to_vec());
+    let (_, out) = state_operation("transport", input, b"ok");
+    assert_eq!((out.requests, out.responses), (1, 1));
+    assert_eq!(error(&out), None);
+    assert!(
+        matches!(out.result, Outcome::Completed(Completed::Refund { refund, .. })
+        if refund.refund_id == "ref-id" && refund.status == "pending")
+    );
+}
+
+#[test]
+fn public_codes_screen_state_echoes_from_sixteen_bytes() {
+    for len in [16, 15] {
+        let bytes = &b"0123456789abcdef"[..len];
+        for mode in ["transport-state-echo", "transport-state-read-echo"] {
+            let input = if mode == "transport-state-echo" {
+                Input::ClosePayment(order())
+            } else {
+                let mut o = order();
+                o.state = Some(bytes.to_vec());
+                Input::QueryPayment(o)
+            };
+            let (_, out) = state_operation(mode, input, bytes);
+            assert_eq!(
+                error(&out),
+                (len == 16).then_some(Error::Unknown("secret_leak")),
+                "{mode} {len}"
+            );
+            if len == 15 {
+                assert!(
+                    matches!(out.result, Outcome::Completed(Completed::Payment(p))
+                    if p.code.as_deref().map(str::as_bytes) == Some(bytes))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn failure_diagnostics_screen_state_echoes_from_sixteen_bytes() {
+    for len in [16, 15] {
+        let id = &"synthetic_orderx"[..len];
+        let mut o = order();
+        o.order_id = id.into();
+        o.state = Some(id.as_bytes().to_vec());
+        let (_, out) = state_operation("fail", Input::QueryPayment(o), b"");
+        if len == 16 {
+            err(out, Error::NotSent("secret_leak"));
+        } else {
+            assert_eq!(error(&out), Some(Error::NotSent("upstream_unknown")));
+            assert!(matches!(out.result, Outcome::NotSent { diagnostic: Some(s), .. } if s == id));
+        }
+    }
+}
+
+#[test]
+fn short_state_withholds_matching_buffered_logs_on_success() {
+    let state = b"tok12345";
+    let shifted = BASE64_STANDARD.encode([b":".as_slice(), state, b"!"].concat());
+    for (prior, body) in [
+        (state.as_slice(), shifted.as_bytes()),
+        (b"x", b"x".as_slice()),
+        (b"xyz", b"xyz".as_slice()),
+    ] {
+        // The probe logs the same response body with and without prior state.
+        for value in [None, Some(prior)] {
+            let mut o = order();
+            o.state = value.map(<[u8]>::to_vec);
+            let (f, out) = state_operation("transport-state-read", Input::QueryPayment(o), body);
+            assert!(matches!(
+                out.result,
+                Outcome::Completed(Completed::Payment(_))
+            ));
+            let logs = f.logs.lock().unwrap();
+            if value.is_some() {
+                assert!(logs.is_empty(), "matching state of length {}", prior.len());
+            } else {
+                assert!(
+                    logs.iter()
+                        .any(|log| log["message"].as_str().map(str::as_bytes) == Some(body))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn credential_scan_checks_order_state_in_both_directions() {
+    let (host, _) = loaded();
+    let mut m = transport_manifest();
+    m.requires.push("order.state@1".into());
+    m.state = Some(plugin_package::State {
+        schema: 1,
+        write: vec!["close_payment".into()],
+    });
+    let l = load(host, m, probe()).unwrap();
+    for outbound in [false, true] {
+        let mut f = Fixture::default();
+        let mut o = order();
+        if outbound {
+            let key = String::from_utf8(f.key.clone()).unwrap();
+            let (a, b) = key.split_at(7);
+            f.set("left", a);
+            f.set("right", b);
+            f.set("mode", "transport-result:state:late");
+        } else {
+            o.state = Some(f.key.clone());
+        }
+        let f = Arc::new(f);
+        let out = host.execute_v4(&l, Input::ClosePayment(o), f.clone(), f.cancel.clone());
+        assert_eq!(out.requests, usize::from(outbound));
+        err(
+            out,
+            if outbound {
+                Error::Unknown("secret_leak")
+            } else {
+                Error::NotSent("secret_leak")
+            },
+        );
+        assert!(f.logs.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn state_echoes_in_public_results_and_buffered_logs_are_private() {
+    let (host, _) = loaded();
+    let mut m = transport_manifest();
+    m.requires.push("order.state@1".into());
+    m.state = Some(plugin_package::State {
+        schema: 1,
+        write: vec!["close_payment".into()],
+    });
+    let l = load(host, m, probe()).unwrap();
+    let mut oversized = Fixture {
+        body: vec![b'z'; 4097],
+        ..Default::default()
+    };
+    oversized.set("mode", "transport-state-write");
+    let oversized = Arc::new(oversized);
+    err(
+        host.execute_v4(
+            &l,
+            Input::ClosePayment(order()),
+            oversized.clone(),
+            oversized.cancel.clone(),
+        ),
+        Error::Unknown("output_structure"),
+    );
+    assert!(oversized.logs.lock().unwrap().is_empty());
+    // Emitting state on a query is an output-structure failure even when another
+    // returned field repeats the rejected value. Its buffered log is still private.
+    let mut bad = Fixture {
+        body: b"opaque_synthetic_session".to_vec(),
+        ..Default::default()
+    };
+    bad.set("mode", "transport-state-echo");
+    let bad = Arc::new(bad);
+    err(
+        host.execute_v4(&l, query(), bad.clone(), bad.cancel.clone()),
+        Error::Unknown("output_structure"),
+    );
+    assert!(bad.logs.lock().unwrap().is_empty());
+    for mode in [
+        "transport-state-write",
+        "transport-state-echo",
+        "transport-state-read-echo",
+    ] {
+        let bytes = b"opaque_synthetic_session".to_vec();
+        let mut o = order();
+        if mode == "transport-state-read-echo" {
+            o.state = Some(bytes.clone());
+        }
+        let mut f = Fixture {
+            body: bytes,
+            ..Default::default()
+        };
+        f.set("mode", mode);
+        let f = Arc::new(f);
+        let x = host.execute_v4(&l, Input::ClosePayment(o), f.clone(), f.cancel.clone());
+        if mode == "transport-state-write" {
+            assert!(
+                matches!(x.result, Outcome::Completed(Completed::Payment(ref p)) if p.state.as_ref()==Some(&f.body))
+            );
+        } else {
+            err(x, Error::Unknown("secret_leak"));
+        }
+        assert!(f.logs.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn empty_state_is_delivered_without_a_leak() {
+    let (host, _) = loaded();
+    let mut m = transport_manifest();
+    m.requires.push("order.state@1".into());
+    m.state = Some(plugin_package::State {
+        schema: 1,
+        write: vec!["close_payment".into()],
+    });
+    let l = load(host, m, probe()).unwrap();
+    let mut f = Fixture {
+        body: vec![],
+        ..Default::default()
+    };
+    f.set("mode", "transport-state-write");
+    let f = Arc::new(f);
+    let x = host.execute_v4(
+        &l,
+        Input::ClosePayment(order()),
+        f.clone(),
+        f.cancel.clone(),
+    );
+    assert_eq!(error(&x), None);
+    assert!(
+        matches!(x.result, Outcome::Completed(Completed::Payment(ref p)) if p.state.as_deref()==Some(&[][..])),
+        "empty state was not delivered"
+    );
+}
+
+#[test]
+fn result_fields_screen_state_echoes_from_sixteen_bytes() {
+    for (len, leak) in [(15usize, false), (16, true)] {
+        let text = "k".repeat(len);
+        let mut o = order();
+        o.upstream_id = Some(text.clone());
+        o.state = Some(text.into_bytes());
+        let (_, out) = state_operation("transport-state-read", Input::ClosePayment(o), b"ok");
+        assert_eq!(
+            error(&out),
+            leak.then_some(Error::Unknown("secret_leak")),
+            "{len}"
+        );
+    }
+}

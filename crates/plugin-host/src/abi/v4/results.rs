@@ -98,7 +98,11 @@ impl Input {
         {
             return Err("order_facts_unavailable");
         }
-        if order.state.is_some() && m.state.is_none() {
+        if order
+            .state
+            .as_ref()
+            .is_some_and(|s| m.state.is_none() || s.len() > super::Limits::ORDER_STATE_BYTES)
+        {
             return Err("input_state");
         }
         Ok(())
@@ -455,7 +459,7 @@ pub(super) fn check_payment_result(
 
 fn check_state(manifest: &plugin_package::Manifest, op: &str, extra: &Extra) -> Check<()> {
     if extra.state.as_ref().is_some_and(|s| {
-        s.len() > 4096
+        s.len() > super::Limits::ORDER_STATE_BYTES
             || !manifest
                 .state
                 .as_ref()

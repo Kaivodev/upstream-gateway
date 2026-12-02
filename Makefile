@@ -65,4 +65,4 @@ integration-env:
 	@test -n "$$AIPAY_TEST_DATABASE_URL" || { echo "integration requires AIPAY_TEST_DATABASE_URL" >&2; exit 1; }
 integration: integration-env package
 	cargo test --locked -p upstream-gateway --lib -- --ignored --test-threads=2
-	cargo test --release --locked -p upstream-gateway --test server -- --ignored --nocapture --test-threads=2
+	sh scripts/test-release-server.sh

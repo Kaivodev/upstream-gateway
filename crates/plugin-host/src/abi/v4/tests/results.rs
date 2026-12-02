@@ -1193,3 +1193,65 @@ fn sightings_read_every_representation_of_the_body() {
         assert_eq!(sighted(body.as_bytes(), id.as_bytes()), expected, "{body}");
     }
 }
+
+#[test]
+fn order_state_input_cannot_exceed_4096_bytes() {
+    let mut rules = Rules::new();
+    rules.manifest().state = Some(plugin_package::State {
+        schema: 1,
+        write: vec!["close_payment".into()],
+    });
+    for n in [4096, 4097] {
+        let mut order = order();
+        order.state = Some(vec![0; n]);
+        assert_eq!(
+            Input::ClosePayment(order).check_payment(&rules.state),
+            if n == 4096 {
+                Ok(())
+            } else {
+                Err("input_state")
+            }
+        );
+    }
+}
+
+#[test]
+fn state_screening_matches_whole_values_within_one_fragment() {
+    // Documents the verbatim-only contract: two fragments each hold half of the state.
+    let state = b"abcdefghijklmnopqrstuvwx";
+    let scan = crate::abi::v4::OrderStateScan::new(Some(state));
+    assert!(!scan.matches(&state[..12]) && !scan.matches(&state[12..]));
+}
+
+#[test]
+fn short_state_base64_windows_cover_every_determined_alignment() {
+    use base64::prelude::*;
+    let bytes = [
+        0xfb, 0xff, 0x1f, 0x83, 0xfa, 0xb7, 0xd1, 0xfa, 0xad, 0xff, 0x4e, 0xc5, 0xfe, 0x7b, 0xf9,
+    ];
+    for len in 1..=bytes.len() {
+        let state = &bytes[..len];
+        let scan = crate::abi::v4::OrderStateScan::new(Some(state));
+        assert!(!scan.matches(b""), "empty pattern for length {len}");
+        for offset in 0..3 {
+            let prefix = &[0x11, 0x22][..offset];
+            for suffix in [b"".as_slice(), &[0x01, 0x89]] {
+                let raw = [prefix, state, suffix].concat();
+                for engine in [
+                    BASE64_STANDARD,
+                    BASE64_STANDARD_NO_PAD,
+                    BASE64_URL_SAFE,
+                    BASE64_URL_SAFE_NO_PAD,
+                ] {
+                    let blob = engine.encode(&raw);
+                    // This fixture has no incidental match at the one undetermined alignment.
+                    assert_eq!(
+                        scan.matches(blob.as_bytes()),
+                        (len, offset) != (1, 1),
+                        "length {len}, offset {offset}, encoded {blob}"
+                    );
+                }
+            }
+        }
+    }
+}

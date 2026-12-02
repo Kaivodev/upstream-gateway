@@ -565,3 +565,106 @@ async fn http_probe_exercises_all_five_dispatching_operations_over_loopback() ->
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and the v0.9.0 gateway binary"]
+async fn released_v090_serves_reads_with_003_application_grants() -> Result<()> {
+    instances(&["trade"], async |rows| {
+        let i = &mut rows[0];
+        let (role, app_url) = i.create_application_login().await?;
+        let cfg = std::fs::read_to_string(i.config())?.replace("migrate_on_start=true", "migrate_on_start=false");
+        std::fs::write(i.config(), cfg)?;
+        let stable = i.command(&["migrate"]).output()?;
+        ensure!(stable.status.success() && String::from_utf8(stable.stderr)?.contains("migration 003 is a draft"));
+        assert_eq!(stable.stdout, b"schema version 2, grants skipped\n");
+        let m = i.command(&["migrate", "--include-draft", "--app-role", &role]).output()?;
+        ensure!(m.status.success());
+        let c = i.db.get().await?;
+        let row = c.query_one("SELECT min_reader, has_table_privilege($1::name,'order_states','SELECT'),
+            has_table_privilege($1::name,'order_states','INSERT'),
+            has_table_privilege($1::name,'order_states','UPDATE'),
+            has_table_privilege($1::name,'order_states','DELETE') FROM gateway_migrations WHERE version=3", &[&role]).await?;
+        assert_eq!(row.get::<_, i32>(0), 2);
+        assert!(row.get::<_,bool>(1) && row.get::<_,bool>(2) && !row.get::<_,bool>(3) && !row.get::<_,bool>(4));
+        // start_binary waits for a real, authenticated GetExchange read to return NotFound.
+        i.start_binary(std::env::var_os("GATEWAY_V090_BINARY").context("v0.9.0 binary is required")?.as_ref(), &app_url).await?;
+        i.stop(true).await?;
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and the v4 probe"]
+async fn startup_and_check_require_both_order_state_grants() -> Result<()> {
+    instances(&["trade"], async |rows| {
+        let i = &mut rows[0];
+        let (role, app_url) = i.create_application_login().await?;
+        let cfg = std::fs::read_to_string(i.config())?
+            .replace("migrate_on_start=true", "migrate_on_start=false");
+        std::fs::write(i.config(), cfg)?;
+        let mut caps = EXEC_CAPS.to_vec();
+        caps.push("order.state@1");
+        configure(i, &caps, &[])?;
+        for args in [
+            vec!["migrate", "--app-role", &role],
+            vec!["migrate", "--include-draft"],
+        ] {
+            ensure!(i.command(&args).status()?.success());
+        }
+        let mut pkg = execution_package(false);
+        let mut manifest: serde_json::Value = serde_json::from_slice(&pkg.manifest_json)?;
+        manifest["requires"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("order.state@1"));
+        manifest["state"] = json!({"schema":1,"write":["close_payment"]});
+        pkg.manifest_json = plugin_package::json::canonical(&manifest);
+        pkg.package_sha256 =
+            plugin_package::package_sha256(&pkg.manifest_json, &pkg.plugin_wasm).to_vec();
+        let c = i.db.get().await?;
+        c.execute(
+            "INSERT INTO packages(digest,code,version,material,approval,binding,ready)
+            VALUES ($1,'execution_probe','1.0.0',$2,$3,$4,true)",
+            &[
+                &pkg.package_sha256,
+                &pkg.encode_to_vec(),
+                &vec![0u8],
+                &&[0u8; 32][..],
+            ],
+        )
+        .await?;
+        i.use_database_url(app_url);
+        for (grants, enabled) in [
+            ("", false),
+            ("SELECT", false),
+            ("INSERT", false),
+            ("SELECT, INSERT", true),
+        ] {
+            c.batch_execute(&format!("REVOKE ALL ON order_states FROM {role}"))
+                .await?;
+            if !grants.is_empty() {
+                c.batch_execute(&format!("GRANT {grants} ON order_states TO {role}"))
+                    .await?;
+            }
+            let check = i.command(&["check"]).output()?;
+            assert_eq!(check.status.success(), enabled, "{grants}");
+            assert_eq!(
+                String::from_utf8(check.stdout)?.contains("order.state@1"),
+                !enabled
+            );
+            let rpc = i.start().await?;
+            let info: GetHostInfoResponse = rpc.call(GetHostInfoRequest {}).await?;
+            assert_eq!(
+                info.capabilities
+                    .iter()
+                    .find(|c| c.name == "order.state@1")
+                    .unwrap()
+                    .enabled,
+                enabled
+            );
+            i.stop(true).await?;
+        }
+        Ok(())
+    })
+    .await
+}

@@ -381,7 +381,7 @@
     },
     {
       "name": "order.state@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Store per-order plugin state."
     },

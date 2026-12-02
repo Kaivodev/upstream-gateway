@@ -379,6 +379,12 @@ impl Host {
         } else {
             Err("host_service")
         };
+        let mut privacy = super::OrderStateScan::default();
+        // Without a terminal step, a stateful guest may have logged a prospective value.
+        let mut logs_reviewed = state.manifest.state.is_none();
+        if prepared.is_ok() {
+            privacy.include(input.order_mut().and_then(|o| o.state.as_deref()));
+        }
         let result = match prepared {
             Err(code) => Err(code),
             Ok(()) => loop {
@@ -395,9 +401,7 @@ impl Host {
                 if step.leaks(&state.scan) {
                     break Err("secret_leak");
                 }
-                if let Err(e) = state.active() {
-                    break Err(e);
-                }
+                let active = state.active();
                 let request = match step {
                     Step::CreatePayment(create_payment::Step::Request(r))
                     | Step::QueryPayment(query_payment::Step::Request(r))
@@ -405,6 +409,11 @@ impl Host {
                     | Step::CreateRefund(create_refund::Step::Request(r))
                     | Step::QueryRefund(query_refund::Step::Request(r)) => r,
                     other => {
+                        let public_fields = screen_terminal(&other, &mut privacy);
+                        logs_reviewed = public_fields != Err("output_structure");
+                        if let Err(e) = active {
+                            break Err(e);
+                        }
                         break terminal(
                             other,
                             &input,
@@ -412,9 +421,22 @@ impl Host {
                             &self.options,
                             requests > 0,
                             &responses,
-                        );
+                        )
+                        .and_then(|out| {
+                            public_fields?;
+                            if let Outcome::Completed(Completed::Verify { ack, .. }) = &out
+                                && (ack.body.leaks(privacy.echo_scanner())
+                                    || ack.content_type.leaks(privacy.echo_scanner()))
+                            {
+                                return Err("secret_leak");
+                            }
+                            Ok(out)
+                        });
                     }
                 };
+                if let Err(e) = active {
+                    break Err(e);
+                }
                 if requests == super::Limits::REQUESTS {
                     break Err("step_limit");
                 }
@@ -450,7 +472,7 @@ impl Host {
         };
         if matches!(result, Err("secret_leak")) {
             state.env.alert("secret_leak");
-        } else {
+        } else if logs_reviewed && !state.logs_match(privacy.any_length_scanner()) {
             state.finish();
         }
         Execution {
@@ -460,6 +482,34 @@ impl Host {
             steps,
         }
     }
+}
+
+// State may be used in an upstream request. Only its public projections and logs are screened.
+fn screen_terminal(step: &Step, privacy: &mut super::OrderStateScan) -> Check<()> {
+    fn done<T: Measure>(
+        value: &T,
+        extra: &super::Extra,
+        privacy: &mut super::OrderStateScan,
+    ) -> Check<bool> {
+        if extra
+            .state
+            .as_ref()
+            .is_some_and(|s| s.len() > super::Limits::ORDER_STATE_BYTES)
+        {
+            return Err("output_structure");
+        }
+        privacy.include(extra.state.as_deref());
+        Ok(value.leaks(privacy.echo_scanner()) || extra.code.leaks(privacy.echo_scanner()))
+    }
+    let leak = match step {
+        Step::CreatePayment(create_payment::Step::Done((p, e)))
+        | Step::QueryPayment(query_payment::Step::Done((p, e)))
+        | Step::ClosePayment(close_payment::Step::Done((p, e))) => done(p, e, privacy)?,
+        Step::CreateRefund(create_refund::Step::Done((r, e)))
+        | Step::QueryRefund(query_refund::Step::Done((r, e))) => done(r, e, privacy)?,
+        other => other.leaks(privacy.echo_scanner()),
+    };
+    if leak { Err("secret_leak") } else { Ok(()) }
 }
 
 fn terminal(

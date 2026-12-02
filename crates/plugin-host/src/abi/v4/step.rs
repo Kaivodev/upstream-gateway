@@ -43,6 +43,18 @@ pub enum Input {
     Route(callback::Inbound),
     Verify(callback::Input),
 }
+impl Input {
+    pub fn order_mut(&mut self) -> Option<&mut Order> {
+        match self {
+            Self::CreatePayment(i) => Some(&mut i.order),
+            Self::ClosePayment(o) | Self::QueryPayment(o) => Some(o),
+            Self::CreateRefund(i) => Some(&mut i.order),
+            Self::QueryRefund(i) => Some(&mut i.order),
+            Self::Verify(i) => i.order.as_mut(),
+            Self::Route(_) => None,
+        }
+    }
+}
 #[derive(Debug)]
 pub(crate) enum Step {
     CreatePayment(create_payment::Step),

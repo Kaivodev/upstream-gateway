@@ -30,6 +30,33 @@ use tonic::Status;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+// The writer's successful transaction borrows its caller's connection. Construct
+// each attempt in that scope so a retry can replace a failed connection.
+macro_rules! retry_storage {
+    ($until:expr, $attempt:expr) => {{
+        let until = tokio::time::Instant::from_std($until);
+        let mut delay = Duration::from_millis(25);
+        loop {
+            if tokio::time::Instant::now() >= until {
+                break Err(unavailable());
+            }
+            match tokio::time::timeout_at(until, $attempt).await {
+                Ok(Err(status)) if crate::db::retryable(&status) => {
+                    tokio::time::sleep_until((tokio::time::Instant::now() + delay).min(until))
+                        .await;
+                    delay = (delay * 2).min(Duration::from_millis(500));
+                }
+                Ok(result) => break result,
+                Err(_) => break Err(unavailable()),
+            }
+        }
+    }};
+}
+
+fn writer_slots(max_size: usize) -> tokio::sync::Semaphore {
+    tokio::sync::Semaphore::new(max_size / 2)
+}
+
 impl Mode {
     pub(super) fn host_options(self, role: Role) -> Options {
         Options {
@@ -75,6 +102,7 @@ pub(crate) struct Inner {
     pub role: Role,
     pub mode: Mode,
     pub vault: Vault,
+    state_writers: tokio::sync::Semaphore,
     pub fingerprints: crate::callback::Fingerprints,
     pub timing: crate::config::Timing,
     pub workers: tokio::sync::watch::Sender<usize>,
@@ -128,7 +156,7 @@ impl Gateway {
         kms: Arc<dyn Kms>,
         transport: Arc<dyn Transport>,
         events: Arc<dyn Events>,
-        settings: crate::config::RuntimeSettings,
+        mut settings: crate::config::RuntimeSettings,
     ) -> Result<Self, Status> {
         if matches!(mode, Mode::Production) && kms.development_only() {
             return Err(Status::failed_precondition("development KMS"));
@@ -136,6 +164,10 @@ impl Gateway {
         schema::require_current(&pool).await?;
         let vault = Vault(kms);
         let fingerprints = db::identity(&pool, role, &vault).await?;
+        if settings.enabled.contains("order.state@1") {
+            let client = pool.get().await.db()?;
+            schema::restrict_state(&**client, role, &mut settings.enabled).await?;
+        }
         let timing = settings.timing;
         let packages = tokio::task::spawn_blocking(move || Packages::new(role, mode, settings))
             .await
@@ -167,7 +199,10 @@ impl Gateway {
             }
         }
         let executor = Uuid::now_v7().to_string();
+        // Lock holders still need independent connections for committed dispatch receipts.
+        let state_writers = writer_slots(pool.status().max_size);
         let g = Self(Arc::new(Inner {
+            state_writers,
             pool,
             role,
             mode,
@@ -314,8 +349,22 @@ impl Gateway {
         m: Material,
         cancel: Cancellation,
     ) -> Result<Vec<u8>, Status> {
+        let result = self.run_lease(lease, m, cancel).await;
+        // An abandoned owner must never keep receiving heartbeats for a stuck operation.
+        if result.is_err() {
+            self.retire().await?;
+        }
+        result
+    }
+
+    async fn run_lease(
+        &self,
+        mut lease: Lease,
+        m: Material,
+        cancel: Cancellation,
+    ) -> Result<Vec<u8>, Status> {
         let g = self.clone();
-        let outcome = async {
+        let outcome = 'run: {
             let digest = &m.context.package_sha256;
             // Screen the original callback even when later package or account checks fail.
             if let Some(raw) = m.input.callback() {
@@ -343,17 +392,17 @@ impl Gateway {
                     )?
                 {
                     self.0.events.alert("secret_leak");
-                    return Ok(Outcome::failure("secret_leak"));
+                    break 'run Outcome::failure("secret_leak");
                 }
             }
             if let Some(code) = retry_storage(|| self.availability(digest, lease.blocked)).await? {
-                return Ok(Outcome::failure(code));
+                break 'run Outcome::failure(code);
             }
             let Some(p) = self.cached_package(digest, false).await? else {
-                return Ok(Outcome::failure("package_unavailable"));
+                break 'run Outcome::failure("package_unavailable");
             };
             if let Some(code) = retry_storage(|| lease.select(self, digest)).await? {
-                return Ok(Outcome::failure(code));
+                break 'run Outcome::failure(code);
             }
             enum Operation {
                 V3(Arc<plugin_host::engine::Loaded>),
@@ -362,10 +411,10 @@ impl Gateway {
                     Box<plugin_host::abi::v4::Input>,
                 ),
             }
-            let operation = match &p {
+            let mut operation = match &p {
                 LoadedPackage::V3(loaded) => {
                     if let Some(failure) = m.unsupported_for(loaded.manifest().abi_version) {
-                        return Ok(failure);
+                        break 'run failure;
                     }
                     Operation::V3(loaded.clone())
                 }
@@ -374,12 +423,81 @@ impl Gateway {
                     Ok(input)
                 }) {
                     Ok(input) => Operation::V4(loaded.clone(), Box::new(input)),
-                    Err(code) => return Ok(Outcome::failure(code)),
+                    Err(code) => break 'run Outcome::failure(code),
                 },
             };
             let values = match retry_storage(|| self.bound_credentials(&m, &p)).await? {
                 Ok(v) => v,
-                Err(code) => return Ok(Outcome::failure(code)),
+                Err(code) => break 'run Outcome::failure(code),
+            };
+            let _writer_permit;
+            let mut writer_client;
+            let writer = if let Operation::V4(loaded, input) = &mut operation
+                && let Some(access) = crate::order_state::Access::for_input(
+                    self.0.role,
+                    &m.context.channel_account_id,
+                    &loaded.manifest().code,
+                    loaded.manifest().state.as_ref(),
+                    input,
+                ) {
+                let (bytes, writer) = if access.write {
+                    let deadline = cancel.deadline.expect("business RPC deadline");
+                    let Ok(permit) =
+                        tokio::time::timeout_at(deadline.into(), self.0.state_writers.acquire())
+                            .await
+                    else {
+                        break 'run Outcome::failure("cancelled");
+                    };
+                    _writer_permit = permit.expect("open semaphore");
+                    let locked = retry_storage!(deadline, {
+                        writer_client = None;
+                        async {
+                            let client = writer_client.insert(self.0.pool.get().await.db()?);
+                            let Some(w) =
+                                order_state::Writer::acquire(access.key.clone(), client, &cancel)
+                                    .await?
+                            else {
+                                return Ok(None);
+                            };
+                            let bytes = w.key.latest(&w.tx, &self.0.vault).await?;
+                            Ok(Some((w, bytes)))
+                        }
+                    });
+                    match order_state::state_read(locked) {
+                        Ok(Some((w, bytes))) => (bytes, Some(w)),
+                        Ok(None) => break 'run Outcome::failure("cancelled"),
+                        Err(_) if cancel.cancelled() => break 'run Outcome::failure("cancelled"),
+                        Err(code) => break 'run Outcome::failure(code),
+                    }
+                } else {
+                    let read = retry_storage(|| async {
+                        let client = self.0.pool.get().await.db()?;
+                        access.key.latest(&client, &self.0.vault).await
+                    })
+                    .await;
+                    match order_state::state_read(read) {
+                        Ok(bytes) => (bytes, None),
+                        Err(code) => {
+                            if let Some(raw) = m.input.callback() {
+                                lease.protect_callback(self, raw, None).await?;
+                            }
+                            break 'run Outcome::failure(code);
+                        }
+                    }
+                };
+                lease.wire = Arc::new(order_state::WireEvidence::new(
+                    bytes.as_deref(),
+                    access.write,
+                ));
+                if let Some(raw) = m.input.callback() {
+                    lease
+                        .protect_callback(self, raw, Some(&lease.wire.prior))
+                        .await?;
+                }
+                input.order_mut().expect("resolved order").state = bytes;
+                writer
+            } else {
+                None
             };
             let env = Arc::new(RuntimeEnvironment {
                 g: g.clone(),
@@ -404,18 +522,15 @@ impl Gateway {
             if let Some(status) = env.write_error.lock().unwrap().take() {
                 return Err(status);
             }
-            result
-        }
-        .await;
-        let result = match outcome {
-            Ok(out) => retry_storage(|| lease.finish(self, out.clone())).await,
-            Err(status) => Err(status),
+            let out = result?;
+            if let Some(w) = writer {
+                return lease
+                    .finish_transaction(self, w.tx, out, Some(&w.key))
+                    .await;
+            }
+            out
         };
-        // An abandoned owner must never keep receiving heartbeats for a stuck operation.
-        if result.is_err() {
-            self.retire().await?;
-        }
-        result
+        retry_storage(|| lease.finish(self, outcome.clone())).await
     }
     pub(crate) async fn retire(&self) -> Result<(), Status> {
         self.0
@@ -601,20 +716,7 @@ business!(
 pub(crate) async fn retry_storage<T, F: Future<Output = Result<T, Status>>>(
     mut operation: impl FnMut() -> F,
 ) -> Result<T, Status> {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let mut delay = Duration::from_millis(25);
-        loop {
-            match operation().await {
-                Err(e) if crate::db::retryable(&e) => {
-                    tokio::time::sleep(delay).await;
-                    delay = (delay * 2).min(Duration::from_millis(500));
-                }
-                result => return result,
-            }
-        }
-    })
-    .await
-    .map_err(|_| unavailable())?
+    retry_storage!(Instant::now() + Duration::from_secs(10), operation())
 }
 
 struct RuntimeEnvironment {

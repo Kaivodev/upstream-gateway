@@ -6,6 +6,8 @@ use tonic::Status;
 
 // An additive migration may record the oldest compatible binary schema version in
 // its row's integer min_reader column. An omitted or NULL value requires its own version.
+// Before promoting 003, give its (3, 2) history insert a single owner. The stable
+// runner inserts a row after each script and must preserve 003's min_reader.
 const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../migrations/001_gateway.sql")),
     (2, include_str!("../migrations/002_audit_times.sql")),
@@ -36,8 +38,25 @@ impl FromStr for AppRole {
 
 /// Apply the schema as its owner. Only the database settings and CA are needed.
 pub async fn migrate(path: &Path, app_role: Option<&AppRole>) -> anyhow::Result<i32> {
-    let pool = StartupConfig::migration_pool(path)?;
-    Ok(apply(&pool, app_role).await?)
+    migrate_with_draft(path, app_role, false).await
+}
+
+pub(crate) fn draft_enabled(mode: crate::Mode, requested: bool) -> Result<bool, Status> {
+    if requested && matches!(mode, crate::Mode::Production) {
+        return Err(Status::failed_precondition(
+            "--include-draft requires development mode",
+        ));
+    }
+    Ok(requested)
+}
+
+pub async fn migrate_with_draft(
+    path: &Path,
+    app_role: Option<&AppRole>,
+    include_draft: bool,
+) -> anyhow::Result<i32> {
+    let (pool, draft) = StartupConfig::migration_pool(path, include_draft)?;
+    Ok(apply_draft(&pool, app_role, draft).await?)
 }
 
 fn mismatch(actual: Option<i32>) -> Status {
@@ -72,6 +91,14 @@ pub(crate) async fn require_current(pool: &Pool) -> Result<(), Status> {
 }
 
 pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<i32, Status> {
+    apply_draft(pool, app_role, false).await
+}
+
+pub(crate) async fn apply_draft(
+    pool: &Pool,
+    app_role: Option<&AppRole>,
+    draft: bool,
+) -> Result<i32, Status> {
     let mut c = pool.get().await.db()?;
     let tx = c
         .build_transaction()
@@ -108,6 +135,13 @@ pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<i32
                 .db()?;
         }
     }
+    let mut installed = version.unwrap_or(0).max(VERSION);
+    if draft && installed < 3 {
+        tx.batch_execute(include_str!("../migrations/003_order_states.sql"))
+            .await
+            .db()?;
+        installed = 3;
+    }
     if let Some(AppRole(name)) = app_role {
         if tx
             .query_opt(
@@ -130,6 +164,13 @@ pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<i32
                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO "{name}";"#
         );
         tx.batch_execute(&grants).await.db()?;
+        if installed >= 3 && has_order_states(&*tx).await? {
+            tx.batch_execute(&format!(
+                r#"GRANT SELECT, INSERT ON order_states TO "{name}""#
+            ))
+            .await
+            .db()?;
+        }
         // A table added by a later migration must get an explicit grant decision
         // above. Fail the migration instead of failing the gateway at run time.
         let ungranted: Vec<String> = tx
@@ -154,5 +195,49 @@ pub(crate) async fn apply(pool: &Pool, app_role: Option<&AppRole>) -> Result<i32
         }
     }
     tx.commit().await.db()?;
-    Ok(version.unwrap_or(0).max(VERSION))
+    Ok(installed)
+}
+
+pub(crate) async fn has_order_states(
+    client: &impl tokio_postgres::GenericClient,
+) -> Result<bool, Status> {
+    Ok(client
+        .query_one(
+            "SELECT EXISTS (SELECT FROM gateway_migrations WHERE version=3)
+        AND EXISTS (SELECT 1 FROM (SELECT to_regclass(format('%I.order_states', current_schema())) AS oid) t
+                    WHERE has_table_privilege(t.oid, 'SELECT') AND has_table_privilege(t.oid, 'INSERT'))",
+            &[],
+        )
+        .await
+        .db()?
+        .get(0))
+}
+
+pub(crate) async fn restrict_state(
+    client: &impl tokio_postgres::GenericClient,
+    role: crate::Role,
+    enabled: &mut plugin_package::Enabled,
+) -> Result<(), Status> {
+    if enabled.contains("order.state@1")
+        && (role != crate::Role::Trade || !has_order_states(client).await?)
+    {
+        enabled.disable("order.state@1");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_migrations_leave_the_history_insert_to_the_runner() {
+        for (version, sql) in MIGRATIONS {
+            assert!(
+                !sql.to_ascii_lowercase()
+                    .contains("insert into gateway_migrations"),
+                "migration {version} and the stable runner both insert the history row"
+            );
+        }
+    }
 }
