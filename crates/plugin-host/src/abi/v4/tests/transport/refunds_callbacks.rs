@@ -201,8 +201,10 @@ fn policy_manifest(url: bool) -> Manifest {
     let cb = m.callback.as_mut().unwrap();
     if url {
         cb.routing = "url".into();
+        m.requires.push("callback.route-url@1".into());
     }
     cb.events.push("refund".into());
+    m.requires.push("callback.event-refund@1".into());
     cb.allow_query = true;
     cb.headers = vec!["x-receipt".into()];
     let a = cb.acks.get_mut("ok").unwrap();
@@ -1478,4 +1480,26 @@ fn callback_input_limits_and_original_secret_scan() {
         assert_eq!((out.steps, out.requests), (0, 0));
         err(out, Error::NotSent(want));
     }
+}
+
+#[test]
+fn nonstandard_callback_method_and_ack_reach_the_host() {
+    let mut state = state_rules();
+    let cb = rules(&mut state);
+    cb.methods = vec!["PATCH".into()];
+    cb.acks.get_mut("ok").unwrap().status = 409;
+    let mut request = raw();
+    request.method = "PATCH".into();
+    callbacks::inbound(&mut request, &state).unwrap();
+    let response = callbacks::route(
+        &state,
+        callback::Routing {
+            subjects: vec![],
+            ack: Some(ack()),
+        },
+    )
+    .unwrap();
+    assert!(
+        matches!(response, Outcome::Completed(Completed::Route { ack: Some(a), .. }) if a.status == 409)
+    );
 }

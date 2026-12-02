@@ -1,8 +1,6 @@
 mod common;
 use common::{payment, verification};
-use plugin_package::{
-    Code, Enabled, Manifest, Mode, Registry, Rejection, Risk, admit, json::canonical,
-};
+use plugin_package::{Code, Enabled, Mode, Registry, Rejection, Risk, admit, json::canonical};
 use serde_json::{Value, json};
 
 fn strings(names: &[&str]) -> Vec<String> {
@@ -77,7 +75,7 @@ fn parse_and_production_gates() {
         assert_eq!(
             admit(&canonical(&v), r, &e, Mode::Development).unwrap_err(),
             Rejection {
-                code: Code::CapabilityNotImplemented,
+                code: Code::CapabilityNotEnabled,
                 names
             }
         );
@@ -359,8 +357,8 @@ fn first_failure_and_every_offender_across_operations_and_requires() {
         Mode::Development,
     )
     .unwrap();
-    let result: Manifest = admit(&canonical(&v), &r, &explicit, Mode::Development).unwrap();
-    assert_eq!(result.code, "sample");
+    let result = admit(&canonical(&v), &r, &explicit, Mode::Development).unwrap();
+    assert_eq!(result.manifest().code, "sample");
     refusal(&v, &r, &explicit, Mode::Production, Code::AbiNotFrozen, &[]);
 
     let empty = registry(&[]);
@@ -466,5 +464,98 @@ fn operator_enablement_in_both_modes() {
             !format!("{:#}", Enabled::explicit(&r, &[invalid], mode).unwrap_err())
                 .contains("UNTRUSTED")
         );
+    }
+}
+
+#[test]
+fn large_resources_require_an_implemented_and_enabled_capability() {
+    let mut v = verification();
+    v["resource_class"] = json!("large");
+    let host = Registry::host();
+    let enabled =
+        Enabled::explicit(host, &strings(&["op.query_payment@1"]), Mode::Development).unwrap();
+    refusal(
+        &v,
+        host,
+        &enabled,
+        Mode::Development,
+        Code::CapabilityUndeclared,
+        &["resource.large@1"],
+    );
+    v["requires"] = json!(["resource.large@1"]);
+    refusal(
+        &v,
+        host,
+        &enabled,
+        Mode::Development,
+        Code::CapabilityNotImplemented,
+        &["resource.large@1"],
+    );
+    let r = registry(&[
+        cap("op.query_payment@1", "implemented", "R0"),
+        cap("resource.large@1", "implemented", "R3"),
+    ]);
+    refusal(
+        &v,
+        &r,
+        &enabled,
+        Mode::Development,
+        Code::CapabilityNotEnabled,
+        &["resource.large@1"],
+    );
+}
+
+#[test]
+fn admission_preserves_canonical_default_optional_and_ordered_members() {
+    let registry = Registry::host();
+    let enabled = Enabled::explicit(
+        registry,
+        &strings(&["op.query_payment@1"]),
+        Mode::Development,
+    )
+    .unwrap();
+    let check = |bytes: &[u8]| admit(bytes, registry, &enabled, Mode::Development);
+    let mut m = verification();
+    for optional in [None, Some(json!(128))] {
+        if let Some(value) = optional {
+            m["max_response_bytes"] = value;
+        }
+        let bytes = canonical(&m);
+        let admitted = check(&bytes).unwrap();
+        assert_eq!(admitted.original_bytes(), bytes);
+        assert_eq!(canonical(&json!(admitted.manifest().as_ref())), bytes);
+    }
+    for raw in [
+        serde_json::to_vec_pretty(&m).unwrap(),
+        {
+            let mut v = m.clone();
+            v.as_object_mut().unwrap().remove("critical");
+            canonical(&v)
+        },
+        {
+            let mut v = m.clone();
+            v["lazy_create"] = Value::Null;
+            canonical(&v)
+        },
+        {
+            let mut v = m.clone();
+            v.as_object_mut().unwrap().remove("version");
+            let text = String::from_utf8(canonical(&v)).unwrap();
+            format!("{{\"version\":\"1.0.0\",{}", &text[1..]).into_bytes()
+        },
+    ] {
+        assert_eq!(check(&raw).unwrap_err().code, Code::ManifestInvalid);
+    }
+}
+
+#[test]
+fn invalid_configuration_names_identify_the_offending_entry() {
+    let registry = Registry::host();
+    for (name, reason) in [("Invalid@1", "Invalid@1"), ("malformed\nvalue", "entry 2")] {
+        let message = Enabled::explicit(registry, &strings(&["abi.v3@1", name]), Mode::Development)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains(reason), "{message}");
+        assert!(!message.contains('\n'));
     }
 }

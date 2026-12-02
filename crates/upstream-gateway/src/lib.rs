@@ -47,6 +47,14 @@ pub enum Mode {
         allow_uncommitted: bool,
     },
 }
+impl From<Mode> for plugin_package::Mode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Production => Self::Production,
+            Mode::Development { .. } => Self::Development,
+        }
+    }
+}
 impl Mode {
     fn allow_http(self) -> bool {
         matches!(
@@ -71,6 +79,8 @@ impl Mode {
     }
 }
 
+mod check;
+pub use check::check;
 mod config;
 mod health;
 mod kms;

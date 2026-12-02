@@ -1256,13 +1256,10 @@ fn transport_deadline_is_capped_by_request_and_operation() {
 fn digest_manifest(steps: &[(&str, &str)]) -> Manifest {
     let mut m = serde_json::to_value(transport_manifest()).unwrap();
     m["credentials"] = json!({"password":"shared"});
-    m["requires"] = json!([
-        "crypto.digest@1",
-        "http.secret-header@1",
-        "http.secret-query@1",
-        "http.secret-form@1",
-        "http.secret-json@1"
-    ]);
+    m["requires"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("crypto.digest@1"));
     let placements = m["secret_placements"].as_array_mut().unwrap();
     for p in placements.iter_mut() {
         p["credential"] = json!("password");

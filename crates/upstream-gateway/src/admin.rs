@@ -1,4 +1,6 @@
 mod host_info;
+pub(crate) mod package;
+use package::{LoadedPackage, Material, Packages};
 
 use crate::{
     Gateway, VerifiedCaller,
@@ -12,7 +14,6 @@ use crate::{
 };
 use deadpool_postgres::Pool;
 use plugin_host::{
-    engine::{Host, Loaded},
     package::{Manifest, Package, hex},
     replay::Replay,
 };
@@ -37,16 +38,12 @@ fn digest(d: &[u8]) -> Result<(), Status> {
     }
 }
 pub(crate) const COMPONENT_BYTES: usize = 4 << 20;
-fn unpack(v: &PluginPackage) -> Result<Package, Status> {
+fn unpack_v3(v: &PluginPackage, manifest: Manifest) -> Result<Package, Status> {
     if v.encoded_len() > MESSAGE_LIMIT
         || v.plugin_wasm.is_empty()
         || v.plugin_wasm.len() > COMPONENT_BYTES
     {
-        return Err(precondition());
-    }
-    let manifest = Manifest::parse(&v.manifest_json).map_err(|_| precondition())?;
-    if plugin_host::json::canonical(&serde_json::json!(manifest)) != v.manifest_json {
-        return Err(precondition());
+        return Err(Status::failed_precondition("component_size"));
     }
     let fixtures = v
         .fixtures
@@ -54,16 +51,17 @@ fn unpack(v: &PluginPackage) -> Result<Package, Status> {
         .map(|f| (f.path.clone(), f.content.clone()))
         .collect::<BTreeMap<_, _>>();
     if fixtures.len() != v.fixtures.len() {
-        return Err(precondition());
+        return Err(Status::failed_precondition("replay_failed"));
     }
     let p = Package {
         manifest,
         wasm: v.plugin_wasm.clone(),
         fixtures,
     };
-    p.validate_fixtures().map_err(|_| precondition())?;
+    p.validate_fixtures()
+        .map_err(|_| Status::failed_precondition("replay_failed"))?;
     if p.hash() != hex(&v.package_sha256) {
-        return Err(precondition());
+        return Err(Status::failed_precondition("package_digest_mismatch"));
     }
     Ok(p)
 }
@@ -107,7 +105,7 @@ fn credential_material(
 }
 
 impl Gateway {
-    fn cache_registered(&self, digest: Vec<u8>, loaded: Arc<Loaded>) {
+    fn cache_registered(&self, digest: Vec<u8>, loaded: LoadedPackage) {
         self.0
             .cache
             .write()
@@ -115,42 +113,15 @@ impl Gateway {
             .insert(digest, PackageState::Loaded(loaded));
     }
 
-    async fn replay_material(&self, v: PluginPackage) -> Result<(Package, PackageDigests), Status> {
-        digest(&v.package_sha256)?;
-        let role = self.0.role;
-        let mode = self.0.mode;
-        tokio::task::spawn_blocking(move || {
-            let p = unpack(&v)?;
-            p.manifest
-                .validate_toolchain()
-                .map_err(|_| precondition())?;
-            if p.manifest.r#type != role.world()
-                || !mode.allow_uncommitted() && p.manifest.build.source_commit == "uncommitted"
-            {
-                return Err(precondition());
-            }
-            let report = Replay::new(&p)
-                .and_then(|r| r.run())
-                .map_err(|_| precondition())?;
-            if report["passed"] != true {
-                return Err(precondition());
-            }
-            let fixture_hash = p.fixture_hash();
-            let fixtures_sha256 = (0..64)
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&fixture_hash[i..i + 2], 16).unwrap())
-                .collect();
-            Ok((
-                p,
-                PackageDigests {
-                    package_sha256: v.package_sha256,
-                    fixtures_sha256,
-                    regression_report_sha256: hash(&plugin_host::json::canonical(&report)),
-                },
-            ))
-        })
-        .await
-        .map_err(|_| precondition())?
+    async fn replay_material(
+        &self,
+        wire: Arc<PluginPackage>,
+    ) -> Result<(Material, PackageDescriptor, PackageDigests), Status> {
+        digest(&wire.package_sha256)?;
+        let packages = self.0.packages.clone();
+        tokio::task::spawn_blocking(move || packages.replay(&wire))
+            .await
+            .map_err(|_| Status::failed_precondition("host_service"))?
     }
     pub async fn replay_package(
         &self,
@@ -159,10 +130,10 @@ impl Gateway {
     ) -> Result<ReplayPackageResponse, Status> {
         self.authorize(&caller, false)?;
         crate::wire::check_size(&r)?;
-        let (_, digests) = self.replay_material(required(r.package)?).await?;
+        let (_, descriptor, digests) = self.replay_material(Arc::new(required(r.package)?)).await?;
         Ok(ReplayPackageResponse {
             digests: Some(digests),
-            descriptor: None,
+            descriptor: Some(descriptor),
         })
     }
     pub async fn register_package(
@@ -207,13 +178,15 @@ impl Gateway {
             let old = db::command(&tx, caller, name, key, &binding).await?;
             tx.commit().await.db()?;
             if let Some(old) = old {
+                self.0.packages.manifest(&v.manifest_json)?;
                 return decoded(&old);
             }
         }
         let blob = v.encode_to_vec();
-        let (package, actual) = self.replay_material(v).await?;
+        let wire = Arc::new(v);
+        let (package, descriptor, actual) = self.replay_material(wire.clone()).await?;
         if actual != approved {
-            return Err(precondition());
+            return Err(Status::failed_precondition("package_digest_mismatch"));
         }
         let digest = &actual.package_sha256;
         {
@@ -227,8 +200,8 @@ impl Gateway {
              VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
                 &[
                     &digest,
-                    &package.manifest.code,
-                    &package.manifest.version,
+                    &descriptor.code,
+                    &descriptor.version,
                     &blob,
                     &publication.encode_to_vec(),
                     &immutable,
@@ -245,11 +218,10 @@ impl Gateway {
             }
             tx.commit().await.db()?;
         }
-        let host = self.0.host.clone();
-        let loaded = tokio::task::spawn_blocking(move || host.load(&package))
+        let packages = self.0.packages.clone();
+        let loaded = tokio::task::spawn_blocking(move || packages.load(&package, &wire))
             .await
-            .map_err(|_| precondition())?
-            .map_err(|_| precondition())?;
+            .map_err(|_| precondition())??;
         let mut c = self.0.pool.get().await.db()?;
         let tx = c.transaction().await.db()?;
         if let Some(old) = db::command(&tx, caller, name, key, &binding).await? {
@@ -431,7 +403,8 @@ impl Gateway {
     }
     pub(crate) async fn load_package(
         pool: &Pool,
-        host: &Arc<Host>,
+        packages: &Arc<Packages>,
+        events: &dyn crate::Events,
         digest: &[u8],
         retry_reads: bool,
     ) -> Result<Option<PackageState>, Status> {
@@ -453,35 +426,48 @@ impl Gateway {
             read().await?
         };
         let Some(row) = row else { return Ok(None) };
-        let digest = digest.to_vec();
-        let host = host.clone();
+        let expected = digest.to_vec();
+        let packages = packages.clone();
         let loaded = tokio::task::spawn_blocking(move || {
-            let wire = PluginPackage::decode(row.try_get::<_, &[u8]>(0).ok()?).ok()?;
-            if wire.package_sha256 != digest {
-                return None;
+            let wire =
+                PluginPackage::decode(row.try_get::<_, &[u8]>(0).map_err(|_| precondition())?)
+                    .map_err(|_| precondition())?;
+            if wire.package_sha256 != expected {
+                return Err(precondition());
             }
-            host.load(&unpack(&wire).ok()?).ok()
+            let material = packages.unpack(&wire)?;
+            packages.load(&material, &wire)
         })
-        .await
-        .ok()
-        .flatten();
-        Ok(Some(
-            loaded.map_or(PackageState::Unavailable, PackageState::Loaded),
-        ))
+        .await;
+        Ok(Some(match loaded {
+            Ok(Ok(p)) => PackageState::Loaded(p),
+            Ok(Err(reason)) => {
+                events.package_rejected(&hex(digest), reason.message());
+                PackageState::Unavailable
+            }
+            Err(_) => PackageState::Unavailable,
+        }))
     }
 
     pub(crate) async fn cached_package(
         &self,
         digest: &[u8],
         retry: bool,
-    ) -> Result<Option<Arc<Loaded>>, Status> {
+    ) -> Result<Option<LoadedPackage>, Status> {
         match self.0.cache.read().unwrap().get(digest) {
             Some(PackageState::Loaded(p)) => return Ok(Some(p.clone())),
             Some(PackageState::Unavailable) if !retry => return Ok(None),
             None if retry => return Ok(None),
             _ => (),
         }
-        let state = Self::load_package(&self.0.pool, &self.0.host, digest, !retry).await?;
+        let state = Self::load_package(
+            &self.0.pool,
+            &self.0.packages,
+            self.0.events.as_ref(),
+            digest,
+            !retry,
+        )
+        .await?;
         Ok(self.cache_read(digest, state, retry))
     }
 
@@ -490,7 +476,7 @@ impl Gateway {
         digest: &[u8],
         state: Option<PackageState>,
         retry: bool,
-    ) -> Option<Arc<Loaded>> {
+    ) -> Option<LoadedPackage> {
         let mut cache = self.0.cache.write().unwrap();
         // Registration may have installed a working component while this read was in flight.
         if let Some(PackageState::Loaded(p)) = cache.get(digest) {
@@ -604,5 +590,31 @@ mod tests {
                 tonic::Code::InvalidArgument
             );
         }
+    }
+
+    #[test]
+    fn frozen_descriptor_only_projects_legacy_fields() {
+        let m: Manifest = serde_json::from_value(serde_json::json!({
+            "abi_version":3,"type":"payment","code":"test","version":"1.0.0","capabilities":["query_payment","route_callback"],
+            "secrets":{"key":"shared"},"public_keys":[],"domains":[],"config":{},
+            "callback":{"methods":["POST"],"allow_query":false,"content_types":["application/json"],"ack_status":200,"ack_content_type":"text/plain","ack_body":""},
+            "build":{"rust_version":"1.99.1","target":"wasm32-unknown-unknown","wasm_tools_version":"1.263.0","source_commit":"a".repeat(40),"source_tree_sha256":"b".repeat(64)}
+        })).unwrap();
+        assert_eq!(
+            package::v3_descriptor(&m),
+            PackageDescriptor {
+                abi_version: 3,
+                r#type: "payment".into(),
+                code: "test".into(),
+                version: "1.0.0".into(),
+                credentials: vec![CredentialKind {
+                    name: "key".into(),
+                    kind: String::new()
+                }],
+                operations: m.capabilities.clone(),
+                callback_headers: vec!["content-type".into(), "x-signature".into()],
+                ..Default::default()
+            }
+        );
     }
 }

@@ -65,7 +65,7 @@ pub(crate) mod execute;
 mod http;
 mod identifiers;
 mod measure;
-pub(crate) mod replay;
+pub mod replay;
 mod results;
 mod scan;
 type Check<T> = Result<T, &'static str>;

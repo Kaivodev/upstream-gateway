@@ -2,7 +2,7 @@ use crate::{Mode, Role, egress::ProxyAddress, kms::KmsConfig};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{File, OpenOptions},
     io::{self, Read},
     net::SocketAddr,
@@ -106,9 +106,26 @@ fn valid_namespace(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+pub(crate) struct RuntimeSettings {
+    pub enabled: plugin_package::Enabled,
+    pub development_hosts: BTreeSet<String>,
+    pub timing: Timing,
+}
+impl Default for RuntimeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: plugin_package::Enabled::default_for(plugin_package::Registry::host()),
+            development_hosts: Default::default(),
+            timing: Default::default(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Config {
+    #[serde(skip)]
+    pub runtime: RuntimeSettings,
     pub role: Role,
     pub listen: SocketAddr,
     pub allowed_peers: Vec<String>,
@@ -130,6 +147,9 @@ pub(crate) struct Config {
 #[derive(Deserialize)]
 pub(crate) struct StartupConfig {
     mode: String,
+    enabled_capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    development_hosts: BTreeSet<String>,
     #[serde(default)]
     pub migrate_on_start: bool,
     database_url_env: String,
@@ -268,6 +288,19 @@ impl Config {
             "invalid executor timing"
         );
         let mode = c.startup.mode()?;
+        ensure!(
+            !matches!(mode, Mode::Production) || c.startup.development_hosts.is_empty(),
+            "development_hosts requires development mode"
+        );
+        let registry = plugin_package::Registry::host();
+        c.runtime = RuntimeSettings {
+            enabled: match &c.startup.enabled_capabilities {
+                Some(names) => plugin_package::Enabled::explicit(registry, names, mode.into())?,
+                None => plugin_package::Enabled::default_for(registry),
+            },
+            development_hosts: std::mem::take(&mut c.startup.development_hosts),
+            timing: c.timing,
+        };
         match mode {
             Mode::Development { .. } => ensure!(
                 c.local_kek_file.is_some() != c.kms.is_some(),
@@ -590,5 +623,80 @@ mod tests {
         );
         assert!(valid_service("a") && valid_service(&format!("a{}", "_".repeat(63))));
         assert!(valid_namespace("0") && valid_namespace(&"x".repeat(63)));
+    }
+
+    #[test]
+    fn configuration_validates_capabilities_and_development_hosts_before_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let parse = |extra: &str, production: bool| {
+            let mut text = format!("{extra}\n{TEMPLATE}");
+            if production {
+                text = text
+                    .replace("mode = \"development\"", "mode = \"production\"")
+                    .replace("migrate_on_start = true", "migrate_on_start = false");
+            }
+            std::fs::write(&path, text).unwrap();
+            Config::read(&path)
+        };
+        assert!(
+            parse("", false)
+                .unwrap()
+                .0
+                .runtime
+                .enabled
+                .contains("abi.v3@1")
+        );
+        assert!(
+            !parse("enabled_capabilities=[]", false)
+                .unwrap()
+                .0
+                .runtime
+                .enabled
+                .contains("abi.v3@1")
+        );
+        let runtime = parse(
+            "enabled_capabilities=['op.query_payment@1']\ndevelopment_hosts=['localhost:9876']",
+            false,
+        )
+        .unwrap()
+        .0
+        .runtime;
+        assert!(runtime.enabled.contains("op.query_payment@1"));
+        assert!(!runtime.enabled.contains("abi.v3@1"));
+        assert_eq!(
+            runtime.development_hosts,
+            BTreeSet::from(["localhost:9876".to_string()])
+        );
+        for (option, production, reason) in [
+            (
+                "enabled_capabilities=['op.unknown@1']",
+                false,
+                "op.unknown@1",
+            ),
+            (
+                "enabled_capabilities=['order.state@1']",
+                false,
+                "order.state@1",
+            ),
+            (
+                "enabled_capabilities=['op.create_refund@1']",
+                true,
+                "unreviewed capability: op.create_refund@1",
+            ),
+            (
+                "development_hosts=['localhost:9876']",
+                true,
+                "development_hosts",
+            ),
+        ] {
+            assert!(
+                parse(option, production)
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains(reason)
+            );
+        }
     }
 }

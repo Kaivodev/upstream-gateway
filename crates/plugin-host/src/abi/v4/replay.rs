@@ -1,5 +1,4 @@
 //! Offline S3g registration evidence. The only transport is the sample recorder.
-#![allow(dead_code)] // Registration and CLI consumers arrive in S3h and S4.
 use super::{
     Config, Loaded,
     execute::{Completed, Execution, Outcome},
@@ -15,7 +14,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use base64::prelude::*;
 use codec::Codec;
-use plugin_package::{Manifest, fixtures_sha256, json::canonical};
+use plugin_package::{Admitted, Manifest, fixtures_sha256, json::canonical};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -38,7 +37,7 @@ fn contains_marker(b: &[u8]) -> bool {
     memchr::memmem::find(b, b"{{slot:").is_some()
 }
 
-pub(crate) struct Replay {
+pub struct Replay {
     #[cfg(test)]
     configure_state: Option<fn(&mut State)>,
     host: Host,
@@ -46,25 +45,25 @@ pub(crate) struct Replay {
     fixtures: String,
     cases: BTreeMap<String, (String, sample::Sample)>,
 }
-pub(crate) struct Report {
+pub struct Report {
     bytes: Vec<u8>,
     passed: bool,
     package: String,
     fixtures: String,
 }
-pub(crate) struct Digests {
+pub struct Digests {
     pub package: String,
     pub fixtures: String,
     pub report: String,
 }
 impl Report {
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
-    pub(crate) fn passed(&self) -> bool {
+    pub fn passed(&self) -> bool {
         self.passed
     }
-    pub(crate) fn digests(&self) -> Option<Digests> {
+    pub fn digests(&self) -> Option<Digests> {
         self.passed.then(|| Digests {
             package: self.package.clone(),
             fixtures: self.fixtures.clone(),
@@ -73,11 +72,23 @@ impl Report {
     }
 }
 impl Replay {
-    pub(crate) fn new(
-        manifest: Manifest,
+    pub fn new(
+        admitted: &Admitted,
         wasm: &[u8],
         samples: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Self> {
+        let host = Host::new(Options::replay(&admitted.manifest().r#type))?;
+        Self::with_host(host, admitted, wasm, samples)
+    }
+
+    pub fn with_host(
+        host: Host,
+        admitted: &Admitted,
+        wasm: &[u8],
+        samples: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Self> {
+        let loaded = host.load_v4(admitted, wasm)?;
+        let manifest = admitted.manifest();
         let mut cases = BTreeMap::new();
         let mut names = BTreeSet::new();
         for (path, raw) in samples {
@@ -85,12 +96,12 @@ impl Replay {
                 !contains_marker(path.as_bytes()),
                 "slot marker in sample path"
             );
-            let f = sample::Sample::parse(raw, &manifest)
+            let f = sample::Sample::parse(raw, manifest)
                 .with_context(|| format!("invalid sample {path}"))?;
             ensure!(names.insert(f.name.clone()), "duplicate sample name");
             cases.insert(path.clone(), (digest(raw), f));
         }
-        for (op, scenarios) in sample::operations(&manifest) {
+        for (op, scenarios) in sample::operations(manifest) {
             for s in scenarios {
                 ensure!(
                     names.contains(&format!("{op}/{s}")),
@@ -98,10 +109,6 @@ impl Replay {
                 );
             }
         }
-        let host = Host::new(Options::replay(&manifest.r#type))?;
-        let loaded = host
-            .load_v4(Arc::new(manifest), wasm)
-            .map_err(|e| anyhow::anyhow!("component load failed: {}", e.code))?;
         Ok(Self {
             #[cfg(test)]
             configure_state: None,
@@ -111,7 +118,7 @@ impl Replay {
             cases,
         })
     }
-    pub(crate) fn run(&self) -> Result<Report> {
+    pub fn run(&self) -> Result<Report> {
         let mut keys = keys::RunKeys::default();
         let mut cases = Vec::new();
         let mut passed = true;

@@ -545,6 +545,29 @@ impl Suite {
         Ok(self.start_with(Default::default()).await?)
     }
     async fn start_with(&self, timing: config::Timing) -> Result<Gateway, tonic::Status> {
+        self.start_with_settings(config::RuntimeSettings {
+            timing,
+            ..Default::default()
+        })
+        .await
+    }
+    async fn start_with_caps(&self, caps: &[&str]) -> Result<Gateway, tonic::Status> {
+        let enabled = plugin_package::Enabled::explicit(
+            plugin_package::Registry::host(),
+            &caps.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            self.g.0.mode.into(),
+        )
+        .unwrap();
+        self.start_with_settings(config::RuntimeSettings {
+            enabled,
+            ..Default::default()
+        })
+        .await
+    }
+    async fn start_with_settings(
+        &self,
+        settings: config::RuntimeSettings,
+    ) -> Result<Gateway, tonic::Status> {
         Gateway::initialize(
             self.pool.clone(),
             self.g.0.role,
@@ -552,7 +575,7 @@ impl Suite {
             self.kms.clone(),
             self.up.clone(),
             self.events.clone(),
-            timing,
+            settings,
         )
         .await
     }
@@ -1959,7 +1982,7 @@ async fn historical_toolchain_loads_but_cannot_be_admitted() -> Result<()> {
         let register = g.register_package(s.caller(), reg).await.unwrap_err();
         for status in [replay, register] {
             assert_eq!(status.code(), Code::FailedPrecondition);
-            assert_eq!(status.message(), "package admission failed");
+            assert_eq!(status.message(), "manifest_invalid");
         }
         Ok(())
     })
@@ -2044,7 +2067,9 @@ async fn registration_wins_over_an_in_flight_bad_read() -> Result<()> {
         // A retry and an on-demand load both read the bad row before registration commits.
         let mut stale = Vec::new();
         for retry in [true, false] {
-            let state = Gateway::load_package(&s.pool, &g.0.host, digest, false).await?;
+            let state =
+                Gateway::load_package(&s.pool, &g.0.packages, g.0.events.as_ref(), digest, false)
+                    .await?;
             assert!(matches!(state, Some(service::PackageState::Unavailable)));
             stale.push((retry, state));
         }
@@ -2106,4 +2131,146 @@ async fn selected_v3_rejects_before_credentials_and_journals_the_result() -> Res
         Ok(())
     })
     .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn registered_v4_reloads_and_stops_before_credentials_and_dispatch() -> Result<()> {
+    use crate::tests::v4::{CAPS, package};
+    schema(Role::Trade, |s| async move {
+        let pkg = package();
+        let g = s.start_with_caps(CAPS).await?;
+        let publication = publish(&g, &pkg, "publish-v4").await?;
+        let ready = [
+            (s.pkg.package_sha256.as_slice(), true),
+            (pkg.package_sha256.as_slice(), true),
+        ];
+        let before = package_snapshot(&s.pool, "packages", &ready).await?;
+        // Even a metadata SELECT on credentials would now fail the operation.
+        s.pool
+            .get()
+            .await?
+            .batch_execute("ALTER TABLE credentials RENAME TO hidden_credentials")
+            .await?;
+        for g in [g, s.start_with_caps(CAPS).await?] {
+            let mut req = s.query(&uid());
+            req.context.as_mut().unwrap().package_sha256 = pkg.package_sha256.clone();
+            let reads = s.kms.credential_reads.load(Ordering::SeqCst);
+            not_sent(
+                g.query_payment(s.caller(), req).await?.execution,
+                "package_unavailable",
+            );
+            let mut ctx = s.ctx(&uid()).unwrap();
+            ctx.package_sha256 = pkg.package_sha256.clone();
+            let route = g
+                .route_callback(
+                    s.caller(),
+                    RouteCallbackRequest {
+                        context: Some(ctx),
+                        input: Some(s.raw()),
+                    },
+                )
+                .await?;
+            not_sent(route.execution, "package_unavailable");
+            assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), reads);
+            assert_eq!(s.up.opens.load(Ordering::SeqCst), 0);
+            assert!(matches!(
+                g.0.cache.read().unwrap().get(&pkg.package_sha256),
+                Some(service::PackageState::Loaded(
+                    admin::package::LoadedPackage::V4(_)
+                ))
+            ));
+        }
+        let narrowed = s.restart().await?;
+        let refused = narrowed
+            .register_package(s.caller(), publication)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+        assert!(refused.message().contains("capability_not_enabled"));
+        narrowed.retry_packages().await;
+        assert!(matches!(
+            narrowed.0.cache.read().unwrap().get(&pkg.package_sha256),
+            Some(service::PackageState::Unavailable)
+        ));
+        assert_eq!(before, package_snapshot(&s.pool, "packages", &ready).await?);
+        let production = Arc::new(admin::package::Packages::new(
+            Role::Trade,
+            Mode::Production,
+            Default::default(),
+        )?);
+        let state = Gateway::load_package(
+            &s.pool,
+            &production,
+            s.events.as_ref(),
+            &pkg.package_sha256,
+            false,
+        )
+        .await?;
+        assert!(matches!(state, Some(service::PackageState::Unavailable)));
+        assert!(
+            s.events
+                .logs
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("abi_not_frozen"))
+        );
+        assert_eq!(before, package_snapshot(&s.pool, "packages", &ready).await?);
+        let logs = s.events.logs.lock().unwrap();
+        assert!(
+            logs.iter()
+                .filter(|l| l.contains("capability_not_enabled") && l.contains("create.offline@1"))
+                .count()
+                >= 2
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn predeploy_check_reads_only_unrevoked_registrations_without_writes() -> Result<()> {
+    use crate::tests::v4::{CAPS, package};
+    schema(Role::Trade, |s| async move {
+        let v4 = package();
+        publish(&s.start_with_caps(CAPS).await?, &v4, "check-v4").await?;
+        let enabled = plugin_package::Enabled::explicit(
+            plugin_package::Registry::host(), &[], plugin_package::Mode::Production,
+        )?;
+        // A read-write transaction sees no packages through this view, even if it only issues SELECT.
+        let client = s.pool.get().await?;
+        client.batch_execute(
+            "ALTER TABLE packages RENAME TO stored_packages;
+             CREATE VIEW packages AS SELECT * FROM stored_packages WHERE current_setting('transaction_read_only') = 'on'",
+        ).await?;
+        let ready = [(s.pkg.package_sha256.as_slice(), true), (v4.package_sha256.as_slice(), true)];
+        let before = package_snapshot(&s.pool, "stored_packages", &ready).await?;
+        let inspect = || crate::check::rejections(&s.pool, Role::Trade, Mode::Production, &enabled);
+        let v3_line = format!("{} sim_form_md5 {} 3 capability_not_enabled: abi.v3@1",
+            hex(&s.pkg.package_sha256), plugin_host::package::Manifest::parse(&s.pkg.manifest_json)?.version);
+        let v4_line = format!("{} offline_probe 1.0.0 4 abi_not_frozen", hex(&v4.package_sha256));
+        let mut expected = [v3_line.clone(), v4_line.clone()];
+        expected.sort();
+        assert_eq!(inspect().await?, expected);
+        assert_eq!(package_snapshot(&s.pool, "stored_packages", &ready).await?, before);
+        // Startup skips a registration that never completed, so the check skips it too.
+        let set_ready = |ready: bool| {
+            let digest = v4.package_sha256.clone();
+            let pool = s.pool.clone();
+            async move {
+                pool.get().await?.execute(
+                    "UPDATE stored_packages SET ready=$2 WHERE digest=$1", &[&digest, &ready],
+                ).await?;
+                anyhow::Ok(())
+            }
+        };
+        set_ready(false).await?;
+        assert_eq!(inspect().await?, [v3_line]);
+        set_ready(true).await?;
+        s.revoke().await?;
+        assert_eq!(inspect().await?, [v4_line]);
+        Ok(())
+    }).await
 }

@@ -42,8 +42,21 @@ fn operation_sets_and_cache() {
     // This host is private because the test deliberately poisons its cache lock.
     let h = Host::new(Options::production("payment")).unwrap();
     for op in ALL {
-        let bytes = dummy(WIT, &format!("export {};", op.replace('_', "-")));
-        load(&h, manifest("payment", &[op], "standard"), &bytes).unwrap();
+        let ops: &[&str] = if *op == "create_refund" {
+            &["create_refund", "query_refund"]
+        } else {
+            std::slice::from_ref(op)
+        };
+        let exports = ops
+            .iter()
+            .map(|op| format!("export {};", op.replace('_', "-")))
+            .collect::<String>();
+        load(
+            &h,
+            manifest("payment", ops, "standard"),
+            &dummy(WIT, &exports),
+        )
+        .unwrap();
     }
     let exports = ALL
         .iter()
@@ -66,18 +79,18 @@ fn operation_sets_and_cache() {
 #[test]
 fn cache_keys_include_component_bytes() {
     let h = Host::new(Options::production("payment")).unwrap();
-    let m = Arc::new(manifest("payment", &["query_payment"], "standard"));
-    let raw = canonical(&serde_json::to_value(m.as_ref()).unwrap());
+    let m = admitted(manifest("payment", &["query_payment"], "standard")).unwrap();
+    let raw = m.original_bytes();
     let first = dummy(WIT, "export query-payment;");
     let second = dummy(WIT, "import runtime; export query-payment;");
-    let a = h.load_v4(m.clone(), &first).unwrap();
-    let b = h.load_v4(m.clone(), &second).unwrap();
-    assert!(std::ptr::eq(b.manifest(), m.as_ref()));
-    assert_eq!(a.digest(), plugin_package::package_sha256(&raw, &first));
-    assert_eq!(b.digest(), plugin_package::package_sha256(&raw, &second));
+    let a = h.load_v4(&m, &first).unwrap();
+    let b = h.load_v4(&m, &second).unwrap();
+    assert!(std::ptr::eq(b.manifest(), m.manifest().as_ref()));
+    assert_eq!(a.digest(), plugin_package::package_sha256(raw, &first));
+    assert_eq!(b.digest(), plugin_package::package_sha256(raw, &second));
     assert_ne!(a.digest(), b.digest());
     assert!(!Arc::ptr_eq(&a, &b));
-    assert!(Arc::ptr_eq(&b, &h.load_v4(m, &second).unwrap()));
+    assert!(Arc::ptr_eq(&b, &h.load_v4(&m, &second).unwrap()));
 }
 
 #[test]

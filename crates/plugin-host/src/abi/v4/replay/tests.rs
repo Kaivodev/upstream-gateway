@@ -1,4 +1,4 @@
-use super::super::tests::{crypto_probe, manifest};
+use super::super::tests::{admitted, crypto_probe, manifest};
 use super::*;
 const OPS: &[&str] = &["query_payment", "callback"];
 const MARK: &str = "TEST_SIGNATURE_REGENERATED_AT_REPLAY";
@@ -18,6 +18,8 @@ pub(super) fn config_manifest() -> Manifest {
         json!({"shared":"shared","other":"shared","sign":"rsa-private","verify":"rsa-public-set"});
     v["secret_placements"] = json!([{"in":"header","name":"authorization","credential":"shared"}]);
     v["requires"] = json!([
+        "callback.route-content@1",
+        "callback.event-payment@1",
         "crypto.hmac@1",
         "crypto.digest@1",
         "crypto.rsa-sign@1",
@@ -232,7 +234,7 @@ fn samples() -> BTreeMap<String, Vec<u8>> {
     fs
 }
 fn replay(fs: &BTreeMap<String, Vec<u8>>) -> Replay {
-    Replay::new(config_manifest(), crypto_probe(), fs).unwrap()
+    Replay::new(&admitted(config_manifest()).unwrap(), crypto_probe(), fs).unwrap()
 }
 #[test]
 fn fresh_keys_identical_evidence_and_digest_contract() {
@@ -458,17 +460,23 @@ fn required_scenarios_removed_individually() {
         let mut one = fs.clone();
         one.remove(path);
         assert_eq!(
-            Replay::new(manifest(), &[], &one)
-                .err()
-                .unwrap()
-                .to_string(),
+            Replay::new(
+                &admitted(manifest()).unwrap(),
+                super::super::tests::probe(),
+                &one
+            )
+            .err()
+            .unwrap()
+            .to_string(),
             format!("missing required case {path}")
         );
     }
     // Exercise the remaining completed variants with the full component.
     let mut m = manifest();
+    m.requires.push("create.offline@1".into());
     m.offline_operations = Some(vec!["create_payment".into()]);
     m.config = super::super::tests::transport_manifest().config;
+    m.requires.push("callback.event-refund@1".into());
     m.callback.as_mut().unwrap().events.push("refund".into());
     let mut extra_cases = fs.clone();
     let money = raw_order()["money"].clone();
@@ -530,7 +538,12 @@ fn required_scenarios_removed_individually() {
         extra_cases.insert(path.clone(), canonical(&f));
         wanted.insert(path);
     }
-    let mut replay = Replay::new(m, super::super::tests::probe(), &extra_cases).unwrap();
+    let mut replay = Replay::new(
+        &admitted(m).unwrap(),
+        super::super::tests::probe(),
+        &extra_cases,
+    )
+    .unwrap();
     replay.cases.retain(|path, _| wanted.contains(path));
     let report = replay.run().unwrap();
     assert!(
@@ -539,14 +552,19 @@ fn required_scenarios_removed_individually() {
         String::from_utf8(report.bytes).unwrap()
     );
     let mut m = manifest();
+    m.requires.push("create.offline@1".into());
     m.offline_operations = Some(vec!["create_payment".into()]);
+    m.requires.push("callback.route-url@1".into());
     m.callback.as_mut().unwrap().routing = "url".into();
     fs.retain(|p, _| {
         !p.starts_with("route_callback/")
             && (!p.starts_with("create_payment/") || p.ends_with("/success"))
     });
     assert_eq!(
-        Replay::new(m, &[], &fs).err().unwrap().to_string(),
+        Replay::new(&admitted(m).unwrap(), &[], &fs)
+            .err()
+            .unwrap()
+            .to_string(),
         "component load failed: component_size"
     );
 }
@@ -744,7 +762,7 @@ fn sample_contract_rejects_invalid_members_and_expectations() {
     let mut fs = samples();
     fs.insert("dup".into(), fs["query_payment/timeout.json"].clone());
     assert_eq!(
-        Replay::new(config_manifest(), &[], &fs)
+        Replay::new(&admitted(config_manifest()).unwrap(), crypto_probe(), &fs)
             .err()
             .unwrap()
             .to_string(),
@@ -1215,7 +1233,7 @@ fn invalid_container_forms_and_slot_limits() {
     for path in ["{{slot:0}}", "a/{{slot:1}}.json"] {
         let one = BTreeMap::from([(path.into(), canonical(&f))]);
         assert_eq!(
-            Replay::new(config_manifest(), &[], &one)
+            Replay::new(&admitted(config_manifest()).unwrap(), crypto_probe(), &one)
                 .err()
                 .unwrap()
                 .to_string(),
@@ -1375,7 +1393,7 @@ fn records_the_configured_base_and_only_validated_requests() {
     invalid["exchanges"] = json!([]);
     invalid["unplaced_signatures"] = json!([1, 2, 3]);
     fs.insert("empty".into(), canonical(&invalid));
-    let mut replay = Replay::new(m, crypto_probe(), &fs).unwrap();
+    let mut replay = Replay::new(&admitted(m).unwrap(), crypto_probe(), &fs).unwrap();
     replay
         .cases
         .retain(|p, _| !p.contains('/') || p == "query_payment/success.json");

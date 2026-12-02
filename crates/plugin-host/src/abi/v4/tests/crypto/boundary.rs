@@ -68,7 +68,7 @@ fn all_imports_count_and_check_route_and_deadlines() {
 
 fn probe_manifest() -> Manifest {
     let mut m = manifest("payment", &["query_payment", "callback"], "large");
-    m.requires = CAPS.map(str::to_owned).to_vec();
+    m.requires.extend(CAPS.map(str::to_owned));
     m.credentials = [
         ("sign".into(), "rsa-private".into()),
         ("verify".into(), "rsa-public".into()),
@@ -96,12 +96,13 @@ fn run_step(
 fn component_crypto_faults_trap_and_a_fresh_step_succeeds() {
     let h = Host::new(Options::replay("payment")).unwrap();
     let mut m = probe_manifest();
-    m.requires.clear();
+    m.requires.retain(|s| !s.starts_with("crypto."));
     let err = load(&h, m, crypto_probe()).err().unwrap();
     assert_eq!(err.code, "capability_undeclared");
     assert_eq!(err.names, ["kaivo:crypto/crypto@1.0.0-rc.1"]);
     let mut m = probe_manifest();
-    m.requires = vec!["crypto.hmac@1".into()];
+    m.requires
+        .retain(|s| !s.starts_with("crypto.") || s == "crypto.hmac@1");
     let l = load(&h, m, crypto_probe()).unwrap();
     let route = || {
         Input::Route(callback::Inbound {
@@ -282,7 +283,14 @@ fn callback_binding_from_opened_body() {
     use ring::aead;
     let (h, _) = shared("payment");
     let mut m = manifest("payment", &["query_payment", "callback"], "large");
-    m.requires = vec!["crypto.aead-open@1".into()];
+    m.requires.extend(
+        [
+            "crypto.aead-open@1",
+            "callback.any-body@1",
+            "callback.event-refund@1",
+        ]
+        .map(str::to_owned),
+    );
     m.credentials.insert("shared".into(), "shared".into());
     let cb = m.callback.as_mut().unwrap();
     cb.body = plugin_package::CallbackBody::Mode("any".into());

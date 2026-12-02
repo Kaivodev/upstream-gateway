@@ -214,6 +214,9 @@ impl Events for Observer {
     fn package_event(&self, code: &'static str, digest: &str) {
         eprintln!("gateway event {code} package={digest}");
     }
+    fn package_rejected(&self, digest: &str, reason: &str) {
+        eprintln!("gateway warning package_rejected package={digest} reason={reason}");
+    }
     fn authentication_rejected(&self, reason: &'static str, method: &str) {
         eprintln!("gateway rejection {reason} {method}");
     }
@@ -314,7 +317,7 @@ pub async fn run(path: &Path) -> Result<()> {
         Arc::new(kms),
         Arc::new(transport),
         Arc::new(Observer),
-        config.timing,
+        config.runtime,
     )
     .await?;
     let listener = TcpListener::bind(config.listen)

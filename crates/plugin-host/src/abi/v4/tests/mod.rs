@@ -103,12 +103,6 @@ fn component(dir: &Path, core: &Path) -> Vec<u8> {
 }
 
 pub(super) fn manifest(role: &str, ops: &[&str], class: &str) -> Manifest {
-    // Isolate the create-refund component surface from S3a's companion query requirement.
-    if ops == ["create_refund"] {
-        let mut m = manifest(role, &["create_refund", "query_refund"], class);
-        m.operations.truncate(1);
-        return m;
-    }
     let mut value = json!({
         "type":role,"code":"probe","version":"1.0.0","abi_version":4,"abi_rc":plugin_package::ABI_RC,
         "operations":ops,"requires":[],"endpoints":{"api":{"fixed":"https://api.example.com"}},
@@ -124,10 +118,58 @@ pub(super) fn manifest(role: &str, ops: &[&str], class: &str) -> Manifest {
     if ops.contains(&"callback") {
         value["callback"] = json!({"methods":["POST"],"body":{"content_types":["application/json"]},"allow_query":false,"headers":[],"routing":"content","events":["payment"],"acks":{"ok":{"status":200,"body":"ok","content_type":"text/plain"}}});
     }
+    let mut requires = Vec::new();
+    if ops.contains(&"create_payment") {
+        requires.push("instruction.redirect@1");
+    }
+    if ops.contains(&"callback") {
+        requires.extend(["callback.route-content@1", "callback.event-payment@1"]);
+    }
+    if class == "large" {
+        requires.push("resource.large@1");
+    }
+    value["requires"] = json!(requires);
     Manifest::parse(&canonical(&value)).unwrap()
 }
 fn load(host: &Host, m: Manifest, wasm: &[u8]) -> Result<Arc<Loaded>, LoadError> {
-    host.load_v4(Arc::new(m), wasm)
+    host.load_v4(&admitted(m)?, wasm)
+}
+
+pub(super) fn admitted(m: Manifest) -> Result<plugin_package::Admitted, LoadError> {
+    use plugin_package::{Code, Enabled, Mode, Registry, admit};
+    // Exercise large-step scheduling in isolation with an explicitly enabled test capability.
+    static LARGE_REGISTRY: OnceLock<Registry> = OnceLock::new();
+    let registry = if m.resource_class == "large" {
+        LARGE_REGISTRY.get_or_init(|| {
+            let mut rows: Value = serde_json::from_str(include_str!(
+                "../../../../../plugin-package/registry/capabilities.json"
+            ))
+            .unwrap();
+            for row in rows["capabilities"].as_array_mut().unwrap() {
+                if row["name"] == "resource.large@1" {
+                    row["tier"] = json!("implemented");
+                }
+            }
+            Registry::parse(&rows.to_string()).unwrap()
+        })
+    } else {
+        Registry::host()
+    };
+    let names = m
+        .operations
+        .iter()
+        .map(|s| format!("op.{s}@1"))
+        .chain(m.requires.iter().cloned())
+        .collect::<Vec<_>>();
+    let enabled = Enabled::explicit(registry, &names, Mode::Development).unwrap();
+    admit(&canonical(&json!(m)), registry, &enabled, Mode::Development).map_err(|r| LoadError {
+        code: match r.code {
+            Code::CapabilityUndeclared => "capability_undeclared",
+            Code::ManifestInvalid => "manifest_invalid",
+            other => panic!("unexpected test admission error: {other:?}"),
+        },
+        names: r.names,
+    })
 }
 const QUERIES: &[&str] = &["query_payment", "query_refund"];
 const WIT: &str = include_str!("../../../../../../wit/v4/upstream.wit");
@@ -253,6 +295,15 @@ pub(super) fn transport_manifest() -> Manifest {
         {"in":"form","name":"商 +&=","credential":"key"},
         {"in":"json","pointer":"/data/0/a~1b","credential":"key"}
     ]);
+    value["requires"].as_array_mut().unwrap().extend(
+        [
+            "http.secret-header@1",
+            "http.secret-query@1",
+            "http.secret-form@1",
+            "http.secret-json@1",
+        ]
+        .map(|s| json!(s)),
+    );
     for key in [
         "target",
         "transport",

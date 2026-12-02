@@ -24,7 +24,8 @@ fn policy_probe() -> &'static Arc<Loaded> {
             "order.tag":{"type":"token","required":false,"max":32}
         }))
         .unwrap();
-        m.requires = vec!["create.offline@1".into(), "query.inferred-close@1".into()];
+        m.requires
+            .extend(["create.offline@1", "query.inferred-close@1"].map(str::to_owned));
         m.offline_operations = Some(vec!["create_payment".into()]);
         m.lazy_create = Some(true);
         let manifest = Manifest::parse(&canonical(&serde_json::to_value(m).unwrap())).unwrap();

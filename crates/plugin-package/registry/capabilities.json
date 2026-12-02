@@ -9,19 +9,19 @@
     },
     {
       "name": "callback.any-ack-status@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Acknowledge a callback with a status other than 2xx."
     },
     {
       "name": "callback.any-body@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Receive a callback body of any or no media type."
     },
     {
       "name": "callback.any-method@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Receive callbacks with a method other than GET or POST."
     },
@@ -39,13 +39,13 @@
     },
     {
       "name": "callback.event-payment@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Receive payment events."
     },
     {
       "name": "callback.event-refund@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Receive refund events."
     },
@@ -57,7 +57,7 @@
     },
     {
       "name": "callback.route-content@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Route a callback by its content."
     },
@@ -69,31 +69,31 @@
     },
     {
       "name": "callback.route-url@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Route a callback by its URL."
     },
     {
       "name": "create.deferred@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Return a pending payment without instructions."
     },
     {
       "name": "create.late-upstream-id@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Create a payment before an upstream ID is available."
     },
     {
       "name": "create.offline@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Create payment instructions without an exchange."
     },
     {
       "name": "crypto.aead-open@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Open authenticated ciphertext."
     },
@@ -105,7 +105,7 @@
     },
     {
       "name": "crypto.digest@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Compute a message digest."
     },
@@ -123,7 +123,7 @@
     },
     {
       "name": "crypto.hmac@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Authenticate a message with HMAC."
     },
@@ -135,13 +135,13 @@
     },
     {
       "name": "crypto.rsa-sign@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Sign a message with RSA."
     },
     {
       "name": "crypto.rsa-verify@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Verify an RSA signature."
     },
@@ -171,13 +171,13 @@
     },
     {
       "name": "http.conflict-refusal@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R2",
       "summary": "Accept a refusal answered with status 409."
     },
     {
       "name": "http.fault-500@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R2",
       "summary": "Accept a refusal answered with status 500, as SOAP faults are."
     },
@@ -195,25 +195,25 @@
     },
     {
       "name": "http.secret-form@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Place a shared credential in a form field."
     },
     {
       "name": "http.secret-header@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Place a shared credential in a request header."
     },
     {
       "name": "http.secret-json@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Place a shared credential at a JSON pointer."
     },
     {
       "name": "http.secret-query@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R3",
       "summary": "Place a shared credential in a query parameter."
     },
@@ -261,19 +261,19 @@
     },
     {
       "name": "instruction.form-post@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Return a form submission instruction."
     },
     {
       "name": "instruction.qr@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Return a QR instruction."
     },
     {
       "name": "instruction.redirect@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Return a redirect instruction."
     },
@@ -285,7 +285,7 @@
     },
     {
       "name": "op.callback@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Receive upstream callbacks."
     },
@@ -297,19 +297,19 @@
     },
     {
       "name": "op.close_payment@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Close a payment."
     },
     {
       "name": "op.create_payment@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R1",
       "summary": "Create a payment."
     },
     {
       "name": "op.create_refund@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R2",
       "summary": "Create a refund."
     },
@@ -351,13 +351,13 @@
     },
     {
       "name": "op.query_payment@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Query a payment."
     },
     {
       "name": "op.query_refund@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Query a refund."
     },
@@ -387,7 +387,7 @@
     },
     {
       "name": "query.inferred-close@1",
-      "tier": "stub",
+      "tier": "implemented",
       "risk": "R0",
       "summary": "Infer closure from the unpaid timeout."
     },

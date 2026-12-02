@@ -30,10 +30,8 @@ fn limits() -> HostLimits {
     }
 }
 
-fn capabilities() -> Vec<HostCapability> {
+fn capabilities(enabled: &Enabled) -> Vec<HostCapability> {
     let registry = Registry::host();
-    // S3h-b adds configuration for the enabled list.
-    let enabled = Enabled::default_for(registry);
     registry
         .capabilities()
         .values()
@@ -76,7 +74,7 @@ impl Gateway {
             abi_versions: vec![3, ABI],
             abi_rc: Some(ABI_RC),
             interfaces: INTERFACES.into_iter().map(str::to_owned).collect(),
-            capabilities: capabilities(),
+            capabilities: capabilities(&self.0.packages.enabled),
             limits: Some(limits()),
         })
     }

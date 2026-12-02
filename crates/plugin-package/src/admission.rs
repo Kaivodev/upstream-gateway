@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Result, anyhow, ensure};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -26,6 +26,17 @@ pub enum Code {
     CapabilityNotEnabled,
 }
 impl Code {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ManifestInvalid => "manifest_invalid",
+            Self::AbiNotFrozen => "abi_not_frozen",
+            Self::CapabilityUndeclared => "capability_undeclared",
+            Self::CapabilityUnknown => "capability_unknown",
+            Self::CapabilityMissing => "capability_missing",
+            Self::CapabilityNotImplemented => "capability_not_implemented",
+            Self::CapabilityNotEnabled => "capability_not_enabled",
+        }
+    }
     pub const ALL: [Self; 7] = [
         Self::ManifestInvalid,
         Self::AbiNotFrozen,
@@ -65,8 +76,14 @@ impl Enabled {
 
     pub fn explicit(r: &Registry, names: &[String], mode: Mode) -> Result<Self> {
         let mut enabled = BTreeSet::new();
-        for name in names {
-            ensure!(capability_name(name), "invalid capability name");
+        for (index, name) in names.iter().enumerate() {
+            if !capability_name(name) {
+                // Keep multiline or oversized configuration values out of startup logs.
+                if (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_graphic()) {
+                    anyhow::bail!("invalid capability name: {name}");
+                }
+                anyhow::bail!("invalid capability name at entry {}", index + 1);
+            }
             let cap = r
                 .capabilities()
                 .get(name)
@@ -160,7 +177,23 @@ fn declared(raw: &Value) -> Option<BTreeSet<String>> {
     Some(names)
 }
 
-pub fn admit(bytes: &[u8], r: &Registry, e: &Enabled, mode: Mode) -> Result<Manifest, Rejection> {
+/// A fully validated manifest and the exact bytes covered by package approval.
+#[derive(Debug)]
+pub struct Admitted {
+    manifest: Arc<Manifest>,
+    bytes: Box<[u8]>,
+}
+
+impl Admitted {
+    pub fn manifest(&self) -> &Arc<Manifest> {
+        &self.manifest
+    }
+    pub fn original_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+pub fn admit(bytes: &[u8], r: &Registry, e: &Enabled, mode: Mode) -> Result<Admitted, Rejection> {
     let invalid = |_| Rejection {
         code: Code::ManifestInvalid,
         names: vec![],
@@ -225,5 +258,8 @@ pub fn admit(bytes: &[u8], r: &Registry, e: &Enabled, mode: Mode) -> Result<Mani
             names: disabled,
         });
     }
-    Ok(manifest)
+    Ok(Admitted {
+        manifest: Arc::new(manifest),
+        bytes: bytes.into(),
+    })
 }

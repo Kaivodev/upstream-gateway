@@ -1,7 +1,7 @@
 // Boundary tests from the independent review of the S3g fixes.
 use super::tests::{config_manifest, fixture};
 use super::*;
-use crate::abi::v4::tests::crypto_probe;
+use crate::abi::v4::tests::{admitted, crypto_probe};
 
 fn run_with(extra: Vec<(&str, Value)>) -> Result<Report> {
     let mut fs = BTreeMap::new();
@@ -27,7 +27,7 @@ fn run_with(extra: Vec<(&str, Value)>) -> Result<Report> {
         f["name"] = format!("{}/{label}", f["operation"].as_str().unwrap()).into();
         fs.insert(format!("{label}.json"), canonical(&f));
     }
-    Replay::new(config_manifest(), crypto_probe(), &fs)
+    Replay::new(&admitted(config_manifest()).unwrap(), crypto_probe(), &fs)
         .unwrap()
         .run()
 }

@@ -2,15 +2,16 @@ use std::{ffi::OsString, path::PathBuf, time::Duration};
 
 enum Command {
     Serve(PathBuf),
+    Check(PathBuf),
     Wrap(PathBuf, i32),
     Migrate(PathBuf, Option<upstream_gateway::AppRole>),
 }
 
-const USAGE: &str = "usage: upstream-gateway --config <path> | upstream-gateway migrate --config <path> [--app-role <lowercase_identifier>] | upstream-gateway wrap-kek --config <path> [--version <n>]";
+const USAGE: &str = "usage: upstream-gateway --config <path> | upstream-gateway check --config <path> | upstream-gateway migrate --config <path> [--app-role <lowercase_identifier>] | upstream-gateway wrap-kek --config <path> [--version <n>]";
 
 fn command(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static str> {
     let mut args = args.into_iter().peekable();
-    let subcommand = args.next_if(|a| a == "wrap-kek" || a == "migrate");
+    let subcommand = args.next_if(|a| a == "wrap-kek" || a == "migrate" || a == "check");
     let subcommand = subcommand.as_deref().and_then(|s| s.to_str());
     let mut app_role = None;
     let mut config = None;
@@ -40,9 +41,18 @@ fn command(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static
     let config = config.ok_or(USAGE)?;
     Ok(match subcommand {
         Some("wrap-kek") => Command::Wrap(config, version.unwrap_or(1)),
+        Some("check") => Command::Check(config),
         Some("migrate") => Command::Migrate(config, app_role),
         _ => Command::Serve(config),
     })
+}
+
+fn report_check(rejected: &[String], mut out: impl std::io::Write) -> anyhow::Result<()> {
+    for line in rejected {
+        writeln!(out, "{line}")?;
+    }
+    anyhow::ensure!(rejected.is_empty(), "{} rejected packages", rejected.len());
+    Ok(())
 }
 
 fn main() -> std::process::ExitCode {
@@ -56,6 +66,10 @@ fn main() -> std::process::ExitCode {
     let runtime = tokio::runtime::Runtime::new().expect("create gateway runtime");
     let result = runtime.block_on(async {
         match command {
+            Command::Check(path) => {
+                let rejected = upstream_gateway::check(&path).await?;
+                report_check(&rejected, std::io::stdout().lock())
+            }
             Command::Serve(path) => upstream_gateway::run(&path).await,
             Command::Migrate(path, app_role) => {
                 let version = upstream_gateway::migrate(&path, app_role.as_ref()).await?;
@@ -170,5 +184,25 @@ mod tests {
         ] {
             assert!(parse(args).is_none());
         }
+    }
+
+    #[test]
+    fn check_fails_after_printing_every_rejection() {
+        let mut output = Vec::new();
+        assert!(report_check(&[], &mut output).is_ok());
+        assert!(output.is_empty());
+        let lines = ["first".to_string(), "second".to_string()];
+        assert!(report_check(&lines, &mut output).is_err());
+        assert_eq!(output, b"first\nsecond\n");
+    }
+
+    #[test]
+    fn check_accepts_only_the_configuration_path() {
+        let parse = |args: &[&str]| command(args.iter().map(OsString::from));
+        assert!(
+            matches!(parse(&["check", "--config", "instance"]), Ok(Command::Check(path)) if path == std::path::Path::new("instance"))
+        );
+        assert!(parse(&["check"]).is_err());
+        assert!(parse(&["check", "--config", "instance", "--app-role", "admin"]).is_err());
     }
 }

@@ -5,6 +5,15 @@ use plugin_package::{ABI_RC, Registry};
 use tonic::Request;
 
 fn gateway(role: Role, mode: Mode) -> Gateway {
+    gateway_with_caps(role, mode, &["abi.v3@1"])
+}
+fn gateway_with_caps(role: Role, mode: Mode, caps: &[&str]) -> Gateway {
+    let enabled = plugin_package::Enabled::explicit(
+        Registry::host(),
+        &caps.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        mode.into(),
+    )
+    .unwrap();
     let transport = egress::Egress::new(
         Handle::current(),
         mode,
@@ -25,7 +34,17 @@ fn gateway(role: Role, mode: Mode) -> Gateway {
         timing: Default::default(),
         workers: tokio::sync::watch::channel(0).0,
         lifecycle: tokio::sync::watch::channel(health::Lifecycle::Serving).0,
-        host: Arc::new(Host::new(mode.host_options(role)).unwrap()),
+        packages: Arc::new(
+            Packages::new(
+                role,
+                mode,
+                crate::config::RuntimeSettings {
+                    enabled,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        ),
         cache: Default::default(),
         executor: Uuid::now_v7().to_string(),
         unconfirm: Default::default(),
@@ -48,7 +67,12 @@ async fn get_host_info_reports_registry_and_runtime_limits() {
             "production",
         ),
     ] {
-        let g = gateway(role, mode);
+        let active = if mode_name == "development" {
+            "op.query_payment@1"
+        } else {
+            "abi.v3@1"
+        };
+        let g = gateway_with_caps(role, mode, &[active]);
         let mut req = Request::new(GetHostInfoRequest {});
         req.extensions_mut().insert(VerifiedCaller::for_test(
             role.caller(),
@@ -79,7 +103,7 @@ async fn get_host_info_reports_registry_and_runtime_limits() {
             assert_eq!(cap.tier, format!("{:?}", entry.tier).to_ascii_lowercase());
             assert_eq!(cap.risk, format!("{:?}", entry.risk));
             assert_eq!(cap.reviewed, entry.cleared());
-            assert_eq!(cap.enabled, cap.name == "abi.v3@1");
+            assert_eq!(cap.enabled, cap.name == active);
         }
         assert!(info.capabilities.iter().any(|cap| cap.enabled));
         let limits = info.limits.unwrap();
@@ -151,4 +175,221 @@ async fn store_credentials_rejects_mismatched_kinds_before_storage() {
         .await
         .unwrap_err();
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn replay_reports_generation_gates_without_echoing_package_data() {
+    let dev = Mode::Development {
+        allow_private_http: false,
+        allow_loopback_http: false,
+        allow_uncommitted: false,
+    };
+    for (mode, reason) in [
+        (Mode::Production, "abi_not_frozen"),
+        (
+            dev,
+            "capability_not_enabled: op.create_refund@1, op.query_refund@1",
+        ),
+    ] {
+        let g = gateway(Role::Trade, mode);
+        let package = PluginPackage {
+            manifest_json: plugin_package::json::canonical(&serde_json::json!({
+                "abi_version":4,"abi_rc":1,"type":"payment","code":"sensitive_sample","version":"1.0.0",
+                "operations":["create_refund","query_refund"],"requires":[],"endpoints":{},"credentials":{},"secret_placements":[],"config":{},"attributes":{},
+                "payment_methods":[],"instructions":[],"currencies":{"USD":2},"resource_class":"standard","critical":[],
+                "build":{"builder":"probe/1","sdk":"1.0.0","rust":"1.99.1","wasm_tools":"1.263.0","target":"wasm32-unknown-unknown","source_commit":"a".repeat(40),"source_tree_sha256":"a".repeat(64)}
+            })),
+            package_sha256: vec![1; 32],
+            plugin_wasm: vec![1],
+            ..Default::default()
+        };
+        let status = g
+            .replay_package(
+                VerifiedCaller::for_test("payment", Instant::now() + Duration::from_secs(10)),
+                ReplayPackageRequest {
+                    package: Some(package),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(status.message(), reason);
+    }
+}
+
+#[tokio::test]
+async fn v4_replay_projects_the_admitted_descriptor_and_only_passing_digests() {
+    use crate::tests::v4::{CAPS, package};
+    let g = gateway_with_caps(
+        Role::Trade,
+        Mode::Development {
+            allow_private_http: false,
+            allow_loopback_http: false,
+            allow_uncommitted: false,
+        },
+        CAPS,
+    );
+    let replay = |pkg| {
+        g.replay_package(
+            VerifiedCaller::for_test("payment", Instant::now() + Duration::from_secs(30)),
+            ReplayPackageRequest { package: Some(pkg) },
+        )
+    };
+    let mut pkg = package();
+    let result = replay(pkg.clone()).await.unwrap();
+    let expected = PackageDescriptor {
+        abi_version: 4,
+        abi_rc: Some(1),
+        r#type: "payment".into(),
+        code: "offline_probe".into(),
+        version: "1.0.0".into(),
+        operations: vec!["create_payment".into()],
+        requires: CAPS[1..].iter().map(|s| s.to_string()).collect(),
+        resource_class: "standard".into(),
+        critical: vec!["offline_operations".into()],
+        endpoints: vec![
+            DescriptorEndpoint {
+                name: "api".into(),
+                source: "fixed".into(),
+                value: "https://api.example.com".into(),
+                hosts: vec![],
+            },
+            DescriptorEndpoint {
+                name: "other".into(),
+                source: "config".into(),
+                value: "base".into(),
+                hosts: vec!["api.example.com".into()],
+            },
+        ],
+        credentials: vec![CredentialKind {
+            name: "key".into(),
+            kind: "shared".into(),
+        }],
+        secret_placements: vec![DescriptorSecretPlacement {
+            location: "query".into(),
+            target: "token".into(),
+            credential: "key".into(),
+            transform: vec![TransformStep {
+                digest: "sha256".into(),
+                encoding: "hex".into(),
+            }],
+        }],
+        attributes: vec![DescriptorAttribute {
+            name: "buyer.tag".into(),
+            r#type: "token".into(),
+            required: false,
+            privacy: "buyer".into(),
+        }],
+        callback_headers: vec![],
+    };
+    assert_eq!(result.descriptor.unwrap(), expected);
+    let digests = result.digests.unwrap();
+    assert_eq!(digests.package_sha256, pkg.package_sha256);
+    assert_eq!(
+        digests.fixtures_sha256,
+        plugin_package::fixtures_sha256(
+            &pkg.fixtures
+                .iter()
+                .map(|f| (f.path.clone(), f.content.clone()))
+                .collect()
+        )
+    );
+    assert_eq!(replay(pkg.clone()).await.unwrap().digests.unwrap(), digests);
+    let mut wrong_path = pkg.clone();
+    wrong_path.fixtures[0].path = "../sensitive sample.json".into();
+    let mut duplicate = pkg.clone();
+    duplicate.fixtures.push(duplicate.fixtures[0].clone());
+    // Sample paths name report cases, so they stay plain paths under fixtures/.
+    let segments = [
+        "fixtures/../a.json",
+        "fixtures/./a.json",
+        "fixtures//a.json",
+    ]
+    .map(|path| {
+        let mut p = pkg.clone();
+        p.fixtures[0].path = path.into();
+        p
+    });
+    // Each sample may be 1 MiB, but all of them together at most 3 MiB.
+    let mut oversized = pkg.clone();
+    for n in 0..4 {
+        oversized.fixtures.push(PluginFixture {
+            path: format!("fixtures/pad{n}.json"),
+            content: vec![b' '; 800 << 10],
+        });
+    }
+    let mut sample = plugin_package::json::object(&pkg.fixtures[0].content).unwrap();
+    sample["expected"]["result"]["payment"]["instruction"]["value"] = "sensitive sample".into();
+    pkg.fixtures[0].content = plugin_package::json::canonical(&sample);
+    for bad in [pkg, wrong_path, duplicate, oversized]
+        .into_iter()
+        .chain(segments)
+    {
+        let status = replay(bad).await.unwrap_err();
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(status.message(), "replay_failed");
+    }
+}
+
+#[tokio::test]
+async fn disabling_the_frozen_generation_refuses_v3_before_parsing() {
+    let g = gateway_with_caps(Role::Trade, Mode::Production, &[]);
+    let status = g
+        .replay_package(
+            VerifiedCaller::for_test("payment", Instant::now() + Duration::from_secs(5)),
+            ReplayPackageRequest {
+                package: Some(PluginPackage {
+                    manifest_json: br#"{"abi_version":3}"#.to_vec(),
+                    package_sha256: vec![1; 32],
+                    plugin_wasm: vec![1],
+                    ..Default::default()
+                }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(status.message(), "capability_not_enabled: abi.v3@1");
+}
+
+#[tokio::test]
+async fn malformed_v3_and_v4_packages_return_registered_failure_codes() {
+    let g = gateway(Role::Trade, Mode::Production);
+    let status = g
+        .replay_package(
+            VerifiedCaller::for_test("payment", Instant::now() + Duration::from_secs(5)),
+            ReplayPackageRequest {
+                package: Some(PluginPackage {
+                    manifest_json: br#"{"abi_version":3,"sensitive":"value"}"#.to_vec(),
+                    plugin_wasm: vec![1],
+                    package_sha256: vec![0; 32],
+                    ..Default::default()
+                }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(status.message(), "manifest_invalid");
+    let g = gateway_with_caps(
+        Role::Trade,
+        Mode::Development {
+            allow_private_http: false,
+            allow_loopback_http: false,
+            allow_uncommitted: false,
+        },
+        crate::tests::v4::CAPS,
+    );
+    let mut wire = crate::tests::v4::package();
+    wire.package_sha256[0] ^= 1;
+    let status = g
+        .replay_package(
+            VerifiedCaller::for_test("payment", Instant::now() + Duration::from_secs(5)),
+            ReplayPackageRequest {
+                package: Some(wire),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(status.message(), "package_digest_mismatch");
 }

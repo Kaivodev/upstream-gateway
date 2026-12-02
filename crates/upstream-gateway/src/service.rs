@@ -1,4 +1,5 @@
 use crate::{
+    admin::package::{LoadedPackage, Packages},
     api::*,
     business::{Input, Material, Outcome, required},
     crypto::{Kms, Vault, aad, stored_strings},
@@ -10,7 +11,7 @@ use crate::{
 use anyhow::Result as AnyResult;
 use deadpool_postgres::Pool;
 use plugin_host::{
-    engine::{Host, Loaded, Options},
+    engine::{Loaded, Options},
     environment::{Cancellation, CapturedResponse, Dispatch, Environment, Transport},
     types::HttpRequest,
 };
@@ -46,6 +47,9 @@ pub trait Events: Send + Sync {
     fn package_event(&self, code: &'static str, digest: &str) {
         self.log(&serde_json::json!({"event": code, "package": digest}));
     }
+    fn package_rejected(&self, digest: &str, reason: &str) {
+        self.log(&serde_json::json!({"event":"package_rejected","package":digest,"reason":reason}));
+    }
     fn authentication_rejected(&self, reason: &'static str, method: &str) {
         self.log(&serde_json::json!({"reason": reason, "method": method}));
     }
@@ -63,7 +67,7 @@ pub trait Events: Send + Sync {
 #[derive(Clone)]
 pub struct Gateway(pub(crate) Arc<Inner>);
 pub(crate) enum PackageState {
-    Loaded(Arc<Loaded>),
+    Loaded(LoadedPackage),
     Unavailable,
 }
 pub(crate) struct Inner {
@@ -75,7 +79,7 @@ pub(crate) struct Inner {
     pub timing: crate::config::Timing,
     pub workers: tokio::sync::watch::Sender<usize>,
     pub lifecycle: tokio::sync::watch::Sender<health::Lifecycle>,
-    pub host: Arc<Host>,
+    pub packages: Arc<Packages>,
     pub cache: RwLock<HashMap<Vec<u8>, PackageState>>,
     pub executor: String,
     transport: Arc<dyn Transport>,
@@ -124,7 +128,7 @@ impl Gateway {
         kms: Arc<dyn Kms>,
         transport: Arc<dyn Transport>,
         events: Arc<dyn Events>,
-        timing: crate::config::Timing,
+        settings: crate::config::RuntimeSettings,
     ) -> Result<Self, Status> {
         if matches!(mode, Mode::Production) && kms.development_only() {
             return Err(Status::failed_precondition("development KMS"));
@@ -132,12 +136,12 @@ impl Gateway {
         schema::require_current(&pool).await?;
         let vault = Vault(kms);
         let fingerprints = db::identity(&pool, role, &vault).await?;
-        let options = mode.host_options(role);
-        let host = tokio::task::spawn_blocking(move || Host::new(options))
+        let timing = settings.timing;
+        let packages = tokio::task::spawn_blocking(move || Packages::new(role, mode, settings))
             .await
             .db()?
             .map_err(|_| Status::internal("host unavailable"))?;
-        let host = Arc::new(host);
+        let packages = Arc::new(packages);
         let c = pool.get().await.db()?;
         let rows = c
             .query(
@@ -151,7 +155,9 @@ impl Gateway {
         let mut cache = HashMap::new();
         for row in rows {
             let digest: Vec<u8> = row.try_get(0).db()?;
-            if let Some(state) = Self::load_package(&pool, &host, &digest, false).await? {
+            if let Some(state) =
+                Self::load_package(&pool, &packages, events.as_ref(), &digest, false).await?
+            {
                 cache.insert(digest, state);
             }
         }
@@ -172,7 +178,7 @@ impl Gateway {
             timing,
             workers: tokio::sync::watch::channel(0).0,
             lifecycle: tokio::sync::watch::channel(health::Lifecycle::Serving).0,
-            host,
+            packages,
             cache: RwLock::new(cache),
             executor,
             #[cfg(test)]
@@ -301,6 +307,18 @@ impl Gateway {
     ) -> Result<Vec<u8>, Status> {
         let g = self.clone();
         let outcome = async {
+            let digest = &m.context.package_sha256;
+            // V4 has no gateway executor yet. Return before reading callback credential markers.
+            let callback_package = if m.callback.is_some() {
+                let package = self.cached_package(digest, false).await?;
+                if let Some(LoadedPackage::V4(loaded)) = &package {
+                    debug_assert_eq!(loaded.digest().as_slice(), digest);
+                    return Ok(Outcome::failure("package_unavailable"));
+                }
+                Some(package)
+            } else {
+                None
+            };
             // Screen the original callback even when later package or account checks fail.
             if let Some(raw) = &m.callback {
                 let row = retry_storage(|| async {
@@ -328,11 +346,14 @@ impl Gateway {
                     return Ok(Outcome::failure("secret_leak"));
                 }
             }
-            let digest = &m.context.package_sha256;
             if let Some(code) = retry_storage(|| self.availability(digest, lease.blocked)).await? {
                 return Ok(Outcome::failure(code));
             }
-            let Some(p) = self.cached_package(digest, false).await? else {
+            let package = match callback_package {
+                Some(loaded) => loaded,
+                None => self.cached_package(digest, false).await?,
+            };
+            let Some(LoadedPackage::V3(p)) = package else {
                 return Ok(Outcome::failure("package_unavailable"));
             };
             if let Some(code) = retry_storage(|| lease.select(self, digest)).await? {
@@ -353,10 +374,10 @@ impl Gateway {
                 config: m.config,
                 write_error: Mutex::default(),
             });
-            let host = self.0.host.clone();
+            let packages = self.0.packages.clone();
             let environment = env.clone();
             let result = tokio::task::spawn_blocking(move || {
-                host.execute(&p, m.op, &m.raw, environment, cancel)
+                packages.host.execute(&p, m.op, &m.raw, environment, cancel)
             })
             .await
             .db()?;

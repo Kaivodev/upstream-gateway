@@ -4,6 +4,8 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- The gateway admits, replays and registers ABI v4 packages in development, checks stored packages against configured capabilities on load, and offers a read-only predeployment `check`. V4 execution remains pending.
+
 - The v4 host can replay recorded payments, refunds and callbacks offline with fresh credentials. Reports compare validated outcomes and ordered HTTP exchanges. Host failures abort evidence generation.
 
 - The gateway supports the v0.32.0-rc.2 contract and GetHostInfo, preserves existing request digests, and returns NOT_SENT for unsupported ABI v3 inputs.

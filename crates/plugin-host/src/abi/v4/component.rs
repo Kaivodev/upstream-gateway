@@ -3,7 +3,7 @@ use super::{
     query_payment, query_refund, runtime, state::State, types,
 };
 use crate::engine::Host;
-use plugin_package::{ABI_RC, Manifest, json::canonical, package_sha256};
+use plugin_package::{ABI_RC, Admitted, Manifest, json::canonical, package_sha256};
 use std::{
     collections::{BTreeSet, HashMap},
     sync::Arc,
@@ -21,6 +21,13 @@ pub struct LoadError {
     pub code: &'static str,
     pub names: Vec<String>,
 }
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "component load failed: {}", self.code)
+    }
+}
+impl std::error::Error for LoadError {}
 
 impl LoadError {
     fn new(code: &'static str) -> Self {
@@ -177,8 +184,30 @@ impl Loaded {
     }
 }
 
+fn component_digest(
+    manifest: &Manifest,
+    original: &[u8],
+    wasm: &[u8],
+) -> Result<[u8; 32], LoadError> {
+    let value = serde_json::to_value(manifest).map_err(|_| LoadError::new("host_service"))?;
+    if canonical(&value) != original {
+        return Err(LoadError::new("manifest_invalid"));
+    }
+    Ok(package_sha256(original, wasm))
+}
+
 impl Host {
-    pub fn load_v4(&self, manifest: Arc<Manifest>, wasm: &[u8]) -> Result<Arc<Loaded>, LoadError> {
+    /// Only an admitted manifest can be loaded.
+    ///
+    /// ```compile_fail
+    /// use plugin_host::engine::Host;
+    /// use plugin_package::Manifest;
+    /// fn bypass(host: &Host, manifest: std::sync::Arc<Manifest>, wasm: &[u8]) {
+    ///     let _ = host.load_v4(manifest, wasm);
+    /// }
+    /// ```
+    pub fn load_v4(&self, admitted: &Admitted, wasm: &[u8]) -> Result<Arc<Loaded>, LoadError> {
+        let manifest = admitted.manifest();
         if manifest.r#type != self.options.plugin_type
             || (manifest.build.source_commit == "uncommitted"
                 && !self.options.test_only_allow_uncommitted)
@@ -188,12 +217,7 @@ impl Host {
         if wasm.is_empty() || wasm.len() > super::Limits::COMPONENT_BYTES {
             return Err(LoadError::new("component_size"));
         }
-        manifest
-            .validate_secret_placements()
-            .map_err(|_| LoadError::new("manifest_invalid"))?;
-        let value =
-            serde_json::to_value(manifest.as_ref()).map_err(|_| LoadError::new("host_service"))?;
-        let digest = package_sha256(&canonical(&value), wasm);
+        let digest = component_digest(manifest, admitted.original_bytes(), wasm)?;
         let mut slot = self.v4.lock().unwrap_or_else(|e| e.into_inner());
         let host = match &mut *slot {
             Some(host) => host,
@@ -209,7 +233,7 @@ impl Host {
         let actual = component.component_type();
         let reference = host.reference.component_type();
         check_surface(
-            &manifest,
+            manifest,
             actual.imports(engine).map(|(n, _)| n),
             actual.exports(engine).map(|(n, _)| n),
         )?;
@@ -251,11 +275,43 @@ impl Host {
             create_refund: world!(create_refund, OpCreateRefundPre),
             query_refund: world!(query_refund, OpQueryRefundPre),
             callback: world!(callback, OpCallbackPre),
-            manifest,
+            manifest: Arc::clone(manifest),
             digest,
             engine: engine.clone(),
         });
         host.cache.insert(digest, Arc::clone(&loaded));
         Ok(loaded)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn load_hashes_only_the_original_canonical_manifest() {
+    use serde_json::json;
+    let manifest = super::tests::manifest("verification", &["query_payment"], "standard");
+    let value = json!(manifest);
+    let original = canonical(&value);
+    assert_eq!(
+        component_digest(&manifest, &original, b"component").unwrap(),
+        package_sha256(&original, b"component")
+    );
+    let mut omitted = value.clone();
+    omitted.as_object_mut().unwrap().remove("critical");
+    let mut explicit_null = value.clone();
+    explicit_null["callback"] = serde_json::Value::Null;
+    let mut reordered = value;
+    reordered.as_object_mut().unwrap().remove("version");
+    let rest = String::from_utf8(canonical(&reordered)).unwrap();
+    for bytes in [
+        canonical(&omitted),
+        canonical(&explicit_null),
+        format!("{{\"version\":\"1.0.0\",{}", &rest[1..]).into_bytes(),
+    ] {
+        assert_eq!(
+            component_digest(&manifest, &bytes, b"component")
+                .unwrap_err()
+                .code,
+            "manifest_invalid"
+        );
     }
 }

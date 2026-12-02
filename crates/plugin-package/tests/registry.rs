@@ -15,24 +15,44 @@ fn embedded_capabilities_match_the_release_candidate() {
     for (tier, risk, names) in [
         (Tier::Implemented, Risk::R2, "abi.v3"),
         (
+            Tier::Implemented,
+            Risk::R0,
+            "op.query_payment op.query_refund op.callback callback.route-content callback.route-url callback.event-payment callback.event-refund query.inferred-close callback.any-method callback.any-body callback.any-ack-status",
+        ),
+        (
             Tier::Stub,
             Risk::R0,
-            "op.query_payment op.query_refund op.callback callback.route-content callback.route-url callback.event-payment callback.event-refund query.inferred-close op.list_payments op.query_dispute op.list_disputes op.query_balance op.fetch_statement callback.event-dispute callback.any-method callback.any-body callback.any-ack-status type.statement",
+            "op.list_payments op.query_dispute op.list_disputes op.query_balance op.fetch_statement callback.event-dispute type.statement",
+        ),
+        (
+            Tier::Implemented,
+            Risk::R1,
+            "op.create_payment op.close_payment instruction.redirect instruction.qr instruction.form-post create.offline create.deferred create.late-upstream-id",
         ),
         (
             Tier::Stub,
             Risk::R1,
-            "op.create_payment op.close_payment instruction.redirect instruction.qr instruction.form-post create.offline create.deferred create.late-upstream-id op.advance_payment instruction.deep-link instruction.app-params instruction.bank-transfer instruction.crypto-address instruction.display instruction.collect",
+            "op.advance_payment instruction.deep-link instruction.app-params instruction.bank-transfer instruction.crypto-address instruction.display instruction.collect",
+        ),
+        (
+            Tier::Implemented,
+            Risk::R2,
+            "http.conflict-refusal http.fault-500 op.create_refund",
         ),
         (
             Tier::Stub,
             Risk::R2,
-            "http.conflict-refusal http.fault-500 op.create_refund op.capture_payment op.void_payment op.reauthorize_payment op.reverse_payment",
+            "op.capture_payment op.void_payment op.reauthorize_payment op.reverse_payment",
+        ),
+        (
+            Tier::Implemented,
+            Risk::R3,
+            "http.secret-header http.secret-query http.secret-form http.secret-json crypto.digest crypto.hmac crypto.rsa-sign crypto.rsa-verify crypto.aead-open",
         ),
         (
             Tier::Stub,
             Risk::R3,
-            "http.secret-header http.secret-query http.secret-form http.secret-json crypto.digest crypto.hmac crypto.rsa-sign crypto.rsa-verify crypto.aead-open order.state resource.large op.open_session session.token transport.client-cert transport.private-ca crypto.sm crypto.seal crypto.signer callback.dynamic-ack callback.route-sealed runtime.sequence query.replay http.redirect-response http.secret-basic callback.header-authorization identifier.allocated type.signer",
+            "order.state resource.large op.open_session session.token transport.client-cert transport.private-ca crypto.sm crypto.seal crypto.signer callback.dynamic-ack callback.route-sealed runtime.sequence query.replay http.redirect-response http.secret-basic callback.header-authorization identifier.allocated type.signer",
         ),
         (
             Tier::Reserved,
@@ -154,4 +174,126 @@ fn malformed_review_metadata_cannot_enable_a_capability() {
         copy["review"][member] = value;
         assert!(parse(copy).is_err(), "{member}");
     }
+}
+
+#[test]
+fn each_implemented_v4_capability_has_a_host_test() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-host/src/abi/v4/tests");
+    let mut exercised = BTreeSet::new();
+    for (names, file, test) in [
+        (
+            "op.create_payment op.query_payment op.close_payment op.callback op.create_refund op.query_refund",
+            "execution",
+            "all_calls_decode",
+        ),
+        (
+            "create.offline",
+            "transport/payment_results",
+            "offline_create_and_instruction_secret_scan_through_component",
+        ),
+        (
+            "instruction.redirect instruction.qr instruction.form-post create.deferred",
+            "results",
+            "instructions_expiry_and_deferred_create",
+        ),
+        (
+            "create.late-upstream-id",
+            "results",
+            "references_upstream_identity_and_binding",
+        ),
+        (
+            "query.inferred-close",
+            "results",
+            "inferred_close_requires_query_capability_deadline_and_no_payment_evidence",
+        ),
+        (
+            "http.conflict-refusal http.fault-500",
+            "transport/payment_results",
+            "refusals_need_the_application_to_have_refused",
+        ),
+        (
+            "http.secret-form http.secret-query http.secret-header http.secret-json crypto.digest",
+            "transport",
+            "password_digest_placements_expand_only_on_the_wire",
+        ),
+        (
+            "crypto.hmac",
+            "crypto/graphs",
+            "hmac_key_normalization_preserves_message_policy",
+        ),
+        (
+            "crypto.rsa-sign crypto.rsa-verify",
+            "crypto/keys",
+            "rsa_sign_and_verify_use_standard_pkcs1v15",
+        ),
+        (
+            "crypto.aead-open",
+            "crypto/keys",
+            "nist_aes256_gcm_examples",
+        ),
+        (
+            "callback.route-content",
+            "transport/refunds_callbacks",
+            "routing_structure_reverse_mapping_and_ack",
+        ),
+        (
+            "callback.route-url",
+            "transport/refunds_callbacks",
+            "verify_subject_binding_before_step",
+        ),
+        (
+            "callback.event-payment callback.event-refund",
+            "transport/refunds_callbacks",
+            "verify_events_ack_and_payment_rules",
+        ),
+        (
+            "callback.any-body callback.any-method",
+            "transport/refunds_callbacks",
+            "inbound_methods_body_limits_and_path",
+        ),
+        (
+            "callback.any-ack-status",
+            "transport/refunds_callbacks",
+            "nonstandard_callback_method_and_ack_reach_the_host",
+        ),
+    ] {
+        let source = std::fs::read_to_string(root.join(format!("{file}.rs"))).unwrap();
+        assert!(
+            source.contains(&format!("#[test]\nfn {test}(")),
+            "{file}: {test}"
+        );
+        for name in names.split_whitespace() {
+            assert!(exercised.insert(format!("{name}@1")));
+        }
+    }
+    let implemented = Registry::host()
+        .capabilities()
+        .values()
+        .filter(|c| c.tier == Tier::Implemented && c.name != "abi.v3@1")
+        .map(|c| c.name.clone())
+        .collect();
+    assert_eq!(exercised, implemented);
+}
+
+#[test]
+fn package_replay_and_component_rejections_have_registered_codes() {
+    assert_eq!(
+        Registry::codes("package"),
+        [
+            "component_export",
+            "component_import",
+            "component_invalid",
+            "component_size",
+            "component_type",
+            "host_service",
+            "package_digest_mismatch",
+            "plugin_role",
+            "replay_failed"
+        ]
+    );
+    assert_eq!(
+        Code::ALL.map(Code::as_str).as_slice(),
+        Registry::codes("admission")
+    );
 }

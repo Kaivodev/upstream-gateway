@@ -788,3 +788,45 @@ The unchanged gateway produced all eight pinned digest and v3 JSON vectors befor
 Review moved the limits both generations pass (callback query and body, egress body, component size) back to gateway constants; a test keeps them equal to the v4 limits that GetHostInfo reports, so a later v4 change cannot silently alter v3 admission. The v4 memory limit no longer borrows the v3 constant. The eight pinned vectors were also checked separately against an unmodified `main` worktree. All 25 targeted mutants of the digest extensions, the structural checks, the v3 rejection, the credential kinds and GetHostInfo were killed.
 
 All 101 offline replay cases passed across six packages, and all six packages reproduced byte for byte. Both workspaces passed frozen cargo-deny checks against the cached advisory database. Cargo-vet reported 12 fully audited guest packages. Release benchmarks and calibration passed for all six packages. Each stress run produced 16 reports identical to its serial replay.
+
+## S3h-b admission and registration
+
+`enabled_capabilities` replaces the instance allowlist when present, including when empty. The default remains `abi.v3@1`. Production requires a review to enable any other capability. All v4 review records remain absent. Development accepts an explicit list of implemented capabilities and optional `development_hosts` for configured endpoints. Production refuses a nonempty development host list.
+
+The following 31 capabilities moved from stub to implemented. All names have major version 1. Paths are relative to `crates/plugin-host/src/abi/v4`. The registry test checks the names against the implemented entries and locates each named host test.
+
+| Capabilities | Host implementation | Host test under `tests/` |
+| --- | --- | --- |
+| `op.create_payment@1`, `op.query_payment@1`, `op.close_payment@1`, `op.create_refund@1`, `op.query_refund@1`, `op.callback@1` | `component.rs`, `step.rs` | `execution.rs` · `all_calls_decode` |
+| `create.offline@1` | `execute.rs`, `results.rs` | `transport/payment_results.rs` · `offline_create_and_instruction_secret_scan_through_component` |
+| `create.deferred@1`, `instruction.redirect@1`, `instruction.qr@1`, `instruction.form-post@1` | `results.rs` | `results.rs` · `instructions_expiry_and_deferred_create` |
+| `create.late-upstream-id@1` | `results.rs` | `results.rs` · `references_upstream_identity_and_binding` |
+| `query.inferred-close@1` | `results.rs` | `results.rs` · `inferred_close_requires_query_capability_deadline_and_no_payment_evidence` |
+| `http.conflict-refusal@1`, `http.fault-500@1` | `execute.rs` | `transport/payment_results.rs` · `refusals_need_the_application_to_have_refused` |
+| `http.secret-header@1`, `http.secret-query@1`, `http.secret-form@1`, `http.secret-json@1`, `crypto.digest@1` | `http.rs`, `http/json.rs`, `crypto/primitives.rs` | `transport.rs` · `password_digest_placements_expand_only_on_the_wire` |
+| `crypto.hmac@1` | `crypto.rs`, `crypto/primitives.rs` | `crypto/graphs.rs` · `hmac_key_normalization_preserves_message_policy` |
+| `crypto.rsa-sign@1`, `crypto.rsa-verify@1` | `crypto.rs`, `crypto/primitives.rs` | `crypto/keys.rs` · `rsa_sign_and_verify_use_standard_pkcs1v15` |
+| `crypto.aead-open@1` | `crypto.rs`, `crypto/primitives.rs` | `crypto/keys.rs` · `nist_aes256_gcm_examples` |
+| `callback.route-content@1` | `callbacks.rs` | `transport/refunds_callbacks.rs` · `routing_structure_reverse_mapping_and_ack` |
+| `callback.route-url@1` | `callbacks.rs` | `transport/refunds_callbacks.rs` · `verify_subject_binding_before_step` |
+| `callback.event-payment@1`, `callback.event-refund@1` | `callbacks.rs` | `transport/refunds_callbacks.rs` · `verify_events_ack_and_payment_rules` |
+| `callback.any-method@1`, `callback.any-body@1` | `callbacks.rs` | `transport/refunds_callbacks.rs` · `inbound_methods_body_limits_and_path` |
+| `callback.any-ack-status@1` | `callbacks.rs` | `transport/refunds_callbacks.rs` · `nonstandard_callback_method_and_ack_reach_the_host` |
+
+`plugin-package::admit` owns construction of `Admitted`. It binds the validated manifest to its original bytes. The v4 loader checks canonical serialization before consulting its component cache. The replay constructor requires the same admission token. The host registry keeps `resource.large@1` and `order.state@1` as stubs. Large-step scheduling tests use an explicitly enabled synthetic registry.
+
+The gateway reads the generation from the stored manifest. V3 replay and registration require `abi.v3@1`. Development v4 replay uses the configured host policy and an isolated component cache, then returns the descriptor and the three digests of a passing report. Production returns `abi_not_frozen`. Registration retains the original package and the approval in the existing schema.
+
+Startup and retries reapply the instance policy. A rejection marks the package unavailable in memory and emits a warning with the digest, rejection code and applicable capability names. A loaded v4 package returns NOT_SENT `package_unavailable` before credential access or dispatch. `GetHostInfo` reports the instance allowlist.
+
+Before narrowing the allowlist, run `upstream-gateway check --config <path>`. It streams ready, unrevoked registrations in a read-only PostgreSQL transaction. Each rejected package produces one line with its digest, code, version, ABI generation, rejection code and applicable capability names. An empty result exits successfully. Rejections or an inspection error yield a nonzero exit.
+
+The baseline failed the registry, configuration, CLI, host-info, generation-gate and real v4 replay tests. The original v4 loader accepted the raw manifest in the negative compile test. Tests for the new admission token and the loader's digest check initially failed to compile against the older interfaces. The extra non-2xx callback acknowledgement test exercises existing host behavior.
+
+After rebasing onto the merged S3g replay commit, the final offline `make check` passed on Rust 1.99.1. Plugin-host passed 256 unit tests, 11 integration tests and one compile-fail doctest. Plugin-package passed 32 tests. The gateway passed 60 library tests, four binary tests and one server test. The frozen checks passed, all 53 archived reports matched and all nine bindings regenerated byte for byte in an isolated copy.
+
+All 28 ignored gateway library tests passed against a temporary local PostgreSQL 18 server, including the two new ones. `registered_v4_reloads_and_stops_before_credentials_and_dispatch` checks registration, restart, readmission, warnings, unchanged package rows and the execution boundary with the credentials table inaccessible. `predeploy_check_reads_only_unrevoked_registrations_without_writes` checks both generations, revocation filtering, skipping of incomplete registrations and row versions through a view visible only inside a read-only transaction. Targeted mutants that start the check read-write, invert its revocation filter, drop its readiness filter, or remove the early v4 return before callback credential markers are read each failed one of these tests.
+
+All six development packages reproduced byte for byte across two independent build paths. The six packaged reports passed all 101 cases. Release benchmarks and calibration passed for all six packages. Each stress run produced 16 identical reports. Both workspaces passed frozen cargo-deny checks against cached RustSec commit `c9f6c91a44dbad9d71742329e9df061279f9c4be`. Frozen cargo-vet reported 12 fully audited guest dependencies in an isolated copy. Cargo and Make invocations used `nice -n 10`. The sandbox denied the priority change.
+
+Review added tests for sample paths with `.`, `..` or empty segments and for the sample limits (256 files, 1 MiB each, 3 MiB together, as for v3). Eight targeted mutants removed the `abi.v3@1` requirement, the sample path and total checks, the production gate, the enabled-list check, the production review requirement, the manifest byte check at load and the production refusal of development hosts. All are killed; the two sample mutants only after those tests.
