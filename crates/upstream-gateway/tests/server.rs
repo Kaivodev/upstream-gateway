@@ -11,7 +11,7 @@ use std::{
 use support::{simulator::*, *};
 use tokio::io::AsyncReadExt;
 use tonic::Code;
-use upstream_gateway::api::*;
+use upstream_gateway::api::{self, *};
 
 async fn rejected_handshake(
     i: &Instance,
@@ -1019,3 +1019,6 @@ async fn plaintext_service_account_and_native_health() -> Result<()> {
     })
     .await
 }
+
+#[path = "server/v4.rs"]
+mod v4;

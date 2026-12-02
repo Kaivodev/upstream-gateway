@@ -1,4 +1,5 @@
 mod extensions;
+mod v4;
 
 use crate::{
     Role,
@@ -35,12 +36,12 @@ pub(crate) enum Input {
     Verify(VerifyCallbackInput),
 }
 pub(crate) struct Material {
+    pub input: Input,
     pub context: OperationContext,
     pub method: String,
     pub op: &'static str,
     pub digest: Vec<u8>,
     pub raw: Vec<u8>,
-    pub callback: Option<CallbackPayload>,
     pub config: BTreeMap<String, String>,
     requires_v4: bool,
 }
@@ -65,7 +66,7 @@ fn order(
         return Err(invalid());
     }
     let m = money.ok_or_else(invalid)?;
-    if !positive_money(m) {
+    if refund.is_none() && !positive_money(m) {
         return Err(invalid());
     }
     e.string(order);
@@ -78,9 +79,21 @@ fn order(
     e.money(m);
     Ok(json!({"order_id":order,"money":{"amount":m.amount,"currency":m.currency}}))
 }
+fn merged_headers(v: &CallbackPayload) -> Vec<(String, Vec<String>)> {
+    let mut headers = BTreeMap::<String, Vec<String>>::new();
+    for h in &v.headers {
+        headers
+            .entry(h.name.to_ascii_lowercase())
+            .or_default()
+            .extend(h.values.iter().cloned());
+    }
+    headers.into_iter().collect()
+}
+
 fn callback(v: &CallbackPayload) -> Result<Value, Status> {
     if v.method.is_empty()
         || !plugin_host::package::token(&v.method)
+        || v.headers.iter().any(|h| h.values.is_empty())
         || v.raw_query.len() > CALLBACK_QUERY_BYTES
         || v.body.len() > CALLBACK_BODY_BYTES
         || v.source_ip
@@ -89,17 +102,7 @@ fn callback(v: &CallbackPayload) -> Result<Value, Status> {
     {
         return Err(invalid());
     }
-    let mut headers = BTreeMap::<String, Vec<String>>::new();
-    for h in &v.headers {
-        if h.values.is_empty() {
-            return Err(invalid());
-        }
-        headers
-            .entry(h.name.to_ascii_lowercase())
-            .or_default()
-            .extend(h.values.iter().cloned());
-    }
-    let normalized = http::normalize(&headers.into_iter().collect()).ok_or_else(invalid)?;
+    let normalized = http::normalize(&merged_headers(v)).ok_or_else(invalid)?;
     let mut value = json!({
         "method": v.method,
         "raw_query": BASE64_STANDARD.encode(&v.raw_query),
@@ -112,6 +115,14 @@ fn callback(v: &CallbackPayload) -> Result<Value, Status> {
     Ok(value)
 }
 impl Input {
+    pub fn callback(&self) -> Option<&CallbackPayload> {
+        match self {
+            Self::Route(raw) => Some(raw),
+            Self::Verify(v) => v.raw.as_ref(),
+            _ => None,
+        }
+    }
+
     fn names(&self) -> (&'static str, &'static str) {
         match self {
             Self::Create(_) => ("CreatePayment", "create_payment"),
@@ -124,6 +135,51 @@ impl Input {
         }
     }
     pub fn material(
+        self,
+        role: Role,
+        caller: &str,
+        ctx: OperationContext,
+    ) -> Result<Material, Status> {
+        if self.needs_v4_contract() {
+            return Err(invalid());
+        }
+        self.material_v4(role, caller, ctx)
+    }
+
+    // Only these wire shapes need the selected generation to preserve v3 InvalidArgument.
+    pub fn needs_v4_contract(&self) -> bool {
+        let facts = match self {
+            Self::Create(v) => {
+                if v.callback_url.is_empty()
+                    || v.bank_mode.as_deref() == Some("")
+                    || v.instruction.as_deref() == Some("")
+                    || v.order_facts
+                        .as_ref()
+                        .is_some_and(|f| f.upstream_id.is_some() || !f.references.is_empty())
+                {
+                    return true;
+                }
+                &v.order_facts
+            }
+            Self::Query(v) | Self::Close(v) => &v.order_facts,
+            Self::Refund(v) | Self::QueryRefund(v) => {
+                if v.money.as_ref().is_some_and(|m| !positive_money(m))
+                    || v.total.as_ref().is_some_and(|t| {
+                        !positive_money(t)
+                            || v.money.as_ref().is_none_or(|m| m.currency != t.currency)
+                    })
+                {
+                    return true;
+                }
+                &v.order_facts
+            }
+            Self::Verify(v) => &v.order_facts,
+            Self::Route(_) => return false,
+        };
+        facts.as_ref().is_some_and(|f| f.created_at.is_none())
+    }
+
+    pub fn material_v4(
         self,
         role: Role,
         caller: &str,
@@ -154,24 +210,17 @@ impl Input {
         let method = format!("/aipay.upstream.v1.UpstreamService/{rpc}");
         let mut e = Encoder::request(caller, &method);
         e.context(&ctx);
-        let mut payload = None;
-        let mut put_callback = |e: &mut Encoder, v: &CallbackPayload| {
+        let put_callback = |e: &mut Encoder, v: &CallbackPayload| {
             e.callback(v);
-            payload = Some(v.clone());
             callback(v)
         };
         let v = match &self {
             Self::Create(v) => {
                 if v.method.is_empty()
-                    || v.callback_url.is_empty()
                     || v.client_ip
                         .as_deref()
                         .is_some_and(|s| !http::valid_client_ip(s))
                     || v.device.as_deref().is_some_and(|s| !http::valid_device(s))
-                    || [v.bank_mode.as_ref(), v.instruction.as_ref()]
-                        .into_iter()
-                        .flatten()
-                        .any(String::is_empty)
                 {
                     return Err(invalid());
                 }
@@ -213,12 +262,12 @@ impl Input {
         let requires_v4 = self.append_extensions(&mut e)?;
         let raw = serde_json::to_vec(&v).unwrap();
         Ok(Material {
+            input: self,
             context: ctx,
             method,
             op,
             digest: hash(&e.0),
             raw,
-            callback: payload,
             requires_v4,
             config,
         })
@@ -365,7 +414,7 @@ impl Outcome {
                 order_id: s(v, "order_id")?,
                 ..Default::default()
             };
-            e.string(&p.order_id);
+            e.routed(&p);
             p.encode_to_vec()
         } else {
             let v = &result["callback"];

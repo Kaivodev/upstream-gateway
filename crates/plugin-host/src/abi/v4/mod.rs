@@ -73,9 +73,20 @@ type Config = std::collections::BTreeMap<String, String>;
 pub(crate) mod state;
 pub(crate) mod step;
 
+pub use callbacks::Subject as RoutedSubject;
 pub(crate) use component::Runtime;
 pub use component::{LoadError, Loaded};
+pub use execute::{Completed, Execution, Outcome};
+pub use ops::{
+    callback::{Event, EventBody, Inbound, Input as VerifyInput, RefundBinding, Subject},
+    create_payment::Input as CreatePaymentInput,
+    create_refund::Input as CreateRefundInput,
+    query_refund::Input as QueryRefundInput,
+};
+pub use results::PaymentResult;
 pub use state::valid_credential;
+pub use step::Input;
+pub use types::{Attribute, Extra, Instruction, Money, Movement, Order, Payment, Refund, UtcTime};
 
 #[cfg(test)]
 mod tests;

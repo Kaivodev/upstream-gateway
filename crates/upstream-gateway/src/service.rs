@@ -11,7 +11,7 @@ use crate::{
 use anyhow::Result as AnyResult;
 use deadpool_postgres::Pool;
 use plugin_host::{
-    engine::{Loaded, Options},
+    engine::Options,
     environment::{Cancellation, CapturedResponse, Dispatch, Environment, Transport},
     types::HttpRequest,
 };
@@ -244,7 +244,16 @@ impl Gateway {
         ctx: OperationContext,
         input: Input,
     ) -> Result<M, Status> {
-        let m = input.material(self.0.role, caller.name(), ctx)?;
+        let m = if input.needs_v4_contract() {
+            // Resolve only generation-dependent structural errors before claiming the key.
+            let m = input.material_v4(self.0.role, caller.name(), ctx)?;
+            if !self.has_v4_manifest(&m.context.package_sha256).await? {
+                return Err(invalid());
+            }
+            m
+        } else {
+            input.material(self.0.role, caller.name(), ctx)?
+        };
         let cancel = Cancellation {
             deadline: Some(caller.deadline()),
             ..Default::default()
@@ -308,19 +317,8 @@ impl Gateway {
         let g = self.clone();
         let outcome = async {
             let digest = &m.context.package_sha256;
-            // V4 has no gateway executor yet. Return before reading callback credential markers.
-            let callback_package = if m.callback.is_some() {
-                let package = self.cached_package(digest, false).await?;
-                if let Some(LoadedPackage::V4(loaded)) = &package {
-                    debug_assert_eq!(loaded.digest().as_slice(), digest);
-                    return Ok(Outcome::failure("package_unavailable"));
-                }
-                Some(package)
-            } else {
-                None
-            };
             // Screen the original callback even when later package or account checks fail.
-            if let Some(raw) = &m.callback {
+            if let Some(raw) = m.input.callback() {
                 let row = retry_storage(|| async {
                     self.0
                         .pool
@@ -340,6 +338,8 @@ impl Gateway {
                         &row.get::<_, Vec<Vec<u8>>>(0),
                         raw,
                         &m.config,
+                        raw.path_suffix.as_ref().is_some_and(|s| !s.is_empty())
+                            && self.has_v4_manifest(digest).await?,
                     )?
                 {
                     self.0.events.alert("secret_leak");
@@ -349,19 +349,34 @@ impl Gateway {
             if let Some(code) = retry_storage(|| self.availability(digest, lease.blocked)).await? {
                 return Ok(Outcome::failure(code));
             }
-            let package = match callback_package {
-                Some(loaded) => loaded,
-                None => self.cached_package(digest, false).await?,
-            };
-            let Some(LoadedPackage::V3(p)) = package else {
+            let Some(p) = self.cached_package(digest, false).await? else {
                 return Ok(Outcome::failure("package_unavailable"));
             };
             if let Some(code) = retry_storage(|| lease.select(self, digest)).await? {
                 return Ok(Outcome::failure(code));
             }
-            if let Some(failure) = m.unsupported_for(p.manifest().abi_version) {
-                return Ok(failure);
+            enum Operation {
+                V3(Arc<plugin_host::engine::Loaded>),
+                V4(
+                    Arc<plugin_host::abi::v4::Loaded>,
+                    Box<plugin_host::abi::v4::Input>,
+                ),
             }
+            let operation = match &p {
+                LoadedPackage::V3(loaded) => {
+                    if let Some(failure) = m.unsupported_for(loaded.manifest().abi_version) {
+                        return Ok(failure);
+                    }
+                    Operation::V3(loaded.clone())
+                }
+                LoadedPackage::V4(loaded) => match m.input.to_v4().and_then(|input| {
+                    input.check_input(loaded, &m.config)?;
+                    Ok(input)
+                }) {
+                    Ok(input) => Operation::V4(loaded.clone(), Box::new(input)),
+                    Err(code) => return Ok(Outcome::failure(code)),
+                },
+            };
             let values = match retry_storage(|| self.bound_credentials(&m, &p)).await? {
                 Ok(v) => v,
                 Err(code) => return Ok(Outcome::failure(code)),
@@ -376,15 +391,20 @@ impl Gateway {
             });
             let packages = self.0.packages.clone();
             let environment = env.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                packages.host.execute(&p, m.op, &m.raw, environment, cancel)
+            let result = tokio::task::spawn_blocking(move || match operation {
+                Operation::V3(p) => {
+                    Outcome::from_host(packages.host.execute(&p, m.op, &m.raw, environment, cancel))
+                }
+                Operation::V4(p, input) => {
+                    Outcome::from_v4(packages.host.execute_v4(&p, *input, environment, cancel))
+                }
             })
             .await
             .db()?;
             if let Some(status) = env.write_error.lock().unwrap().take() {
                 return Err(status);
             }
-            Outcome::from_host(result)
+            result
         }
         .await;
         let result = match outcome {
@@ -414,10 +434,9 @@ impl Gateway {
     async fn bound_credentials(
         &self,
         m: &Material,
-        p: &Arc<Loaded>,
+        p: &LoadedPackage,
     ) -> Result<Result<BTreeMap<String, Zeroizing<String>>, &'static str>, Status> {
         let ctx = &m.context;
-        let manifest = p.manifest();
         let c = self.0.pool.get().await.db()?;
         // Keep the route path independent of both ciphertext access and KMS availability.
         let row = c
@@ -437,14 +456,29 @@ impl Gateway {
         };
         let code: &str = row.get(0);
         let names: Vec<String> = row.get(1);
-        let expected = manifest
-            .secrets
-            .keys()
-            .chain(&manifest.public_keys)
-            .collect::<BTreeSet<_>>();
-        if names.iter().collect::<BTreeSet<_>>() != expected
-            || self.0.role == Role::Trade && code != manifest.code
-        {
+        let (matches, package_code) = match p {
+            LoadedPackage::V3(p) => {
+                let m = p.manifest();
+                let declared = m
+                    .secrets
+                    .keys()
+                    .chain(&m.public_keys)
+                    .collect::<BTreeSet<_>>();
+                (names.iter().collect::<BTreeSet<_>>() == declared, &m.code)
+            }
+            LoadedPackage::V4(p) => {
+                let m = p.manifest();
+                (
+                    crate::admin::package::v4_credentials_match(
+                        &m.credentials,
+                        &names,
+                        &ctx.credentials_ref,
+                    ),
+                    &m.code,
+                )
+            }
+        };
+        if !matches || self.0.role == Role::Trade && code != package_code {
             return Ok(Err("credential_unavailable"));
         }
         if m.op == "route_callback" {
@@ -468,7 +502,6 @@ impl Gateway {
         let p = p.clone();
         drop(c);
         tokio::task::spawn_blocking(move || {
-            let manifest = p.manifest();
             let Ok(plain) = vault.open(&sealed, &aad) else {
                 return Ok(Err("credential_unavailable"));
             };
@@ -482,6 +515,10 @@ impl Gateway {
             if values.keys().ne(names.iter()) {
                 return Ok(Err("credential_unavailable"));
             }
+            let LoadedPackage::V3(p) = p else {
+                return Ok(Ok(values));
+            };
+            let manifest = p.manifest();
             for (n, v) in &values {
                 let valid = match manifest.secrets.get(n).map(String::as_str) {
                     Some("shared") => (16..=16384).contains(&v.len()),

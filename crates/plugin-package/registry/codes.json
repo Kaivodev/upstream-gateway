@@ -12,6 +12,10 @@
     "capability_not_implemented",
     "capability_not_enabled"
   ],
+  "execution": [
+    "input_unsupported",
+    "route_unsupported"
+  ],
   "package": [
     "component_export",
     "component_import",

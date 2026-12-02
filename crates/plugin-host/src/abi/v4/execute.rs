@@ -19,8 +19,7 @@ use crate::{
 use std::{io::Read, sync::Arc, time::Instant};
 
 #[derive(Debug)]
-#[allow(dead_code)] // Read by the future v4 dispatcher.
-pub(crate) enum Completed {
+pub enum Completed {
     Payment(PaymentResult),
     Refund {
         refund: Box<super::types::Refund>,
@@ -36,8 +35,7 @@ pub(crate) enum Completed {
     },
 }
 
-#[allow(dead_code)] // The production dispatcher currently admits only v3.
-pub(crate) enum Outcome {
+pub enum Outcome {
     Completed(Completed),
     Rejected {
         code: String,
@@ -63,8 +61,7 @@ impl Outcome {
     }
 }
 
-#[allow(dead_code)]
-pub(crate) struct Execution {
+pub struct Execution {
     pub result: Outcome,
     pub requests: usize,
     pub responses: usize,
@@ -72,6 +69,43 @@ pub(crate) struct Execution {
 }
 
 impl Input {
+    /// Validate public owner input before the gateway binds a credential version.
+    /// Execution repeats validation at its own trust boundary and scans with the bound keys.
+    pub fn check_input(&self, loaded: &Loaded, config: &super::Config) -> Result<(), &'static str> {
+        let m = loaded.manifest();
+        if let Some(facts) = self.refund_facts() {
+            facts.check_input()?;
+        }
+        self.check_order(m)?;
+        match self {
+            Self::CreatePayment(i) => attributes::check(&i.attributes, &m.attributes),
+            Self::CreateRefund(i) => attributes::check(&i.attributes, &m.attributes),
+            Self::Verify(i) => {
+                let cb = m.callback.as_ref().ok_or("unsupported_operation")?;
+                callbacks::check_inbound(&mut i.raw.clone(), cb)?;
+                let order = i.order.as_ref().ok_or("input_subject")?;
+                let default = identifiers::identity();
+                let (order_rule, refund_rule) = identifiers::rules(m, &default);
+                let order_wire = identifiers::wire(&order.order_id, order_rule, config)?;
+                let refund_wire = i
+                    .refund
+                    .as_ref()
+                    .map(|r| identifiers::wire(&r.refund_id, refund_rule, config))
+                    .transpose()?;
+                callbacks::subject_matches(i, cb, &order_wire, refund_wire.as_deref())
+            }
+            Self::Route(raw) => {
+                let cb = m
+                    .callback
+                    .as_ref()
+                    .filter(|c| c.routing != "url")
+                    .ok_or("unsupported_operation")?;
+                callbacks::check_inbound(&mut raw.clone(), cb)
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn prepare(&mut self, state: &mut State) -> Check<()> {
         let route = matches!(self, Input::Route(_));
         if route
@@ -306,15 +340,15 @@ fn exchange(
     let record = state.env.record_attempt(number, t, captured.as_ref(), code);
     if code != "secret_leak" {
         record.map_err(|_| "host_service")?;
-        state.active()?;
+        if result.is_err() {
+            state.active()?;
+        }
     }
     result
 }
 
 impl Host {
-    // The production dispatcher currently admits only v3.
-    #[allow(dead_code)]
-    pub(crate) fn execute_v4(
+    pub fn execute_v4(
         &self,
         loaded: &Loaded,
         input: Input,
@@ -403,7 +437,12 @@ impl Host {
                         if (200..300).contains(&r.status) {
                             state.observe(&r.body);
                         }
+                        // The receipt has committed. Count it even if its journal write
+                        // crossed the cancellation boundary, then stop before another step.
                         responses.push(r);
+                        if let Err(code) = state.active() {
+                            break Err(code);
+                        }
                     }
                     Err(e) => break Err(e),
                 }

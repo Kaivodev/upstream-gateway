@@ -1503,3 +1503,19 @@ fn nonstandard_callback_method_and_ack_reach_the_host() {
         matches!(response, Outcome::Completed(Completed::Route { ack: Some(a), .. }) if a.status == 409)
     );
 }
+
+#[test]
+fn preflight_checks_routed_refund_ids_against_the_platform_binding() {
+    let loaded = policy(false);
+    let mut i = verify_input(true);
+    let config = fixture("callback-ok").config.clone();
+    assert_eq!(
+        Input::Verify(i.clone()).check_input(loaded, &config),
+        Ok(())
+    );
+    i.subject.wire_refund_id = Some("other".into());
+    assert_eq!(
+        Input::Verify(i).check_input(loaded, &config),
+        Err("input_subject")
+    );
+}

@@ -302,7 +302,7 @@ impl Gateway {
             .await
             .db()?;
         if inserted == 1
-            && let Some(callback) = &m.callback
+            && let Some(callback) = m.input.callback()
         {
             let mut e = Encoder::default();
             e.callback(callback);

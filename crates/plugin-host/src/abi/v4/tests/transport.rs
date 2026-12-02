@@ -1573,3 +1573,20 @@ fn each_position_selects_its_own_transform_of_the_same_credential() {
 
 mod payment_results;
 mod refunds_callbacks;
+
+#[test]
+fn cancellation_after_a_valid_receipt_preserves_the_journal_response_count() {
+    for interrupt in ["cancel", "deadline"] {
+        let (f, out) = run(
+            Fixture {
+                at: "record",
+                interrupt,
+                ..Default::default()
+            },
+            query(),
+        );
+        assert_eq!(error(&out), Some(Error::Unknown("cancelled")));
+        assert_eq!(f.receipts.lock().unwrap()[0].0, "");
+        assert_eq!((out.requests, out.responses, out.steps), (1, 1, 1));
+    }
+}

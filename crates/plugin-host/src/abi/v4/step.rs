@@ -33,9 +33,8 @@ pub(super) const LARGE: Class = Class {
     large_slot: true,
 };
 
-#[allow(dead_code)] // Constructed by the v4 operation driver and the sandbox tests.
 #[derive(Debug)]
-pub(crate) enum Input {
+pub enum Input {
     CreatePayment(create_payment::Input),
     QueryPayment(Order),
     ClosePayment(Order),
@@ -74,7 +73,7 @@ impl Loaded {
 }
 
 impl Host {
-    #[allow(dead_code)] // The production dispatcher currently admits only v3.
+    #[cfg(test)]
     pub(crate) fn step_v4(
         &self,
         loaded: &Loaded,

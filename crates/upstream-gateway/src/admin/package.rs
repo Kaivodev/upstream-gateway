@@ -18,6 +18,35 @@ pub(crate) enum LoadedPackage {
     V4(Arc<v4::Loaded>),
 }
 
+// Bind public kind metadata to an immutable, opaque credential reference. The table
+// and the envelope AAD both contain that exact reference, including across restarts.
+pub(crate) fn credential_kind_digest<'a>(
+    kinds: impl Iterator<Item = (&'a str, &'a str)>,
+) -> String {
+    let mut e = Encoder::default();
+    for (name, kind) in kinds {
+        e.string(name);
+        e.string(kind);
+    }
+    plugin_host::package::hex(&hash(&e.0))
+}
+
+pub(crate) fn v4_credentials_match(
+    declared: &BTreeMap<String, String>,
+    names: &[String],
+    reference: &str,
+) -> bool {
+    names.iter().eq(declared.keys())
+        && reference.split_once(":kinds:").is_none_or(|(_, stored)| {
+            stored
+                == credential_kind_digest(
+                    declared
+                        .iter()
+                        .map(|(name, kind)| (name.as_str(), kind.as_str())),
+                )
+        })
+}
+
 pub(crate) enum PackageManifest {
     V3(Box<Manifest>),
     V4(Admitted),
@@ -80,6 +109,11 @@ fn replay_failed() -> Status {
 
 impl Packages {
     pub fn new(role: Role, mode: Mode, settings: RuntimeSettings) -> anyhow::Result<Self> {
+        // Configuration refuses this too; keep the rule for every other constructor path.
+        anyhow::ensure!(
+            !matches!(mode, Mode::Production) || settings.development_hosts.is_empty(),
+            "development_hosts requires development mode"
+        );
         let mut options = mode.host_options(role);
         options.development_hosts = settings.development_hosts;
         Ok(Self {

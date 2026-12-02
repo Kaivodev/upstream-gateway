@@ -62,7 +62,7 @@ fn valid(rule: &Rule, s: &str) -> bool {
     }
 }
 
-pub(super) fn filter(attributes: &mut Vec<Attribute>, rules: &BTreeMap<String, Rule>) -> Check<()> {
+pub(super) fn check(attributes: &[Attribute], rules: &BTreeMap<String, Rule>) -> Check<()> {
     let mut seen = BTreeSet::new();
     for a in attributes.iter() {
         if !seen.insert(&a.name)
@@ -79,6 +79,11 @@ pub(super) fn filter(attributes: &mut Vec<Attribute>, rules: &BTreeMap<String, R
     {
         return Err("attribute_unavailable");
     }
+    Ok(())
+}
+
+pub(super) fn filter(attributes: &mut Vec<Attribute>, rules: &BTreeMap<String, Rule>) -> Check<()> {
+    check(attributes, rules)?;
     attributes.retain(|a| rules.contains_key(&a.name));
     Ok(())
 }

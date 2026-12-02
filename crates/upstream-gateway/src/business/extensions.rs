@@ -23,9 +23,6 @@ fn attributes(e: &mut Encoder, tag: u32, list: &[Attribute]) -> Result<(), Statu
 
 fn facts(e: &mut Encoder, tag: u32, value: Option<&OrderFacts>) -> Result<(), Status> {
     if let Some(f) = value {
-        if f.created_at.is_none() {
-            return Err(invalid());
-        }
         check_attributes(&f.references)?;
         check_attributes(&f.facts)?;
     }
@@ -40,13 +37,6 @@ fn refund_fields(e: &mut Encoder, v: &RefundInput, query: bool) -> Result<bool, 
     }
     facts(e, 4, v.order_facts.as_ref())?;
     if let Some(total) = &v.total {
-        if !positive_money(total)
-            || v.money
-                .as_ref()
-                .is_none_or(|m| m.currency != total.currency)
-        {
-            return Err(invalid());
-        }
         e.u32(5);
         e.money(total);
     }
@@ -62,12 +52,6 @@ impl Input {
     pub(super) fn append_extensions(&self, e: &mut Encoder) -> Result<bool, Status> {
         match self {
             Self::Create(v) => {
-                if v.order_facts
-                    .as_ref()
-                    .is_some_and(|f| f.upstream_id.is_some() || !f.references.is_empty())
-                {
-                    return Err(invalid());
-                }
                 string(e, 9, v.intent.as_deref())?;
                 attributes(e, 10, &v.attributes)?;
                 facts(e, 11, v.order_facts.as_ref())?;

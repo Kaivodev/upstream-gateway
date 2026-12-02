@@ -2135,7 +2135,7 @@ async fn selected_v3_rejects_before_credentials_and_journals_the_result() -> Res
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL and packaged components"]
-async fn registered_v4_reloads_and_stops_before_credentials_and_dispatch() -> Result<()> {
+async fn registered_v4_requires_order_facts_before_credentials_after_restart() -> Result<()> {
     use crate::tests::v4::{CAPS, package};
     schema(Role::Trade, |s| async move {
         let pkg = package();
@@ -2156,22 +2156,16 @@ async fn registered_v4_reloads_and_stops_before_credentials_and_dispatch() -> Re
             let mut req = s.query(&uid());
             req.context.as_mut().unwrap().package_sha256 = pkg.package_sha256.clone();
             let reads = s.kms.credential_reads.load(Ordering::SeqCst);
-            not_sent(
-                g.query_payment(s.caller(), req).await?.execution,
-                "package_unavailable",
-            );
-            let mut ctx = s.ctx(&uid()).unwrap();
-            ctx.package_sha256 = pkg.package_sha256.clone();
-            let route = g
-                .route_callback(
-                    s.caller(),
-                    RouteCallbackRequest {
-                        context: Some(ctx),
-                        input: Some(s.raw()),
-                    },
-                )
-                .await?;
-            not_sent(route.execution, "package_unavailable");
+            for facts in [None, Some(OrderFacts::default())] {
+                req.context.as_mut().unwrap().idempotency_key = uid();
+                req.input.as_mut().unwrap().order_facts = facts;
+                let reply = g.query_payment(s.caller(), req.clone()).await?;
+                let execution = reply.execution.unwrap();
+                assert_eq!(execution.package_sha256, pkg.package_sha256);
+                assert_eq!(execution.category(), ExecutionCategory::NotSent);
+                assert_eq!(execution.error_code, "order_facts_unavailable");
+                assert!(reply.output.is_none());
+            }
             assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), reads);
             assert_eq!(s.up.opens.load(Ordering::SeqCst), 0);
             assert!(matches!(
@@ -2231,7 +2225,7 @@ async fn registered_v4_reloads_and_stops_before_credentials_and_dispatch() -> Re
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL and packaged components"]
-async fn predeploy_check_reads_only_unrevoked_registrations_without_writes() -> Result<()> {
+async fn predeploy_check_reads_startup_registrations_without_writes() -> Result<()> {
     use crate::tests::v4::{CAPS, package};
     schema(Role::Trade, |s| async move {
         let v4 = package();
@@ -2270,7 +2264,127 @@ async fn predeploy_check_reads_only_unrevoked_registrations_without_writes() -> 
         assert_eq!(inspect().await?, [v3_line]);
         set_ready(true).await?;
         s.revoke().await?;
-        assert_eq!(inspect().await?, [v4_line]);
+        // Like startup, a trade instance still loads the revoked package; verification does not.
+        assert_eq!(inspect().await?, expected);
+        assert_eq!(
+            crate::check::rejections(&s.pool, Role::Verification, Mode::Production, &enabled).await?,
+            [v4_line]
+        );
         Ok(())
     }).await
+}
+
+// Tests from the independent review of S3h-a to S3h-c.
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn v4_host_input_checks_precede_credential_access() -> Result<()> {
+    use crate::tests::v4::{CAPS, package};
+    schema(Role::Trade, |s| async move {
+        let pkg = package();
+        let g = s.start_with_caps(CAPS).await?;
+        publish(&g, &pkg, "publish-v4").await?;
+        s.pool
+            .get()
+            .await?
+            .batch_execute("ALTER TABLE credentials RENAME TO hidden_credentials")
+            .await?;
+        let mut req = s.query(&uid());
+        let ctx = req.context.as_mut().unwrap();
+        ctx.package_sha256 = pkg.package_sha256.clone();
+        let input = req.input.as_mut().unwrap();
+        input.money.as_mut().unwrap().currency = "EUR".into();
+        input.order_facts = Some(OrderFacts {
+            created_at: Some(prost_types::Timestamp {
+                seconds: 42,
+                nanos: 0,
+            }),
+            ..Default::default()
+        });
+        let reads = s.kms.credential_reads.load(Ordering::SeqCst);
+        let reply = g.query_payment(s.caller(), req).await?;
+        let x = reply.execution.unwrap();
+        assert_eq!(x.category(), ExecutionCategory::NotSent);
+        assert_eq!(x.error_code, "currency_unsupported");
+        assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), reads);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn v4_route_screens_the_path_suffix_for_credential_secrets() -> Result<()> {
+    use crate::tests::v4::{CAPS, package};
+    schema(Role::Trade, |s| async move {
+        let pkg = package();
+        let g = s.start_with_caps(CAPS).await?;
+        publish(&g, &pkg, "publish-v4").await?;
+        let mut ctx = s.ctx("route-suffix").unwrap();
+        ctx.package_sha256 = pkg.package_sha256.clone();
+        let reply = g
+            .route_callback(
+                s.caller(),
+                RouteCallbackRequest {
+                    context: Some(ctx),
+                    input: Some(CallbackPayload {
+                        method: "POST".into(),
+                        path_suffix: Some(format!("events/{}", s.secret)),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .await?;
+        assert_eq!(reply.execution.unwrap().error_code, "secret_leak");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn v3_empty_create_callback_url_stays_invalid_argument() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let mut req = s.create("empty-callback");
+        req.input.as_mut().unwrap().callback_url = String::new();
+        let err = s.g.create_payment(s.caller(), req).await.unwrap_err();
+        assert_eq!(err.code(), Code::InvalidArgument);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn check_reports_revoked_trade_packages_that_restart_would_reject() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        s.revoke().await?;
+        let enabled = plugin_package::Enabled::explicit(
+            plugin_package::Registry::host(),
+            &[],
+            plugin_package::Mode::Development,
+        )?;
+        let narrowed = s.start_with_caps(&[]).await?;
+        let unavailable = matches!(
+            narrowed
+                .0
+                .cache
+                .read()
+                .unwrap()
+                .get(s.pkg.package_sha256.as_slice()),
+            Some(service::PackageState::Unavailable)
+        );
+        let reported = crate::check::rejections(&s.pool, Role::Trade, s.g.0.mode, &enabled).await?;
+        // A restart with this list makes the revoked package unavailable; check must say so.
+        assert!(
+            unavailable,
+            "restart marks the revoked trade package unavailable"
+        );
+        assert!(
+            !reported.is_empty(),
+            "check reports what restart would reject"
+        );
+        Ok(())
+    })
+    .await
 }

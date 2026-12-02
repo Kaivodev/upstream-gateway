@@ -14,8 +14,7 @@ use plugin_package::{Ack, Callback, CallbackBody};
 use std::collections::BTreeSet;
 
 #[derive(Debug)]
-#[allow(dead_code)] // Read by the future v4 dispatcher.
-pub(crate) struct Subject {
+pub struct Subject {
     pub kind: String,
     pub order_id: Option<String>,
     pub refund_id: Option<String>,
@@ -34,7 +33,10 @@ fn rules(state: &State) -> Check<&Callback> {
 }
 
 pub(super) fn inbound(raw: &mut callback::Inbound, state: &State) -> Check<()> {
-    let cb = rules(state)?;
+    check_inbound(raw, rules(state)?)
+}
+
+pub(super) fn check_inbound(raw: &mut callback::Inbound, cb: &Callback) -> Check<()> {
     if !listed(&cb.methods, &raw.method)
         || !cb.allow_query && !raw.raw_query.is_empty()
         || raw.raw_query.len() > super::Limits::CALLBACK_QUERY_BYTES
@@ -77,22 +79,30 @@ pub(super) fn inbound(raw: &mut callback::Inbound, state: &State) -> Check<()> {
 }
 
 pub(super) fn check_subject(i: &callback::Input, state: &State) -> Check<()> {
-    let cb = rules(state)?;
-    let s = &i.subject;
     let order = i.order.as_ref().ok_or("input_subject")?;
-    let matches_order = s.wire_id.as_ref().is_none_or(|id| *id == order.wire_id);
+    let refund_wire = i.refund.as_ref().map(|r| r.wire_refund_id.as_str());
+    subject_matches(i, rules(state)?, &order.wire_id, refund_wire)
+}
+
+pub(super) fn subject_matches(
+    i: &callback::Input,
+    cb: &Callback,
+    wire_id: &str,
+    refund_wire: Option<&str>,
+) -> Check<()> {
+    let s = &i.subject;
+    let matches_order = s.wire_id.as_ref().is_none_or(|id| id == wire_id);
     let valid = match s.kind.as_str() {
         "order" => {
             listed(&cb.events, "payment")
                 && (s.wire_id.is_some() || cb.routing == "url")
                 && s.wire_refund_id.is_none()
-                && i.refund.is_none()
+                && refund_wire.is_none()
         }
         "refund" => {
             listed(&cb.events, "refund")
-                && i.refund
-                    .as_ref()
-                    .is_some_and(|r| s.wire_refund_id.as_ref() == Some(&r.wire_refund_id))
+                && refund_wire.is_some()
+                && s.wire_refund_id.as_deref() == refund_wire
         }
         _ => false,
     };

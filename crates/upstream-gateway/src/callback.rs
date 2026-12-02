@@ -45,6 +45,7 @@ impl Fingerprints {
         markers: &[Vec<u8>],
         payload: &crate::api::CallbackPayload,
         config: &BTreeMap<String, String>,
+        include_path: bool,
     ) -> Result<bool, Status> {
         let mut index = BTreeMap::<usize, BTreeMap<&[u8], Vec<(usize, &[u8])>>>::new();
         for m in markers {
@@ -84,6 +85,9 @@ impl Fingerprints {
             payload.raw_query.as_slice(),
             payload.body.as_slice(),
         ];
+        if include_path && let Some(path) = &payload.path_suffix {
+            fields.push(path.as_bytes());
+        }
         if let Some(ip) = &payload.source_ip {
             fields.push(ip.as_bytes());
         }

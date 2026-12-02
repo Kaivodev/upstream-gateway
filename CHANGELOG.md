@@ -4,7 +4,9 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
-- The gateway admits, replays and registers ABI v4 packages in development, checks stored packages against configured capabilities on load, and offers a read-only predeployment `check`. V4 execution remains pending.
+- Development ABI v4 packages now execute payments, refunds and single-payment callbacks through the gateway with journaled evidence.
+
+- The gateway admits, replays and registers ABI v4 packages in development, checks stored packages against configured capabilities on load, and offers a read-only predeployment `check`.
 
 - The v4 host can replay recorded payments, refunds and callbacks offline with fresh credentials. Reports compare validated outcomes and ordered HTTP exchanges. Host failures abort evidence generation.
 

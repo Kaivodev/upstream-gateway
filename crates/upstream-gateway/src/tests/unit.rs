@@ -361,3 +361,4 @@ fn canonical_credentials_can_expand_after_admission() {
 }
 
 mod contract;
+mod v4;

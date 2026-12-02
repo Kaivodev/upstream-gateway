@@ -106,13 +106,50 @@ impl Encoder {
         self.optional(v.qrcode.as_deref(), Self::string);
         self.optional(v.paid_at.as_ref(), Self::timestamp);
         self.optional(v.expires_at.as_ref(), Self::timestamp);
+        self.list(9, &v.references, Self::attributes);
+        self.list(10, &v.movements, |e, values| {
+            e.u32(values.len() as u32);
+            for m in values {
+                e.optional(m.id.as_deref(), Self::string);
+                e.string(&m.kind);
+                e.money(m.money.as_ref().unwrap());
+                e.u32(u32::from(m.r#final));
+                e.optional(m.occurred_at.as_ref(), Self::timestamp);
+            }
+        });
+        self.tagged(
+            11,
+            (!v.binding.is_empty()).then_some(v.binding.as_str()),
+            Self::string,
+        );
+        self.tagged(12, v.instruction.as_ref(), |e, i| {
+            e.string(&i.kind);
+            e.string(&i.value);
+            e.attributes(&i.fields);
+        });
+        self.list(13, &v.facts, Self::attributes);
     }
     pub fn refund(&mut self, v: &RefundOutput) {
         self.string(&v.order_id);
         self.string(&v.refund_id);
         self.string(&v.upstream_refund_id);
         self.money(v.money.as_ref().unwrap());
-        self.u32(v.status as u32)
+        self.u32(v.status as u32);
+        self.tagged(6, v.total.as_ref(), Self::money);
+        self.tagged(7, v.succeeded_at.as_ref(), Self::timestamp);
+        self.tagged(
+            8,
+            (!v.binding.is_empty()).then_some(v.binding.as_str()),
+            Self::string,
+        );
+        self.list(9, &v.facts, Self::attributes);
+    }
+    fn list<T>(&mut self, tag: u32, values: &[T], put: impl FnOnce(&mut Self, &[T])) {
+        self.tagged(tag, (!values.is_empty()).then_some(values), put);
+    }
+    pub fn routed(&mut self, v: &RouteCallbackOutput) {
+        self.string(&v.order_id);
+        self.tagged(2, v.wire_id.as_deref(), Self::string);
     }
     pub fn verified(&mut self, v: &CallbackOutput) {
         self.string(&v.event_id);

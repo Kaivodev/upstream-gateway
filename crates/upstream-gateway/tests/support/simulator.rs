@@ -36,6 +36,7 @@ struct Mock {
     signing_key: SigningKey,
 }
 enum SigningKey {
+    Probe,
     Form(zeroize::Zeroizing<Vec<u8>>),
     Rsa(rsa::PublicKey),
 }
@@ -47,8 +48,13 @@ impl SigningKey {
         recorded: &[u8],
     ) -> Result<()> {
         ensure!(request.method == hyper::Method::POST);
+        if matches!(self, Self::Probe) {
+            ensure!(body == recorded);
+            return Ok(());
+        }
         let media = request.headers["content-type"].to_str()?;
         match self {
+            Self::Probe => unreachable!(),
             Self::Form(key) => {
                 ensure!(media == "application/x-www-form-urlencoded");
                 let values = form::parse(body).context("invalid simulator form")?;
@@ -229,47 +235,7 @@ impl PackageCase {
             },
             responses,
         });
-        let state = mock.clone();
-        let server = tokio::spawn(async move {
-            while let Ok((s, _)) = listener.accept().await {
-                let state = state.clone();
-                tokio::spawn(async move {
-                    let svc = service_fn(move |r: hyper::Request<hyper::body::Incoming>| {
-                        let state = state.clone();
-                        async move {
-                            let (parts, body) = r.into_parts();
-                            let path = parts.uri.path();
-                            let bytes = body.collect().await?.to_bytes();
-                            state.calls.fetch_add(1, Ordering::SeqCst);
-                            let recorded =
-                                state.requests.get(path).context("unknown simulator URL")?;
-                            state.signing_key.check(&parts, &bytes, recorded)?;
-                            let Hooks { hold, echo, close } =
-                                std::mem::take(&mut *state.hooks.lock().unwrap());
-                            if let Some(close) = close {
-                                let _ = close.send(());
-                                anyhow::bail!("simulated close after request")
-                            }
-                            if let Some(pause) = hold {
-                                let _ = pause.await;
-                            }
-                            let body = echo
-                                .or_else(|| state.responses.get(path).cloned())
-                                .unwrap_or_default();
-                            Ok::<_, anyhow::Error>(
-                                Response::builder()
-                                    .header("content-type", "application/json")
-                                    .body(Full::new(Bytes::from(body)))
-                                    .unwrap(),
-                            )
-                        }
-                    });
-                    let _ = http1::Builder::new()
-                        .serve_connection(TokioIo::new(s), svc)
-                        .await;
-                });
-            }
-        });
+        let server = serve(listener, mock.clone());
         let ctx = OperationContext {
             idempotency_key: uid(),
             channel_account_id: channel,
@@ -429,4 +395,76 @@ pub fn succeeded(x: Option<ExecutionResult>) -> Result<ExecutionResult> {
         x.error_code
     );
     Ok(x)
+}
+
+fn serve(listener: TcpListener, state: Arc<Mock>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Ok((s, _)) = listener.accept().await {
+            let state = state.clone();
+            tokio::spawn(async move {
+                let svc = service_fn(move |r: hyper::Request<hyper::body::Incoming>| {
+                    let state = state.clone();
+                    async move {
+                        let (parts, body) = r.into_parts();
+                        let path = parts.uri.path();
+                        let bytes = body.collect().await?.to_bytes();
+                        state.calls.fetch_add(1, Ordering::SeqCst);
+                        let recorded = state.requests.get(path).context("unknown simulator URL")?;
+                        state.signing_key.check(&parts, &bytes, recorded)?;
+                        let Hooks { hold, echo, close } =
+                            std::mem::take(&mut *state.hooks.lock().unwrap());
+                        if let Some(close) = close {
+                            let _ = close.send(());
+                            anyhow::bail!("simulated close after request")
+                        }
+                        if let Some(pause) = hold {
+                            let _ = pause.await;
+                        }
+                        let body = echo
+                            .or_else(|| state.responses.get(path).cloned())
+                            .unwrap_or_default();
+                        Ok::<_, anyhow::Error>(
+                            Response::builder()
+                                .header("content-type", "application/json")
+                                .body(Full::new(Bytes::from(body)))
+                                .unwrap(),
+                        )
+                    }
+                });
+                let _ = http1::Builder::new()
+                    .serve_connection(TokioIo::new(s), svc)
+                    .await;
+            });
+        }
+    })
+}
+
+pub struct ProbeServer {
+    pub authority: String,
+    task: JoinHandle<()>,
+}
+impl Drop for ProbeServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+impl ProbeServer {
+    pub async fn start() -> Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let authority = listener.local_addr()?.to_string();
+        let mock = Arc::new(Mock {
+            calls: 0.into(),
+            hooks: Default::default(),
+            requests: BTreeMap::from([("/order-id".into(), vec![]), ("/rid".into(), vec![])]),
+            responses: BTreeMap::from([
+                ("/order-id".into(), b"order-id".to_vec()),
+                ("/rid".into(), b"rid".to_vec()),
+            ]),
+            signing_key: SigningKey::Probe,
+        });
+        Ok(Self {
+            authority,
+            task: serve(listener, mock),
+        })
+    }
 }

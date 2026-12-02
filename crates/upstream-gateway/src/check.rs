@@ -30,9 +30,11 @@ pub(crate) async fn rejections(
     {
         let rows = tx
             .query_raw(
-                "SELECT digest, code, version, material FROM packages p WHERE ready AND NOT EXISTS
-            (SELECT 1 FROM revocations r WHERE r.digest=p.digest) ORDER BY digest",
-                std::iter::empty::<&str>(),
+                // The same rows as startup: a trade instance keeps revoked packages to finish
+                // existing orders, so narrowing its list can make them unavailable too.
+                "SELECT digest, code, version, material FROM packages p WHERE ready AND (NOT EXISTS
+            (SELECT 1 FROM revocations r WHERE r.digest=p.digest) OR $1) ORDER BY digest",
+                [role == Role::Trade],
             )
             .await?;
         tokio::pin!(rows);

@@ -315,8 +315,16 @@ impl Gateway {
         e.string(&r.channel_account_id);
         e.string(&r.channel_code);
         let typed = !r.kinds.is_empty();
-        let material = move || credential_material(e, r.credentials_json, &r.kinds);
-        let (secrets, binding) = if typed {
+        let material = move || -> Result<_, Status> {
+            let (secrets, binding) = credential_material(e, r.credentials_json, &r.kinds)?;
+            let kinds = typed.then(|| {
+                package::credential_kind_digest(
+                    r.kinds.iter().map(|k| (k.name.as_str(), k.kind.as_str())),
+                )
+            });
+            Ok((secrets, binding, kinds))
+        };
+        let (secrets, binding, kinds) = if typed {
             // Checking RSA key strength can involve expensive arithmetic.
             tokio::task::spawn_blocking(material).await.db()??
         } else {
@@ -328,7 +336,11 @@ impl Gateway {
             return decoded(&old);
         }
         let role = self.0.role;
-        let reference = format!("{}:{}:{}", role.caller(), role.name(), Uuid::now_v7());
+        let mut reference = format!("{}:{}:{}", role.caller(), role.name(), Uuid::now_v7());
+        if let Some(kinds) = kinds {
+            reference.push_str(":kinds:");
+            reference.push_str(&kinds);
+        }
         let markers = self.0.fingerprints.describe(&secrets.values);
         let sealed = self.0.vault.seal(
             &secrets.canonical,
@@ -447,6 +459,26 @@ impl Gateway {
             }
             Err(_) => PackageState::Unavailable,
         }))
+    }
+
+    // Wire compatibility and idempotent replies depend on the immutable generation,
+    // even when this instance can no longer admit the package for new executions.
+    pub(crate) async fn has_v4_manifest(&self, digest: &[u8]) -> Result<bool, Status> {
+        if let Some(PackageState::Loaded(p)) = self.0.cache.read().unwrap().get(digest) {
+            return Ok(matches!(p, LoadedPackage::V4(_)));
+        }
+        let row = self
+            .0
+            .pool
+            .get()
+            .await
+            .db()?
+            .query_opt("SELECT material FROM packages WHERE digest=$1", &[&digest])
+            .await
+            .db()?;
+        Ok(row
+            .and_then(|row| PluginPackage::decode(row.get::<_, &[u8]>(0)).ok())
+            .is_some_and(|p| plugin_package::generation(&p.manifest_json).ok() == Some(4)))
     }
 
     pub(crate) async fn cached_package(

@@ -12,8 +12,7 @@ use plugin_package::Registry;
 use std::collections::BTreeSet;
 
 #[derive(Debug)]
-#[allow(dead_code)] // Read by the future v4 dispatcher.
-pub(crate) struct PaymentResult {
+pub struct PaymentResult {
     pub payment: Box<Payment>,
     pub code: Option<String>,
     pub state: Option<Vec<u8>>,
@@ -58,6 +57,10 @@ impl Input {
     }
 
     pub(super) fn check_payment(&self, state: &State) -> Check<()> {
+        self.check_order(&state.manifest)
+    }
+
+    pub(super) fn check_order(&self, m: &plugin_package::Manifest) -> Check<()> {
         let order = match self {
             Self::CreatePayment(i) => &i.order,
             Self::QueryPayment(o) | Self::ClosePayment(o) => o,
@@ -69,7 +72,6 @@ impl Input {
             },
             Self::Route(_) => return Ok(()),
         };
-        let m = &state.manifest;
         if !m.currencies.contains_key(&order.money.currency) {
             return Err("currency_unsupported");
         }
