@@ -202,7 +202,8 @@ handlers!(UpstreamService, create_payment(CreatePaymentRequest)->CreatePaymentRe
     route_callback(RouteCallbackRequest)->RouteCallbackResponse, verify_callback(VerifyCallbackRequest)->VerifyCallbackResponse);
 handlers!(UpstreamAdminService, replay_package(ReplayPackageRequest)->ReplayPackageResponse,
     register_package(RegisterPackageRequest)->RegisterPackageResponse,revoke_package(RevokePackageRequest)->RevokePackageResponse,
-    store_credentials(StoreCredentialsRequest)->StoreCredentialsResponse,get_exchange(GetExchangeRequest)->GetExchangeResponse);
+    store_credentials(StoreCredentialsRequest)->StoreCredentialsResponse,get_exchange(GetExchangeRequest)->GetExchangeResponse,
+    get_host_info(GetHostInfoRequest)->GetHostInfoResponse);
 
 pub(crate) struct Observer;
 impl Events for Observer {

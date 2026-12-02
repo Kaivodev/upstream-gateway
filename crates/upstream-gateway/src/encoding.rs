@@ -27,6 +27,26 @@ impl Encoder {
             put(self, v)
         }
     }
+    pub fn tagged<T>(&mut self, tag: u32, value: Option<T>, put: impl FnOnce(&mut Self, T)) {
+        if let Some(value) = value {
+            self.u32(tag);
+            put(self, value);
+        }
+    }
+    pub fn attributes(&mut self, values: &[Attribute]) {
+        self.u32(values.len() as u32);
+        for a in values {
+            self.string(&a.name);
+            self.string(&a.value);
+        }
+    }
+    pub fn order_facts(&mut self, f: &OrderFacts) {
+        self.optional(f.created_at.as_ref(), Self::timestamp);
+        self.optional(f.pay_before.as_ref(), Self::timestamp);
+        self.optional(f.upstream_id.as_deref(), Self::string);
+        self.attributes(&f.references);
+        self.attributes(&f.facts);
+    }
     pub fn headers<'a>(&mut self, pairs: impl Iterator<Item = (String, Vec<&'a [u8]>)>) {
         let mut sorted = BTreeMap::<String, Vec<&[u8]>>::new();
         for (name, values) in pairs {

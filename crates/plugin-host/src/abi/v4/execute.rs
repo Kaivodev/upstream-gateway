@@ -16,11 +16,7 @@ use crate::{
         WireIncoming,
     },
 };
-use std::{
-    io::Read,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{io::Read, sync::Arc, time::Instant};
 
 #[derive(Debug)]
 #[allow(dead_code)] // Read by the future v4 dispatcher.
@@ -339,7 +335,7 @@ impl Host {
         mut state: State,
         class: super::step::Class,
     ) -> Execution {
-        let cap = (state.clock)() + Duration::from_secs(30);
+        let cap = (state.clock)() + super::Limits::OPERATION_TIMEOUT;
         state.cancel.deadline = Some(state.cancel.deadline.map_or(cap, |d| d.min(cap)));
         let mut requests = 0;
         let mut steps = 0;
@@ -385,11 +381,14 @@ impl Host {
                         );
                     }
                 };
-                if requests == 4 {
+                if requests == super::Limits::REQUESTS {
                     break Err("step_limit");
                 }
                 let deadline = ((state.clock)()
-                    + self.options.request_timeout.min(Duration::from_secs(10)))
+                    + self
+                        .options
+                        .request_timeout
+                        .min(super::Limits::REQUEST_TIMEOUT))
                 .min(state.cancel.deadline.unwrap());
                 match Template::validate(
                     &state.manifest,

@@ -391,7 +391,7 @@ impl Rpc {
         let method = M::NAME.strip_suffix("Request").unwrap();
         let service = match method {
             "ReplayPackage" | "RegisterPackage" | "RevokePackage" | "StoreCredentials"
-            | "GetExchange" => "UpstreamAdminService",
+            | "GetExchange" | "GetHostInfo" => "UpstreamAdminService",
             _ => "UpstreamService",
         };
         self.raw(service, method, req.encode_to_vec(), false).await

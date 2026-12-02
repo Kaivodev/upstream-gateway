@@ -1,8 +1,8 @@
 {
   "module": "github.com/Kaivodev/protobuf",
-  "version": "v0.18.0",
+  "version": "v0.32.0-rc.2",
   "files": {
-    "aipay/upstream/v1/upstream_service.proto": "bcb5e35748de2460819efaf0cdd101155d61573129e0249b241b05fc1cdc4dce",
+    "aipay/upstream/v1/upstream_service.proto": "4ac2e580e2d3ef1d65e8c7fd0f572a60de51af7d9b16e6195713bec30a8f3ebd",
     "aipay/authz/v1/policy.proto": "1c67fc033cceaf5d259e059277690e7f749fe2e700ace143953bfda0cede3ec9"
   }
 }

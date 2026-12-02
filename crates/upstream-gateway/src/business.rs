@@ -1,3 +1,5 @@
+mod extensions;
+
 use crate::{
     Role,
     api::*,
@@ -40,6 +42,18 @@ pub(crate) struct Material {
     pub raw: Vec<u8>,
     pub callback: Option<CallbackPayload>,
     pub config: BTreeMap<String, String>,
+    requires_v4: bool,
+}
+impl Material {
+    pub fn unsupported_for(&self, abi_version: u32) -> Option<Outcome> {
+        (abi_version == 3 && self.requires_v4).then(|| Outcome::failure("input_unsupported"))
+    }
+}
+// Both generations share these gateway limits; a test keeps them equal to the v4 host's.
+pub(crate) const CALLBACK_QUERY_BYTES: usize = 16384;
+pub(crate) const CALLBACK_BODY_BYTES: usize = 65536;
+fn positive_money(m: &Money) -> bool {
+    plugin_host::valid_money(&m.amount, &m.currency) && m.amount != "0"
 }
 fn order(
     e: &mut Encoder,
@@ -51,7 +65,7 @@ fn order(
         return Err(invalid());
     }
     let m = money.ok_or_else(invalid)?;
-    if !plugin_host::valid_money(&m.amount, &m.currency) || m.amount == "0" {
+    if !positive_money(m) {
         return Err(invalid());
     }
     e.string(order);
@@ -67,8 +81,8 @@ fn order(
 fn callback(v: &CallbackPayload) -> Result<Value, Status> {
     if v.method.is_empty()
         || !plugin_host::package::token(&v.method)
-        || v.raw_query.len() > 16384
-        || v.body.len() > 65536
+        || v.raw_query.len() > CALLBACK_QUERY_BYTES
+        || v.body.len() > CALLBACK_BODY_BYTES
         || v.source_ip
             .as_ref()
             .is_some_and(|s| s.parse::<std::net::IpAddr>().is_err())
@@ -146,7 +160,7 @@ impl Input {
             payload = Some(v.clone());
             callback(v)
         };
-        let v = match self {
+        let v = match &self {
             Self::Create(v) => {
                 if v.method.is_empty()
                     || v.callback_url.is_empty()
@@ -168,14 +182,14 @@ impl Input {
                 j["method"] = json!(v.method);
                 j["callback_url"] = json!(v.callback_url);
                 for (field, value) in [
-                    ("bank_mode", v.bank_mode),
-                    ("instruction", v.instruction),
-                    ("client_ip", v.client_ip),
-                    ("device", v.device),
+                    ("bank_mode", v.bank_mode.as_deref()),
+                    ("instruction", v.instruction.as_deref()),
+                    ("client_ip", v.client_ip.as_deref()),
+                    ("device", v.device.as_deref()),
                 ] {
-                    e.optional(value.as_deref(), Encoder::string);
+                    e.optional(value, Encoder::string);
                     if let Some(s) = value {
-                        j[field] = Value::String(s);
+                        j[field] = json!(s);
                     }
                 }
                 j
@@ -186,16 +200,17 @@ impl Input {
                 j["refund_id"] = json!(v.refund_id);
                 j
             }
-            Self::Route(v) => put_callback(&mut e, &v)?,
+            Self::Route(v) => put_callback(&mut e, v)?,
             Self::Verify(v) => {
                 let mut j = order(&mut e, &v.order_id, None, v.money.as_ref())?;
-                let raw = put_callback(&mut e, &required(v.raw)?)?;
+                let raw = put_callback(&mut e, required(v.raw.as_ref())?)?;
                 j.as_object_mut()
                     .unwrap()
                     .extend(raw.as_object().unwrap().clone());
                 j
             }
         };
+        let requires_v4 = self.append_extensions(&mut e)?;
         let raw = serde_json::to_vec(&v).unwrap();
         Ok(Material {
             context: ctx,
@@ -204,6 +219,7 @@ impl Input {
             digest: hash(&e.0),
             raw,
             callback: payload,
+            requires_v4,
             config,
         })
     }
@@ -322,6 +338,7 @@ impl Outcome {
                 qrcode: v["qrcode"].as_str().map(str::to_owned),
                 paid_at: time(&v["paid_at"])?,
                 expires_at: time(&v["expires_at"])?,
+                ..Default::default()
             };
             e.payment(&p);
             p.encode_to_vec()
@@ -339,12 +356,14 @@ impl Outcome {
                 upstream_refund_id: s(v, "upstream_refund_id")?,
                 money: money(v)?,
                 status: status.into(),
+                ..Default::default()
             };
             e.refund(&p);
             p.encode_to_vec()
         } else if let Some(v) = result.get("route") {
             let p = RouteCallbackOutput {
                 order_id: s(v, "order_id")?,
+                ..Default::default()
             };
             e.string(&p.order_id);
             p.encode_to_vec()

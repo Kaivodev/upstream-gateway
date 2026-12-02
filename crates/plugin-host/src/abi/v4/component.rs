@@ -185,7 +185,7 @@ impl Host {
         {
             return Err(LoadError::new("plugin_role"));
         }
-        if wasm.is_empty() || wasm.len() > 4 << 20 {
+        if wasm.is_empty() || wasm.len() > super::Limits::COMPONENT_BYTES {
             return Err(LoadError::new("component_size"));
         }
         manifest

@@ -189,6 +189,7 @@ impl PackageCase {
                 channel_account_id: channel.clone(),
                 channel_code: name.trim_end_matches("_verify").into(),
                 credentials_json: credential_json,
+                ..Default::default()
             })
             .await?;
         ensure!(
@@ -330,6 +331,7 @@ impl PackageCase {
                 amount: v["money"]["amount"].as_str().unwrap().into(),
                 currency: v["money"]["currency"].as_str().unwrap().into(),
             }),
+            ..Default::default()
         }
     }
     pub fn refund(&self, op: &str) -> RefundInput {
@@ -338,6 +340,7 @@ impl PackageCase {
             order_id: input.order_id,
             money: input.money,
             refund_id: self.inputs[op]["refund_id"].as_str().unwrap().into(),
+            ..Default::default()
         }
     }
     pub fn create(&self) -> CreatePaymentRequest {
@@ -354,6 +357,7 @@ impl PackageCase {
                 instruction: Some("url".into()),
                 client_ip: v["client_ip"].as_str().map(str::to_owned),
                 device: v["device"].as_str().map(str::to_owned),
+                ..Default::default()
             }),
         }
     }

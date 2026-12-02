@@ -1,8 +1,10 @@
+mod host_info;
+
 use crate::{
     Gateway, VerifiedCaller,
     api::*,
     business::{id, required, visible},
-    crypto::{aad, credentials},
+    crypto::{Credentials, aad, credentials},
     db::{self, Db, precondition},
     encoding::{Encoder, hash},
     service::{PackageState, retry_storage},
@@ -34,8 +36,11 @@ fn digest(d: &[u8]) -> Result<(), Status> {
         Err(invalid())
     }
 }
+pub(crate) const COMPONENT_BYTES: usize = 4 << 20;
 fn unpack(v: &PluginPackage) -> Result<Package, Status> {
-    if v.encoded_len() > MESSAGE_LIMIT || v.plugin_wasm.is_empty() || v.plugin_wasm.len() > 4 << 20
+    if v.encoded_len() > MESSAGE_LIMIT
+        || v.plugin_wasm.is_empty()
+        || v.plugin_wasm.len() > COMPONENT_BYTES
     {
         return Err(precondition());
     }
@@ -73,6 +78,34 @@ fn admin_digest(caller: &str, method: &str, key: &str) -> Encoder {
     e.string(key);
     e
 }
+fn credential_material(
+    mut e: Encoder,
+    raw: Vec<u8>,
+    kinds: &[CredentialKind],
+) -> Result<(Credentials, Vec<u8>), Status> {
+    let secrets = credentials(&Zeroizing::new(raw))?;
+    if !kinds.is_empty()
+        && (secrets.values.len() != kinds.len()
+            || secrets.values.iter().zip(kinds).any(|((name, value), k)| {
+                name != &k.name || !plugin_host::abi::v4::valid_credential(&k.kind, value)
+            }))
+    {
+        return Err(invalid());
+    }
+    e.bytes(&secrets.canonical);
+    if !kinds.is_empty() {
+        e.u32(5);
+        e.u32(kinds.len() as u32);
+        for k in kinds {
+            e.string(&k.name);
+            e.string(&k.kind);
+        }
+    }
+    let binding = hash(&e.0);
+    zeroize::Zeroize::zeroize(&mut e.0);
+    Ok((secrets, binding))
+}
+
 impl Gateway {
     fn cache_registered(&self, digest: Vec<u8>, loaded: Arc<Loaded>) {
         self.0
@@ -129,6 +162,7 @@ impl Gateway {
         let (_, digests) = self.replay_material(required(r.package)?).await?;
         Ok(ReplayPackageResponse {
             digests: Some(digests),
+            descriptor: None,
         })
     }
     pub async fn register_package(
@@ -302,16 +336,20 @@ impl Gateway {
         {
             return Err(invalid());
         }
-        let secrets = credentials(&Zeroizing::new(r.credentials_json))?;
         let name = "StoreCredentials";
         let key = &r.idempotency_key;
         let caller = caller.name();
         let mut e = admin_digest(caller, name, key);
         e.string(&r.channel_account_id);
         e.string(&r.channel_code);
-        e.bytes(&secrets.canonical);
-        let binding = hash(&e.0);
-        zeroize::Zeroize::zeroize(&mut e.0);
+        let typed = !r.kinds.is_empty();
+        let material = move || credential_material(e, r.credentials_json, &r.kinds);
+        let (secrets, binding) = if typed {
+            // Checking RSA key strength can involve expensive arithmetic.
+            tokio::task::spawn_blocking(material).await.db()??
+        } else {
+            material()?
+        };
         let mut c = self.0.pool.get().await.db()?;
         let tx = c.transaction().await.db()?;
         if let Some(old) = db::command(&tx, caller, name, key, &binding).await? {
@@ -489,6 +527,82 @@ impl Gateway {
         for digest in marked {
             // Storage errors leave the mark in place for the next pass.
             let _ = self.cached_package(&digest, true).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sealing_accepts_each_registered_credential_kind() {
+        use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
+
+        let key = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048).unwrap();
+        let private = key.to_pkcs8_pem(LineEnding::LF).unwrap();
+        let public = key
+            .to_public_key()
+            .to_public_key_pem(LineEnding::LF)
+            .unwrap();
+        let set = plugin_host::json::canonical(&serde_json::json!({"first": public}));
+        let binding = |kind: &str, value: &str| {
+            let raw = serde_json::to_vec(&serde_json::json!({"key": value})).unwrap();
+            let kinds = [CredentialKind {
+                name: "key".into(),
+                kind: kind.into(),
+            }];
+            credential_material(Encoder::default(), raw, &kinds).map(|(_, b)| b)
+        };
+        assert!(binding("rsa-private", &private).is_ok());
+        assert!(binding("rsa-public-set", std::str::from_utf8(&set).unwrap()).is_ok());
+        assert_ne!(
+            binding("rsa-public", &public).unwrap(),
+            binding("shared", &public).unwrap()
+        );
+        assert_eq!(
+            binding("shared", "short").unwrap_err().code(),
+            tonic::Code::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn credential_kinds_bind_only_when_present() {
+        let raw = Zeroizing::new(
+            serde_json::to_vec(&serde_json::json!({
+                "one": Uuid::now_v7().to_string(), "two": Uuid::now_v7().to_string(),
+            }))
+            .unwrap(),
+        );
+        let mut legacy = Encoder::default();
+        legacy.bytes(&credentials(&raw).unwrap().canonical);
+        let binding = |kinds: &[CredentialKind]| {
+            credential_material(Encoder::default(), raw.to_vec(), kinds).map(|(_, b)| b)
+        };
+        assert_eq!(binding(&[]).unwrap(), hash(&legacy.0));
+        let kind = |name: &str, kind: &str| CredentialKind {
+            name: name.into(),
+            kind: kind.into(),
+        };
+        let one = kind("one", "shared");
+        let two = kind("two", "shared");
+        assert_ne!(
+            binding(&[one.clone(), two.clone()]).unwrap(),
+            binding(&[]).unwrap()
+        );
+        for kinds in [
+            vec![one.clone()],
+            vec![two.clone(), one.clone()],
+            vec![one.clone(), one.clone()],
+            vec![kind("one", "rsa-public-set"), two.clone()],
+            vec![kind("one", "rsa-public"), two.clone()],
+            vec![kind("one", "rsa-private"), two.clone()],
+            vec![kind("one", "unregistered"), two],
+        ] {
+            assert_eq!(
+                binding(&kinds).unwrap_err().code(),
+                tonic::Code::InvalidArgument
+            );
         }
     }
 }

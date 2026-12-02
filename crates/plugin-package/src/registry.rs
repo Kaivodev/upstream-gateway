@@ -76,7 +76,7 @@ impl Capability {
     pub(crate) fn frozen(&self) -> bool {
         self.frozen_generation == Some(true)
     }
-    pub(crate) fn cleared(&self) -> bool {
+    pub fn cleared(&self) -> bool {
         self.review.is_some() || self.frozen()
     }
 }

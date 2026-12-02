@@ -37,6 +37,26 @@ pub(crate) mod ops {
     pub(crate) use super::query_refund::exports::kaivo::upstream::query_refund;
 }
 
+/// Budgets enforced by the host. Each HTTP response can lead to one more sandbox step.
+pub struct Limits;
+impl Limits {
+    pub const REQUESTS: usize = 4;
+    pub const STEPS: usize = Self::REQUESTS + 1;
+    pub const BODY_BYTES: usize = http::BODY_LIMIT;
+    pub const URL_BYTES: usize = http::URL_LIMIT;
+    pub const STEP_IO_BYTES: usize = measure::STEP_BYTES;
+    pub const CALLBACK_QUERY_BYTES: usize = 16 << 10;
+    pub const CALLBACK_BODY_BYTES: usize = 64 << 10;
+    pub const COMPONENT_BYTES: usize = 4 << 20;
+    pub const MEMORY_BYTES: usize = 32 << 20;
+    pub const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+    pub const OPERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+    pub const CLASSES: [(&'static str, u64, std::time::Duration); 2] = [
+        ("standard", step::STANDARD.fuel, step::STANDARD.wall_clock),
+        ("large", step::LARGE.fuel, step::LARGE.wall_clock),
+    ];
+}
+
 mod attributes;
 mod callbacks;
 mod component;
@@ -54,6 +74,7 @@ pub(crate) mod step;
 
 pub(crate) use component::Runtime;
 pub use component::{LoadError, Loaded};
+pub use state::valid_credential;
 
 #[cfg(test)]
 mod tests;

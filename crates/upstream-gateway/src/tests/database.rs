@@ -438,6 +438,7 @@ impl Suite {
                     channel_account_id: channel.clone(),
                     channel_code: "sim_form_md5".into(),
                     credentials_json: serde_json::to_vec(&json!({(field):secret}))?,
+                    ..Default::default()
                 },
             )
             .await?;
@@ -485,6 +486,7 @@ impl Suite {
                 .unwrap()
                 .into(),
             money: self.money(),
+            ..Default::default()
         }
     }
     fn refund(&self, op: &str) -> RefundInput {
@@ -493,6 +495,7 @@ impl Suite {
             order_id: v["order_id"].as_str().unwrap().into(),
             refund_id: v["refund_id"].as_str().unwrap().into(),
             money: self.money(),
+            ..Default::default()
         }
     }
     fn create(&self, key: &str) -> CreatePaymentRequest {
@@ -508,6 +511,7 @@ impl Suite {
                 instruction: Some("url".into()),
                 client_ip: v["client_ip"].as_str().map(str::to_owned),
                 device: v["device"].as_str().map(str::to_owned),
+                ..Default::default()
             }),
         }
     }
@@ -843,6 +847,7 @@ async fn idempotency_evidence_and_revoked_trade_paths() -> Result<()> {
                         order_id: c.order_id,
                         money: c.money,
                         raw: Some(raw),
+                        ..Default::default()
                     }),
                 },
             )
@@ -882,6 +887,7 @@ async fn write_only_credentials_and_admission() -> Result<()> {
             channel_account_id: s.ctx.channel_account_id.clone(),
             channel_code: "sim_form_md5".into(),
             credentials_json: serde_json::to_vec(&json!({"shared":s.secret}))?,
+            ..Default::default()
         };
         let c = s.g.store_credentials(s.caller(), r.clone()).await?;
         ensure!(
@@ -1408,6 +1414,7 @@ async fn callback_secret_quarantined_without_opening_credentials() -> Result<()>
                             order_id: p.order_id,
                             money: p.money,
                             raw: Some(raw),
+                            ..Default::default()
                         }),
                     },
                 )
@@ -1731,6 +1738,7 @@ async fn register_rsa_route(s: &Suite) -> Result<RouteCallbackRequest> {
                     "platform_private": key.to_pkcs8_pem(LineEnding::LF)?.as_str(),
                     "upstream_public": key.to_public_key().to_public_key_pem(LineEnding::LF)?,
                 }))?,
+                ..Default::default()
             },
         )
         .await?;
@@ -2055,6 +2063,46 @@ async fn registration_wins_over_an_in_flight_bad_read() -> Result<()> {
                 .await?
                 .execution,
         )?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn selected_v3_rejects_before_credentials_and_journals_the_result() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let mut req = s.create("rc-create");
+        let before = s.kms.credential_reads.load(Ordering::SeqCst);
+        req.input.as_mut().unwrap().intent = Some(String::new());
+        assert_eq!(
+            s.g.create_payment(s.caller(), req.clone())
+                .await
+                .unwrap_err()
+                .code(),
+            Code::InvalidArgument
+        );
+        req.input.as_mut().unwrap().intent = Some("authorize".into());
+        // Missing credentials would produce a different outcome if checked first.
+        req.context.as_mut().unwrap().credentials_ref = "missing".into();
+        let reply = s.g.create_payment(s.caller(), req.clone()).await?;
+        assert_eq!(s.g.create_payment(s.caller(), req.clone()).await?, reply);
+        let x = reply.execution.unwrap();
+        assert_eq!(x.category(), ExecutionCategory::NotSent);
+        assert_eq!(x.error_code, "input_unsupported");
+        assert_eq!(x.package_sha256, s.pkg.package_sha256);
+        assert_eq!((x.requests, x.responses, x.steps), (0, 0, 0));
+        assert!(reply.output.is_none());
+        assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), before);
+        assert_eq!(s.up.opens.load(Ordering::SeqCst), 0);
+        req.input.as_mut().unwrap().intent = Some("sale".into());
+        assert_eq!(
+            s.g.create_payment(s.caller(), req)
+                .await
+                .unwrap_err()
+                .code(),
+            Code::AlreadyExists
+        );
         Ok(())
     })
     .await

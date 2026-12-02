@@ -136,6 +136,17 @@ service UpstreamAdminService {
       }
     };
   }
+  // Read only. Returns the host version, supported generations, every registered
+  // capability with its tier and whether this instance enables it, and the limits.
+  rpc GetHostInfo(GetHostInfoRequest) returns (GetHostInfoResponse) {
+    option (aipay.authz.v1.policy) = {
+      rules: {
+        callers: "payment"
+        callers: "reconciliation"
+        assertion: ASSERTION_REQUIREMENT_NOT_REQUIRED
+      }
+    };
+  }
 }
 
 message OperationContext {
@@ -186,6 +197,9 @@ message ExecutionResult {
   uint32 steps = 8;
   // Verified upstream short code, required on rejection and optional on success.
   optional string upstream_code = 9;
+  // ABI v4 plugin short code for UNKNOWN and failed results, matching ^[a-z0-9_]{1,64}$.
+  // For troubleshooting only: owners never branch on it and it is not part of the evidence digest.
+  optional string diagnostic_code = 10;
 }
 
 message Money {
@@ -205,32 +219,92 @@ message HttpResponse {
   bytes body = 3;
 }
 
+// A registered name and its value. Names come from the registry or the package
+// manifest. The gateway checks every value against the declared type and rejects
+// undeclared names.
+message Attribute {
+  string name = 1;
+  string value = 2;
+}
+
+// Order facts the owner persisted, sent with every operation on an order (ABI v4).
+// Absent means the owner does not supply them: a lazy_create package then returns
+// NOT_SENT with order_facts_unavailable. Ignored for ABI v3 packages, so an owner may
+// send them regardless of the generation.
+message OrderFacts {
+  // Required. When the owner persisted the create dispatch, UTC with nanoseconds.
+  // The same value accompanies every later operation on the order.
+  google.protobuf.Timestamp created_at = 1;
+  // When the payment instruction expires. Required for lazy_create packages on
+  // QueryPayment, ClosePayment and VerifyCallback.
+  google.protobuf.Timestamp pay_before = 2;
+  // Upstream number once known. Immutable after the owner first records it.
+  // Rejected on CreatePayment.
+  optional string upstream_id = 3;
+  // Public references once known, at most 4, each 1 to 128 visible ASCII bytes. Not secret.
+  // Rejected on CreatePayment.
+  repeated Attribute references = 4;
+  // Other registered order facts.
+  repeated Attribute facts = 5;
+}
+
 // Forward client_ip and device only when the upstream requires them to create
 // a payment. Never log either value. Retain them only in the evidence for this
 // exchange. Until UG-6, the gateway uses its v0.17.0 contract copy and rejects
 // requests containing either field as unknown.
+// For an ABI v3 package the gateway returns NOT_SENT when intent is not "sale" or
+// attributes is not empty.
 message CreatePaymentInput {
   string order_id = 1;
   Money money = 2;
   string method = 3;
   string callback_url = 4;
+  // Deprecated: payment never sets it. Kept so the field number is never reused.
   optional string bank_mode = 5;
+  // Deprecated: payment never sets it. Kept so the field number is never reused.
   optional string instruction = 6;
   // Canonical buyer IP in dotted-decimal IPv4 or RFC 5952 IPv6 form, without a port or zone.
+  // For ABI v4 the gateway treats it as attribute buyer.ip.
   optional string client_ip = 7;
   // Upstream protocol device type, up to 32 bytes of lowercase ASCII letters, digits or underscores.
+  // For ABI v4 the gateway treats it as attribute buyer.device.
   optional string device = 8;
+  // Registered intent. Absent means "sale", the only first-version value.
+  optional string intent = 9;
+  // Declared input attributes such as buyer.ip or order.subject, unique by name.
+  // The owner fills them from order facts and never forwards arbitrary merchant keys.
+  // A name that is also given by client_ip or device must carry the same value.
+  repeated Attribute attributes = 10;
+  // Order facts. On create, upstream_id and references are rejected.
+  OrderFacts order_facts = 11;
 }
 
 message PaymentInput {
   string order_id = 1;
   Money money = 2;
+  OrderFacts order_facts = 3;
 }
 
+// RefundInput serves Refund and QueryRefund. reason, callback_url and attributes
+// are for Refund only, and upstream_refund_id is for QueryRefund only: the gateway
+// rejects a request that sets one of them on the other method.
+// For an ABI v3 package the gateway returns NOT_SENT when total differs from money
+// (v3 refunds in full) or reason, callback_url, attributes or upstream_refund_id is set.
 message RefundInput {
   string order_id = 1;
   string refund_id = 2;
+  // This refund. Positive, at most total, same currency.
   Money money = 3;
+  OrderFacts order_facts = 4;
+  // Original order amount. The gateway also uses it as the order amount.
+  // Absent means money, a full refund, as before.
+  Money total = 5;
+  optional string reason = 6;
+  optional string callback_url = 7;
+  repeated Attribute attributes = 8;
+  // QueryRefund only: the upstream refund number the owner recorded. The plugin's
+  // result must report the same number.
+  optional string upstream_refund_id = 9;
 }
 
 message CallbackPayload {
@@ -239,12 +313,19 @@ message CallbackPayload {
   repeated HttpHeader headers = 3;
   bytes body = 4;
   optional string source_ip = 5;
+  // Path after the callback key route, for packages that route by address (ABI v4).
+  optional string path_suffix = 6;
 }
 
 message VerifyCallbackInput {
   string order_id = 1;
   Money money = 2;
   CallbackPayload raw = 3;
+  OrderFacts order_facts = 4;
+  // ABI v4: RouteCallbackOutput.wire_id passed back unchanged. The owner never derives it
+  // from order_id. Absent for packages that route by address. An ABI v3 package
+  // returns NOT_SENT when it is set.
+  optional string wire_id = 5;
 }
 
 enum PaymentStatus {
@@ -254,6 +335,9 @@ enum PaymentStatus {
   PAYMENT_STATUS_CLOSED = 3;
   PAYMENT_STATUS_FAILED = 4;
   PAYMENT_STATUS_UNKNOWN = 5;
+  // Paid and then fully returned (ABI v4). Owners that do not handle it treat it as UNKNOWN,
+  // never as CLOSED.
+  PAYMENT_STATUS_REVERSED = 6;
 }
 
 enum RefundStatus {
@@ -264,8 +348,34 @@ enum RefundStatus {
   REFUND_STATUS_UNKNOWN = 4;
 }
 
+// A money movement the upstream reported (ABI v4). The gateway checks the movements
+// against the claimed status before returning them.
+message Movement {
+  // Upstream movement ID, unique within its kind when present.
+  optional string id = 1;
+  // Registered kind: "charge", "refund", "reversal" or "fee".
+  string kind = 2;
+  // Positive amount. May differ from the order currency.
+  Money money = 3;
+  bool final = 4;
+  // UTC timestamp with nanosecond precision.
+  google.protobuf.Timestamp occurred_at = 5;
+}
+
+// A payment instruction (ABI v4). The gateway also fills PaymentOutput.url for
+// "redirect" and PaymentOutput.qrcode for "qr".
+message Instruction {
+  // Registered kind: "redirect", "qr" or "form_post".
+  string kind = 1;
+  string value = 2;
+  // Form fields for "form_post", in order. Empty otherwise.
+  repeated Attribute fields = 3;
+}
+
 message PaymentOutput {
   string order_id = 1;
+  // Empty when the upstream has not assigned a number yet: only ABI v4 packages
+  // declaring create.late-upstream-id@1 return that, and never with PAID or REVERSED.
   string upstream_id = 2;
   Money money = 3;
   PaymentStatus status = 4;
@@ -275,18 +385,46 @@ message PaymentOutput {
   google.protobuf.Timestamp paid_at = 7;
   // UTC timestamp with nanosecond precision.
   google.protobuf.Timestamp expires_at = 8;
+  // Public references, at most 4 (ABI v4).
+  repeated Attribute references = 9;
+  // Movements, at most 64 (ABI v4).
+  repeated Movement movements = 10;
+  // ABI v4 registered binding: "order-id" when the gateway found the merchant order
+  // number it derived in this operation's evidence (a 2xx response body, or plaintext
+  // opened with a key that cannot leave the host), else "reference" or "none".
+  // Empty for ABI v3 packages, which keep their existing rules.
+  string binding = 11;
+  // At most one, only with PENDING (ABI v4). A PENDING result may have none yet.
+  Instruction instruction = 12;
+  // Registered payment facts (ABI v4).
+  repeated Attribute facts = 13;
 }
 
 message RefundOutput {
   string order_id = 1;
   string refund_id = 2;
+  // Empty when the upstream has not given one.
   string upstream_refund_id = 3;
   Money money = 4;
   RefundStatus status = 5;
+  // Original order total (ABI v4).
+  Money total = 6;
+  // Only with SUCCEEDED. UTC timestamp with nanosecond precision.
+  google.protobuf.Timestamp succeeded_at = 7;
+  // ABI v4 registered binding: "refund-id" when the gateway found the merchant refund
+  // number it derived in this operation's evidence (a 2xx response body, or plaintext
+  // opened with a key that cannot leave the host), else "reference" or "none".
+  // Empty for ABI v3.
+  string binding = 8;
+  // Registered refund facts (ABI v4).
+  repeated Attribute facts = 9;
 }
 
 message RouteCallbackOutput {
   string order_id = 1;
+  // ABI v4: the merchant order number exactly as the plugin read it. Opaque to the owner,
+  // which passes it unchanged to VerifyCallbackInput.wire_id. Absent for ABI v3.
+  optional string wire_id = 2;
 }
 
 message CallbackOutput {
@@ -395,8 +533,72 @@ message ReplayPackageRequest {
   PluginPackage package = 1;
 }
 
+// A display summary of the manifest for administrators. Approval still binds the
+// original manifest bytes and the three digests, never this message.
+// For an ABI v3 package only abi_version (3), type, code, version, operations (from
+// the v3 capabilities), credentials (secret names, empty kind) and callback_headers
+// are set.
+message PackageDescriptor {
+  uint32 abi_version = 1;
+  // Release-candidate number of an unfrozen generation.
+  optional uint32 abi_rc = 2;
+  string type = 3;
+  string code = 4;
+  string version = 5;
+  // Declared operations in manifest order.
+  repeated string operations = 6;
+  // ABI v4 required capabilities in manifest order.
+  repeated string requires = 7;
+  repeated DescriptorEndpoint endpoints = 8;
+  // Credential names and kinds in name order.
+  repeated CredentialKind credentials = 9;
+  repeated DescriptorSecretPlacement secret_placements = 10;
+  repeated DescriptorAttribute attributes = 11;
+  // Callback request headers forwarded to the plugin.
+  repeated string callback_headers = 12;
+  // "standard" or "large".
+  string resource_class = 13;
+  // Manifest fields every owner must understand.
+  repeated string critical = 14;
+}
+
+message DescriptorEndpoint {
+  string name = 1;
+  // "fixed" or "config".
+  string source = 2;
+  // The base URL for "fixed", the configuration key for "config".
+  string value = 3;
+  repeated string hosts = 4;
+}
+
+message DescriptorSecretPlacement {
+  // "header", "query", "form" or "json".
+  string location = 1;
+  // Header name, field name or JSON pointer.
+  string target = 2;
+  string credential = 3;
+  // Digest steps applied in order before placement. Empty places the credential itself.
+  repeated TransformStep transform = 4;
+}
+
+message TransformStep {
+  // Registered digest algorithm, such as "md5" or "sha256".
+  string digest = 1;
+  // "raw" (intermediate steps only), "hex", "hex-upper", "base64" or "base64url".
+  string encoding = 2;
+}
+
+message DescriptorAttribute {
+  string name = 1;
+  string type = 2;
+  bool required = 3;
+  // "buyer" or empty.
+  string privacy = 4;
+}
+
 message ReplayPackageResponse {
   PackageDigests digests = 1;
+  PackageDescriptor descriptor = 2;
 }
 
 message RegisterPackageRequest {
@@ -423,11 +625,22 @@ message RevokePackageResponse {
   google.protobuf.Timestamp revoked_at = 2;
 }
 
+// A credential name and its registered kind: "shared", "rsa-private", "rsa-public"
+// or "rsa-public-set".
+message CredentialKind {
+  string name = 1;
+  string kind = 2;
+}
+
 message StoreCredentialsRequest {
   string idempotency_key = 1;
   string channel_account_id = 2;
   string channel_code = 3;
   bytes credentials_json = 4;
+  // When present: exactly one entry per credential name, in name order. The gateway
+  // checks each value's format and strength for its kind before sealing. Absent keeps
+  // the previous rules.
+  repeated CredentialKind kinds = 5;
 }
 
 message StoreCredentialsResponse {
@@ -443,4 +656,68 @@ message GetExchangeResponse {
   string exchange_id = 1;
   bytes canonical_record = 2;
   bytes evidence_sha256 = 3;
+}
+
+message GetHostInfoRequest {}
+
+message GetHostInfoResponse {
+  // Gateway release, SemVer.
+  string gateway_version = 1;
+  // "trade" or "verification".
+  string role = 2;
+  // "development" or "production".
+  string mode = 3;
+  // Supported ABI generations in ascending order.
+  repeated uint32 abi_versions = 4;
+  // Release-candidate number the host accepts for the unfrozen generation. Absent once frozen.
+  optional uint32 abi_rc = 5;
+  // WIT packages the host links, such as "kaivo:upstream@4.0.0-rc.1" and
+  // "kaivo:crypto@1.0.0-rc.1".
+  repeated string interfaces = 6;
+  // Every registered capability in name order.
+  repeated HostCapability capabilities = 7;
+  HostLimits limits = 8;
+}
+
+message HostCapability {
+  // Such as "op.create_refund@1" or "abi.v3@1".
+  string name = 1;
+  // "implemented", "stub" or "reserved".
+  string tier = 2;
+  // Registered risk level: "R0" to "R3".
+  string risk = 3;
+  // Effective on this instance: implemented, and listed in enabled_capabilities or,
+  // when that is unset, in the default list.
+  bool enabled = 4;
+  // The registry holds a review record, or the capability is a frozen generation.
+  bool reviewed = 5;
+}
+
+// Limits of this host. Values come from the host's constants.
+message HostLimits {
+  uint32 requests_per_operation = 1;
+  uint32 steps_per_operation = 2;
+  uint32 request_body_bytes = 3;
+  uint32 response_body_bytes = 4;
+  uint32 response_header_bytes = 5;
+  // One HTTP request.
+  uint32 request_timeout_ms = 6;
+  // One whole operation.
+  uint32 operation_timeout_ms = 7;
+  uint32 manifest_bytes = 8;
+  uint32 component_bytes = 9;
+  uint32 url_bytes = 10;
+  // Input and output of one sandbox step, each.
+  uint32 step_io_bytes = 11;
+  uint32 callback_query_bytes = 12;
+  uint32 callback_body_bytes = 13;
+  repeated ResourceClassLimits resource_classes = 14;
+}
+
+message ResourceClassLimits {
+  // "standard" or "large".
+  string name = 1;
+  uint64 fuel_per_step = 2;
+  uint32 step_wall_ms = 3;
+  uint64 memory_bytes = 4;
 }

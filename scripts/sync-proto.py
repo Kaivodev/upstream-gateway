@@ -37,8 +37,8 @@ def main():
     else:
         recorded = json.loads(source_json.read_text())
         version = recorded.get("version") if isinstance(recorded, dict) else None
-    if not isinstance(version, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version):
-        parser.error("protobuf version must match vMAJOR.MINOR.PATCH")
+    if not isinstance(version, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?", version):
+        parser.error("protobuf version must match vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N (N >= 1)")
 
     tagged = read_tagged_files(checkout, version) if checkout else {}
     hashes = {}

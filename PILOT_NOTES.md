@@ -721,3 +721,25 @@ A rejection, and a result that denies a payment or refund (closed, failed), need
 A refused refund query is no failed refund.
 115 targeted and 122 operator mutants left nine survivors and two that did not compile, which were rewritten and killed. Six survivors were missing tests: a refused request must load no credential, the declared header list may be empty, a short code that is not one is dropped. Three are equivalent: the arm that answers for steps without a response, and twice a missing callback declaration, which the next line refuses with the same code.
 The independent review ran 187 mutants. 16 of 23 survivors were missing tests. Seven of those moved text out of the leak scan; a field list that holds `Copy` values only now keeps them from compiling. 60 targeted mutants of what followed left one, a binding of `none` that was raised. A second review found two holes: route dropped the wire ids, and ids overlapping at a delimiter could pass for each other. Of 25 mutants of the fix, two survivors needed tests and one is equivalent: an empty refund id stays empty. A third review found that only one id was compared in decoded form, so a percent-encoded order id could show a refund id that starts with a literal escape; escapes beside a raw id also counted as delimiters. All 18 targeted mutants of that fix are killed, five after an exhaustive comparison of short ids with an independent overlay of their forms.
+
+## S3h-a contract sync
+
+The gateway vendors protobuf tag `v0.32.0-rc.2`. Its business request digest keeps the complete legacy prefix. Each present extension appends its big-endian u32 tag and value in tag order. An absent field or empty attribute list contributes zero bytes. Attribute lists retain caller order. Order facts encode both timestamps and the upstream ID with presence bytes, followed by references and facts.
+
+| RPC | Appended digest tags |
+| --- | --- |
+| CreatePayment | 9 intent, 10 attributes, 11 order_facts |
+| QueryPayment, ClosePayment | 3 order_facts |
+| Refund | 4 order_facts, 5 total, 6 reason, 7 callback_url, 8 attributes |
+| QueryRefund | 4 order_facts, 5 total, 9 upstream_refund_id |
+| RouteCallback | 6 path_suffix |
+| VerifyCallback | 4 order_facts, 5 wire_id, 106 raw.path_suffix |
+| StoreCredentials (admin command) | 5 kinds, when supplied, in credential-name order |
+
+After package selection, ABI v3 returns NOT_SENT with `input_unsupported` for a create intent other than `sale`, create or refund attributes, a refund total differing from money, refund reason or callback URL, a query-refund upstream refund ID, or a verify-callback wire ID. Both refund methods accept the original full amount. V3 ignores structurally valid order facts and callback path suffixes. Method misuse and malformed fields return InvalidArgument before the journal claim.
+
+The unchanged gateway produced all eight pinned digest and v3 JSON vectors before the sync. All eight passed again under the RC. The version parser passed 13 stable, RC and invalid tag cases. The local tag comparison, all nine regenerated bindings, the frozen check and serial offline `make check` passed. Plugin-host passed 207 unit and 11 integration tests. The gateway passed 52 library, two binary and one server test, with 43 database or service integration tests ignored. GetHostInfo covered both roles, both modes, all 77 capabilities and every limit. The sandbox denied PostgreSQL shared-memory creation during isolated cluster initialization, so the new journal integration test remains unverified.
+
+Review moved the limits both generations pass (callback query and body, egress body, component size) back to gateway constants; a test keeps them equal to the v4 limits that GetHostInfo reports, so a later v4 change cannot silently alter v3 admission. The v4 memory limit no longer borrows the v3 constant. The eight pinned vectors were also checked separately against an unmodified `main` worktree. All 25 targeted mutants of the digest extensions, the structural checks, the v3 rejection, the credential kinds and GetHostInfo were killed.
+
+All 101 offline replay cases passed across six packages, and all six packages reproduced byte for byte. Both workspaces passed frozen cargo-deny checks against the cached advisory database. Cargo-vet reported 12 fully audited guest packages. Release benchmarks and calibration passed for all six packages. Each stress run produced 16 reports identical to its serial replay.

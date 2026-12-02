@@ -110,7 +110,7 @@ impl State {
                         let result = self.env.secret(name, &self.cancel);
                         self.active()?;
                         let value = result.map_err(|_| "credential_unavailable")?;
-                        if !(16..=16384).contains(&value.len()) {
+                        if !shared_length(value.len()) {
                             return Err("credential_unavailable");
                         }
                         self.scan.add(&value);
@@ -132,8 +132,7 @@ impl State {
                             self.scan.add(&pem);
                             Arc::new(key)
                         };
-                        if !(2048..=8192).contains(&key.n().bit_width()) || key.validate().is_err()
-                        {
+                        if !private_key_valid(&key) {
                             return Err("credential_unavailable");
                         }
                         self.private_keys.insert(name.clone(), key);
@@ -322,6 +321,25 @@ impl State {
     }
 }
 
+fn shared_length(len: usize) -> bool {
+    (16..=16384).contains(&len)
+}
+
+fn private_key_valid(key: &PrivateKey) -> bool {
+    (2048..=8192).contains(&key.n().bit_width()) && key.validate().is_ok()
+}
+
+/// Check a declared credential before the gateway seals its immutable version.
+pub fn valid_credential(kind: &str, value: &str) -> bool {
+    match kind {
+        "shared" => shared_length(value.len()),
+        "rsa-private" => PrivateKey::from_pkcs8_pem(value).is_ok_and(|key| private_key_valid(&key)),
+        "rsa-public" => public_keys(value, false).is_ok(),
+        "rsa-public-set" => public_keys(value, true).is_ok(),
+        _ => false,
+    }
+}
+
 fn public_keys(text: &str, set: bool) -> Check<BTreeMap<String, PublicKey>> {
     let invalid = "credential_unavailable";
     let parse = |pem: &str| {
@@ -450,7 +468,7 @@ impl ResourceLimiter for State {
         maximum: Option<usize>,
     ) -> Result<bool> {
         let total = self.memory.saturating_add(desired.saturating_sub(current));
-        if total > 32 << 20 || maximum.is_some_and(|m| desired > m) {
+        if total > super::Limits::MEMORY_BYTES || maximum.is_some_and(|m| desired > m) {
             return self.fail("memory_limit");
         }
         self.memory = total;

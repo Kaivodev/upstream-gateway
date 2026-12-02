@@ -47,6 +47,10 @@ pub struct Rejection {
 pub struct Enabled(BTreeSet<String>);
 
 impl Enabled {
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains(name)
+    }
+
     pub fn default_for(r: &Registry) -> Self {
         Self(
             r.capabilities()

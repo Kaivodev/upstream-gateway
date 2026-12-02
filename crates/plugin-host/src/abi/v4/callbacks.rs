@@ -37,8 +37,8 @@ pub(super) fn inbound(raw: &mut callback::Inbound, state: &State) -> Check<()> {
     let cb = rules(state)?;
     if !listed(&cb.methods, &raw.method)
         || !cb.allow_query && !raw.raw_query.is_empty()
-        || raw.raw_query.len() > 16 << 10
-        || raw.body.len() > 64 << 10
+        || raw.raw_query.len() > super::Limits::CALLBACK_QUERY_BYTES
+        || raw.body.len() > super::Limits::CALLBACK_BODY_BYTES
         || !raw.path_suffix.is_empty()
             && (cb.routing != "url"
                 || raw.path_suffix.len() > 200

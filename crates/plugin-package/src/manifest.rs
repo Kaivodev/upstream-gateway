@@ -10,6 +10,7 @@ use syntax::*;
 
 pub const ABI: u32 = 4;
 pub const ABI_RC: u32 = 1;
+pub const MANIFEST_BYTES: usize = 65536;
 // One leap year, in seconds.
 const LONGEST_DELAY: u32 = 366 * 86400;
 const OPERATIONS: [&str; 6] = [
@@ -28,7 +29,7 @@ pub fn generation(bytes: &[u8]) -> Result<u64> {
 }
 
 pub(crate) fn manifest_object(bytes: &[u8]) -> Result<Value> {
-    ensure!(bytes.len() <= 65536, "manifest size limit");
+    ensure!(bytes.len() <= MANIFEST_BYTES, "manifest size limit");
     let value = json::object(bytes)?;
     ensure!(
         value["abi_version"].as_u64() == Some(u64::from(ABI)),

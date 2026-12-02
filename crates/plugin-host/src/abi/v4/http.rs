@@ -15,7 +15,7 @@ use std::{
 use zeroize::Zeroizing;
 
 pub(super) const BODY_LIMIT: usize = 256 << 10;
-const URL_LIMIT: usize = 65534;
+pub(super) const URL_LIMIT: usize = 65534;
 const MARKER: &[u8] = b"{{secret:";
 const BAD: &str = "secret_placeholder";
 

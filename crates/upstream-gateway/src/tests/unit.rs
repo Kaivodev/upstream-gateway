@@ -112,6 +112,7 @@ fn request_golden_header_order_and_presence() {
         ],
         body: vec![0],
         source_ip: Some("::1".into()),
+        ..Default::default()
     };
     let mut e = Encoder::request(
         "payment",
@@ -291,7 +292,7 @@ fn raw_decoder_and_method_options() {
         .services()
         .flat_map(|s| s.methods().collect::<Vec<_>>())
         .collect::<Vec<_>>();
-    assert_eq!(methods.len(), 12);
+    assert_eq!(methods.len(), 13);
     assert!(methods.iter().all(|m| m.options().has_extension(&policy)));
 }
 #[test]
@@ -358,3 +359,5 @@ fn canonical_credentials_can_expand_after_admission() {
         15000
     );
 }
+
+mod contract;

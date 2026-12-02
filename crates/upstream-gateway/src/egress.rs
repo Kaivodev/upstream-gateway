@@ -24,8 +24,8 @@ use tokio::{
 };
 use tokio_rustls::TlsConnector;
 
-const HEAD_LIMIT: usize = 16 << 10;
-const BODY_LIMIT: usize = 256 << 10;
+pub(crate) const HEAD_LIMIT: usize = 16 << 10;
+pub(crate) const BODY_LIMIT: usize = 256 << 10;
 
 pub struct Egress {
     runtime: Handle,

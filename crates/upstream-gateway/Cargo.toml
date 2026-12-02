@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+plugin-package = { path = "../plugin-package" }
 plugin-host = { path = "../plugin-host" }
 anyhow = "1"
 base64 = "0.23"
@@ -45,7 +46,6 @@ protox = "0.10"
 tonic-prost-build = { version = "0.14", default-features = false }
 
 [dev-dependencies]
-plugin-package = { path = "../plugin-package" }
 tonic = { version = "0.14", features = ["channel", "tls-ring"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 tempfile = "3"

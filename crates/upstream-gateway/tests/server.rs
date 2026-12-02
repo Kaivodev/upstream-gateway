@@ -539,6 +539,7 @@ async fn business_paths(rpc: &Rpc, name: &str) -> Result<()> {
                     order_id: pay.order_id.clone(),
                     money: pay.money,
                     raw: Some(raw),
+                    ..Default::default()
                 }),
             })
             .await?;
@@ -987,6 +988,7 @@ async fn plaintext_service_account_and_native_health() -> Result<()> {
             channel_account_id: uid(),
             channel_code: "sim_form_md5".into(),
             credentials_json: serde_json::to_vec(&serde_json::json!({"shared": uid()}))?,
+            ..Default::default()
         };
         for role in ["verification", "trade"] {
             let mut request = tonic::Request::new(store.clone());

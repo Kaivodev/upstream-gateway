@@ -338,6 +338,9 @@ impl Gateway {
             if let Some(code) = retry_storage(|| lease.select(self, digest)).await? {
                 return Ok(Outcome::failure(code));
             }
+            if let Some(failure) = m.unsupported_for(p.manifest().abi_version) {
+                return Ok(failure);
+            }
             let values = match retry_storage(|| self.bound_credentials(&m, &p)).await? {
                 Ok(v) => v,
                 Err(code) => return Ok(Outcome::failure(code)),
@@ -615,3 +618,6 @@ impl Environment for RuntimeEnvironment {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
