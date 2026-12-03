@@ -68,6 +68,11 @@ jobs:
       - run: make replay repro family-check release-ctl
         env:
           FAMILY_AUDITS: ${{ runner.os == 'Linux' && '1' || '0' }}
+      - name: Check ABI v4 conformance evidence
+        run: nice -n 10 make conformance CONFORMANCE_REPO="$GITHUB_WORKSPACE"
+        env:
+          ALLOW_PENDING_B2: '1' # Remove when B2 lands.
+          CARGO_NET_OFFLINE: 'true'
       - name: Exercise the recorder under Seatbelt
         if: runner.os == 'macOS'
         env:

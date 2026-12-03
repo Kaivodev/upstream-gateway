@@ -1385,3 +1385,162 @@ Before this change, the loopback fake with sibling `http` failed at the argument
 After fixing registration, the publication tests reached a mismatch in their synthetic final request. The fake used a different order ID in its amount-mismatch response. Using the signature-error scenario for the final-request marker let all three URL cases publish. All 35 declaration cases passed, including both directions of containment at 16 bytes in every declaration context.
 
 On Rust 1.99.1, the standalone recorder suite passed all 47 runnable tests. The managed macOS sandbox denied the nested Seatbelt probe before recorder startup. The final recorder run and `make check` excluded only that probe, and both passed. `make family-check` passed with explicit `--allow-uncommitted` on each family build. All 209 family protocol tests passed, and both simulator families replayed 44 trade and 11 verification fixtures each. Isolated `make bindings` reproduced all 16 files. Legacy plugin builds, package replay, two-path reproduction, v4 two-checkout acceptance, frozen deny and frozen vet passed. The offline advisory check used a temporary writable copy of the cached database. Cargo and Make ran serially and offline through `nice -n 10`. The sandbox denied the priority adjustment.
+
+## S4b conformance tooling
+
+Run A adds a host-workspace library linked by a single path dependency into the existing `pluginctl` executable. It uses development admission with the compiled implemented capability set. Source lint supplies validation-only build metadata in memory. Built lint, inspect and conformance load exact component interfaces with the declared role. B1 measures the execution path used by strict replay.
+
+For an explicitly supplied predecessor, the compatibility gate requires matching code and type, increasing SemVer precedence, and at least a minor bump for a new required config or attribute, an optional input becoming required, or a new credential. Other declaration changes appear as review findings. Inspect compares set members by identity, preserves transform order and reports digests, provenance, hosts, callback headers, routes and credential authority. A verifier without access declarations is unassessed.
+
+The optional per-role `conformance.json` declares field semantics, unsigned messages, refund shape, verification routes and credential authority. Its exact bytes have a separate SHA-256. Both the package identity and registration evidence continue to use their original inputs. An explicit public recipe is bound by its bytes after a version and role check. B1 uses its action order when linking recorded driver fixtures. Sidecar declarations grant no exemptions or passing verdicts. [Schemas and examples](README.md#offline-approval-commands)
+
+Run A implements §4.15 items 1, 2 and 8. Item 2 uses one strict Replay and two runs with fresh in-memory keys. It compares both complete reports and all three S3g digests. Missing fixtures receive `awaiting_fixtures`. An incomplete or malformed set is a finding. B1 executes resources, scenarios, state and verification-only checks after baseline agreement. Only mutations and identity binding await B2 on fixture-backed roles.
+
+The simulator registry maps exact versioned names to lists of style, status (`planned` or `exercised`) and repository-relative evidence reference. Family recording paths and frozen corpus package records supply evidence. Runtime reference checks use the explicit checkout or the current directory when it is the gateway root. Detached commands report references as unchecked. Both directions of the join run before filtering. All 33 implemented names currently lack an entry. During this transition an absent mapping is reported even for a reviewed name. An existing mapping for a reviewed name must contain exercised evidence. Set `REQUIRE_ALL_IMPLEMENTED_SIMULATOR_COVERAGE` to true when the S7 phase-2 fixtures land. Every remaining missing mapping then fails CI.
+
+B2 adds mutation execution and judgement, identity and binding. Remove the temporary CLI allowance and its invocations in the starter and Make gate at that point. For an other-field mutation whose decoded value appears verbatim in baseline output, run B records the field and the reason as `not_applicable`. Identity, amount, signature and binding fields always receive judgement. Authentication, guest refusal, host containment and observed downgrade have distinct evidence labels. S7 supplies authenticated wrong-payee, missing-order-number and closed-with-paid-time controls for each signed family. The family README documents an unavailable control, and its scenario receives `uncovered`. Payment and reconciliation retain approval, order state and settlement ownership.
+
+### Run A tests and initial failures
+
+| Check | Tests | First observation |
+| --- | --- | --- |
+| CLI usage, exit codes and canonical JSON | `test_usage_and_io` and the shared CLI assertions | The original dispatch returned exit 1 for new-command usage errors and emitted no JSON report. |
+| Source and built lint | `test_source_lint_and_compatibility`, `test_built_admission`, `compare_versions_and_required_transitions` | The original CLI rejected the new options. The contract test could not import the comparator from the empty library. The first source implementation also rejected real role Cargo manifests until it used the TOML document parser. |
+| Inspect and sidecar | `test_approval_goldens`, `test_declared_authority_and_digest`, `test_malformed_and_absent_fixtures`, `declarations_are_closed_at_every_level` | The original CLI produced no projection, changes or fixture finding. The strict parser import failed before implementation. A subsequent test showed that an unsigned declaration for an undeclared operation was initially accepted. |
+| Coverage | `test_capability_rows`, `coverage_join_validates_both_directions_before_filtering`, `reviewed_mappings_need_exercised_evidence` | The old listing hit legacy directory parsing. The empty library had no join. A narrower reverse-join test then failed when a reviewed, unmapped name incorrectly triggered the future strict gate. |
+| Structure, double replay and report schema | `test_double_replay_and_pending`, `test_sidecar_and_recipe_binding`, `baseline_requires_two_passes_identical_bytes_and_all_three_digests`, `mutation_results_require_field_reason_and_typed_evidence` | The original CLI produced no baseline report. The report types and byte/digest predicate were missing at compile time. The first report also lacked the per-scenario list. Standalone schema tests initially failed on both missing schema files. |
+| Transitional Make and starter gates | `test_pending_is_only_allowed_for_run_b`, role discovery, generated starter acceptance in `make repro` | Make reported no conformance target and the gate test could not import its checker. The test rejects every missing check, failed or uncovered item, unexpected exit and fixture-backed role claiming to await fixtures. |
+
+The fixture-budget regression first showed structure passed for an oversized input, with replay marked failed. The bound now applies during structure before replay starts. A discovery test also showed that a role with a malformed ABI field previously disappeared from CI. Role directories now go through lint before their manifests can influence admission. The verdict schema test first rejected a failed case carrying a host-containment label. The report can now identify the observed enforcement stage on a failure.
+
+### Run A local verification
+
+The worktree was already at `2705a6b`, one commit after `8f75f1c`. Verification used Rust 1.99.1, Python 3.14.7, wasm-tools 1.263.0 and wit-bindgen-cli 0.63.0. Cargo and Make ran serially with offline inputs under `nice -n 10`. The managed macOS sandbox denied the scheduling adjustment.
+
+- All six Rust contract tests, ten CLI groups, two CI gate tests and two schema tests passed. All four source/built combinations for current and previous lint inputs passed. Formatting and Clippy with warnings denied passed.
+- `make bindings` regenerated 16 files with zero tracked drift. Corpus integrity and released-package replay passed for all 53 frozen v3 reports, including exact canonical-byte comparison.
+- `make conformance` passed structure and both lint modes for 12 roles. The two simulator families supplied 44 trade and 11 verify fixtures each, totalling 110 cases per baseline pass. Both roles of Alipay, EPay V1, EPay V2 and WeChat V3 reported `awaiting_fixtures`. All six run-B checks remained pending.
+- `make plugins replay repro` passed. Six current v3 packages replayed 101 cases and reproduced byte-for-byte. The generated starter checked both roles through its CI script, and v4 two-checkout acceptance passed.
+- Frozen offline `make deny` and `make vet` passed with cached advisory and audit data. The advisory lock used a temporary writable cache.
+- Unfiltered `make check` stopped at the existing recorder test `rules::record_runs_under_a_deny_profile_and_touches_nothing_else`. The nested Seatbelt probe returned `sandbox_apply: Operation not permitted` before recorder startup. The other 47 recorder tests passed. The 301 runnable host unit tests, SDK component matrix, released corpus, 35 pluginctl unit tests and 11 existing CLI integration tests passed. Gateway tests (96 runnable), workspace doctests and the remaining guest test and Clippy recipes passed separately. The outstanding verification is the Seatbelt test on a host that permits its profile.
+
+### Run B1 checks
+
+An ordinary passing replay pair establishes the baseline. The probe session uses a fresh in-memory key set, the existing strict case runner and its scanned projection. Each unchanged probe must match the baseline actual and the entire recorded transcript. The execution change in `crates/plugin-host/src/abi/v4/execute.rs` adds the following three lines immediately after `step_with_class` (lines 393–395).
+
+```rust
+if let Some(recorder) = &next.replay {
+    recorder.observe_metric(&metric);
+}
+```
+
+The observer receives an immutable recorder and an immutable metric and returns unit. Its collection scope belongs to the synchronous probe thread. The report gives each baseline and boundary step's fuel and aggregate linear-memory bytes, plus the fixture, variant and one-based step at both peaks. Response probes pad the materialized byte length, adjust a recorded Content-Length, and test the configured maximum and the next byte separately. The over-limit case requires a host refusal at that exchange. Completed baseline steps must be present. The fuel limit is half the declared class and the memory limit is 32 MiB. A reported guest parse refusal retains its diagnostic. Attribute probes cover each declared maximum and their combination.
+
+State probes compare the complete positive result, including money, identifiers and facts, against strict replay and reject query state writes. Empty state and absence are separate inputs. State evidence comes from a recorded writer or from recorded input bytes attested by the named recipe scenario’s public synthetic state. A stale state requires an earlier fixture for the same order. Foreign state requires a distinct value from another order in the same configuration and credential scope. Missing evidence is uncovered. A verifier exercises its positive queries with state absent.
+
+The scenario driver checks duplicate and reversed event deliveries, links partial refunds by account and order, and checks refund recovery against operation order and matched HTTP requests. A reviewed read-only action can distinguish a multiplexed query route. For verification roles, every matched request template has a row with its endpoint, method, path, dispatch status, credential use and route classification. Signature descriptors establish signing use and template placeholders establish placement. The separate credential-authority list carries scope, evidence and exceptions from the sidecar. Missing authority is unknown.
+
+| Check | Focused tests | First failures and coverage |
+| --- | --- | --- |
+| Runtime checkout and pending allowance | `test_checkout_and_detached_references`, `runtime_checkout_checks_missing_files_and_symlinks`, `test_pending_option_cannot_hide_a_b1_failure`, `test_b1_role_gate`, `test_template_uses_the_cli_exit`, `only_the_named_pending_checks_can_change_the_exit` | Run A rejected both CLI options. The gate rejected B1's successful exit and the starter still asserted its exact pending matrix. Tests cover explicit, implicit and detached operation, missing checkout entries, the starter exit and rejection of a B1 waiver. |
+| Observer and budgets | `observed_signed_two_exchange_case_has_three_real_steps_and_preserves_replay`, `observer_budget_accepts_exact_limits_and_rejects_the_next_unit`, `test_b1_metrics_and_boundaries` | Run A returned null peaks. With metric forwarding disabled, the signed two-exchange control recorded zero of three steps. The budget test covers the exact half-class and 32 MiB limits and the next unit. The same control compares ordinary bytes before and after observation and rejects a changed signature descriptor. |
+| Boundary inputs | `resource_boundaries_are_maximal_and_parse_refusal_is_visible`, `shortest_admissible_https_url_is_exercised`, `test_real_attribute_steps_and_missing_state_writers` | CLI tests exercise measured max and over-limit responses, a response slot, maximum create attributes and their combination. The nine-byte HTTPS URL test initially exposed an unnecessarily long minimum. A focused test distinguishes an orderly parse refusal. |
+| Order state | `state_controls_require_current_facts_and_reject_foreign_writes`, `five_distinct_inputs_use_writer_state_in_the_current_account`, `state_evidence_requires_a_positive_query`, `test_real_attribute_steps_and_missing_state_writers` | The initial contract had no facts comparator. The writer-provenance test then selected another account's state and the empty suite reported success. The real-component test initially exercised only three inputs when given attested state fixtures. It now exercises all five for the positive query and also checks missing writer evidence. |
+| Cross-fixture scenarios | `event_sequences_compare_every_id_and_body_in_delivery_order`, `driver_reverses_linked_callbacks_and_detects_duplicate_id_drift`, `partial_refund_uses_individual_and_cumulative_money_and_number`, `partial_refunds_need_distinct_linked_observations`, `refund_sequence_rejects_a_second_create_and_wrong_subject`, `unknown_refund_checks_the_action_of_every_followup_exchange`, `missing_query_does_not_hide_a_second_create_in_a_different_sequence` | The initial contract could not resolve the event, partial-refund and recovery predicates. A subsequent red test showed that renaming a partial-refund fixture counted the same observation twice. The focused cases change event facts, refund number, amount and total, and exercise wrong-subject queries and a repeated create. A driver test checks the observed delivery order. |
+| Verification | `verify_exports_are_query_only`, `route_checks_match_action_endpoint_and_observed_signing_credential`, `route_selectors_resolve_nested_and_repeated_fields_on_the_exercised_request`, `declarations_cannot_hide_unknown_multiplexed_actions`, `test_exercised_calls_and_broader_declared_authority`, `test_sidecar_and_recipe_binding` | The initial contract lacked the export predicate and route classifier. An unrestricted path declaration initially hid an unknown multiplexed action. The fixture-free role initially returned null access evidence. Tests check exact exports, action selectors, endpoint, method, observed signing and placement, read-only usage and broader declared authority. |
+
+The table records the first observed failure for each check. The additional nested-selector, delivery-order, matched signing-route and missing-follow-up driver examples first ran green and supply positive and negative controls.
+
+B2 owns the `mutations` and `identity_binding` obligations. Remove `ALLOW_PENDING_B2` and `--allow-pending` when B2 merges. The repository gate and generated starter pass the two-name allowance only with `ALLOW_PENDING_B2=1`. CI sets it in the conformance step. The reproducibility recipe sets it for its synthetic starter acceptance. Direct conformance continues to exit 1 for pending mandatory checks. The starter's fallback declaration applies to its fixed synthetic lookup route and verify token.
+
+#### B1 local verification
+
+The final conformance gate took 131.78 seconds on arm64 macOS 27.2.1, including builds, synthetic acceptance and all 12 roles. The following times cover the individual conformance command after each build. All four roles passed structure, baseline agreement, coverage and resources.
+
+| Family and role | Fixtures | Resource probes | Seconds | Peak step fuel | Peak memory bytes | Family evidence findings |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| sim-form-md5 trade | 44 | 98 | 3.45 | 14,788,914 | 1,507,328 | One positive event delivery, no linked partial refund, no query for the refund whose create dispatch was unknown |
+| sim-form-md5 verify | 11 | 29 | 1.90 | 14,774,526 | 1,507,328 | No linked partial refund and no declared route for any of 11 exercised requests |
+| sim-json-rsa trade | 44 | 98 | 12.78 | 14,788,732 | 1,507,328 | One positive event delivery, no linked partial refund, no query for the refund whose create dispatch was unknown |
+| sim-json-rsa verify | 11 | 29 | 3.79 | 14,774,607 | 1,507,328 | No linked partial refund and no declared route for any of 11 exercised requests |
+
+Each verification role exercised five payment queries and six refund queries. The MD5 request templates used POST on `/api/md5-demo/query` and `/api/md5-demo/refund-query`, with the `query_key` signing credential. The RSA templates used POST on `/api/rsa-demo/query` and `/api/rsa-demo/refund-query`, with `query_private_key`. Their upstream credential authority is unknown without a declaration.
+
+Duplicate event delivery passed on both trade roles. The two verification components reproduced their positive query facts without state. Neither simulator trade role declares order state. The isolated stateful acceptance case exercised all five inputs and measured maximum attributes on a real component. Both roles of Alipay, EPay V1, EPay V2 and WeChat V3 reported `awaiting_fixtures`. Before the B1 gate policy follow-up, the Make gate returned failure after processing every role.
+
+Verification used Rust 1.99.1, wasm-tools 1.263.0, wit-bindgen-cli 0.63.0 and Python 3.14.7. Cargo and Make ran serially with offline inputs under `nice -n 10`. The macOS sandbox denied the priority adjustment.
+
+| Verification | Result |
+| --- | --- |
+| Bindings, formatting and workspace Clippy | Passed in 0.36 s, 0.48 s and 1.49 s respectively. Regeneration produced zero tracked binding drift. |
+| B1 tests | Seven conformance library tests, 17 Rust contracts, the CLI pending-policy test, the signed two-exchange observer test, three gate tests and two schema tests passed. All 15 CLI groups passed in 90.20 s. The conformance gate also ran the real-component state and verification acceptance cases. |
+| Archived reports | Final `make corpus` passed in 77.08 s. All 53 released ABI v3 reports matched their archived canonical bytes. |
+| Full workspace gate | `make check` took 1,051.24 s. The macOS recorder test `rules::record_runs_under_a_deny_profile_and_touches_nothing_else` stopped at `sandbox_apply: Operation not permitted`. Its other 47 tests passed. The final independent host suite passed all 302 runnable tests in 288.00 s. |
+| Remaining workspace checks | Gateway tests, workspace doctests and the remaining guest test and Clippy recipes passed separately in 52.74 s. The Seatbelt test still requires a host that permits the nested profile. |
+| Supply chain | Offline deny passed in 3.64 s using a writable copy of the cached advisory database. Frozen vet passed in 1.16 s. |
+| Replay and reproducibility | Final `make replay repro` passed in 169.85 s. Six legacy packages reproduced byte for byte and both generated starter roles passed their CI scripts and the two-checkout acceptance. |
+| Release measurements | `make bench calibrate stress` passed in 220.86 s, including the release build. Each of six packages produced 16 identical stress reports. |
+
+#### B1 file inventory
+
+| Directory | Files |
+| --- | --- |
+| Root | `Cargo.lock`, `Makefile`, `README.md`, `PILOT_NOTES.md` |
+| `.github/workflows` | `ci.yml` |
+| `crates/plugin-conformance` | `Cargo.toml`, `build.rs` (removed), `check_roles.py` |
+| `crates/plugin-conformance/src` | `coverage.rs`, `lib.rs`, `probes.rs`, `report.rs`, `resources.rs`, `scenarios.rs`, `state.rs`, `verification.rs` |
+| `crates/plugin-conformance/tests` | `contracts.rs`, `test_cli.py`, `test_gate.py` |
+| `crates/plugin-conformance/schema` and `examples` | `schema/conformance.v1.json`, `examples/conformance.json` |
+| `crates/plugin-host/src/abi/v4` | `execute.rs`, `replay/record.rs`, `replay/metrics.rs` |
+| `crates/pluginctl` | `src/capabilities.rs`, `src/conformance.rs`, `templates/payment/check.sh` |
+
+#### B1 repository gate policy
+
+After S4b merges, each family adopts strict conformance in its own `plugins/<family>/ci/check.sh` and supplies its missing evidence. Make `CONFORMANCE_STRICT_FAMILIES=1` the repository default when every family's `check.sh` runs conformance.
+
+The repository gate validates the full versioned report before interpreting exit 1. Only explained `failed` or `uncovered` results for `scenarios`, `state`, `resources` and `verification_only` on fixture-backed roles are advisory. Their paths and reasons are printed under each role's count in both modes. A crash, missing or malformed report, schema mismatch, unexpected exit, lint or structure error, unchecked or invalid coverage registry, missing baseline or replay disagreement fails both modes. Fixture-free roles must report `awaiting_fixtures`.
+
+Before the policy change, the gate test failed on all four family checks, the checker passed the pending allowance with the variable unset, and the generated starter exited 0 without the opt-in. The CLI already rejected extra and unknown check names with exit 2.
+
+Both repository modes printed 30 findings across four of the 12 roles. Each simulator trade role reported three scenario gaps (reordered events, linked partial refunds and a query after an unknown refund create). Each verification role reported 12 findings (one partial-refund gap and 11 requests without a declared route). Eight roles reported `awaiting_fixtures`. All four fixture-backed roles passed baseline replay agreement, resource checks and coverage registry validation.
+
+The follow-up's six gate tests, two schema tests and 16 CLI test groups passed. The generated starter exited 1 with both B2 checks pending when the variable was unset, then exited 0 for both roles with the opt-in. A direct simulator conformance run still exited 1 on its scenario finding with the B2 allowance. An extra or unknown check name produced usage exit 2.
+
+Binding regeneration produced no tracked drift. The unfiltered `make check` ran for 373.63 seconds. All 302 runnable host tests and the released corpus replay passed. The recorder passed 47 of 48 tests. Its nested Seatbelt probe stopped at `sandbox_apply: Operation not permitted`. The gateway tests, workspace doctests and remaining guest test and Clippy recipes passed separately in 18.03 seconds. Offline frozen deny and vet passed. The advisory database lock used a temporary writable copy. The Seatbelt probe still needs a host that permits a nested profile.
+
+With `ALLOW_PENDING_B2=1` and the checkout supplied explicitly, the final `make conformance` exited 0 in 125.68 seconds. With `CONFORMANCE_STRICT_FAMILIES=1`, Make exited 2 in 126.16 seconds and printed the same per-role findings. Plain `make replay repro` passed in 168.16 seconds with the variable unset in the caller. All six legacy packages reproduced byte for byte, and both generated roles passed two-checkout acceptance.
+
+#### S4b refund-shape declaration
+
+A role that exports `create_refund` may declare `"refunds": {"partial": false, "per_order": 1}` in its `kaivo.plugin.declarations.v1` sidecar. The object requires a boolean `partial`. The optional positive integer `per_order` limits refunds per order. Omitting it means unlimited. A declaration on a role without `create_refund` is a structure error. Its absence on a query-only role makes the refund-create scenario inapplicable.
+
+Either `partial: false` or `per_order: 1` replaces the partial-chain scenario with two independent replay obligations. One fixture must show the guest refusing a refund for an amount different from the order amount. Another must show a refusal for a different refund ID on an order with an existing refund in the same configuration and credential scope. The report names the fixtures and the guest's refusal. Recipe action order or fixture clocks establish which refund came first. For a shared clock, the explicit guest reason `refund_already_exists` corroborates the prior refund. Transport errors, host containment and unreadable responses supply no refusal evidence.
+
+Each missing refusal is `uncovered`. A completed partial refund against `partial: false`, or more distinct completed refund IDs than the declared limit, is `failed` even when refusal evidence is present. A create and a query of the same refund count once. Undeclared refund-capable roles and roles declaring partial and multiple refunds retain the existing chain check. Inspect displays the shape under Refunds and at `derived.refunds` in JSON. The conformance report includes `refunds` alongside the sidecar digest.
+
+The control session will decide before the freeze gate whether to add host capabilities such as `refund.partial@1` and `refund.multiple@1`.
+
+| Follow-up test | First observation |
+| --- | --- |
+| Sidecar parser, declaration schema and report schema | Valid refund shapes failed with an unknown `refunds` member. Tests cover an omitted limit, positive limits, missing or mistyped members, explicit nulls and extra fields. |
+| Both refusals, each refusal missing, successful partial and successful second refund | The original parser stopped all five at structure. With the parser in place, the synthetic fixtures passed strict replay, but only the old `partial_refunds` scenario appeared. |
+| Transport failure and another credential scope | The evaluator had no rows for either refusal. Both controls must remain uncovered. |
+| Guest parse failure | The first evaluator credited `plugin_error/response_json` on a partial amount. The corrected evaluator reports the missing refusal. |
+| Role applicability and sidecar validation | Query-only verification initially reported `uncovered`, and a fixture-free payment-query-only role had no applicability row. Inspect and conformance initially gave a generic declaration error on the prohibited sidecar. |
+| Visibility and compatibility | Inspect initially rejected the sidecar. The undeclared trade control passed on the first run with its existing `uncovered` chain. A positive limit greater than one also retains that chain. |
+
+Offline verification used Rust 1.99.1. Bindings regenerated with zero tracked drift. The 28 CLI tests, six repository gate tests, three schema tests and 18 Rust contracts passed. After adding applicability to fixture-free reports, three focused CLI tests rechecked fixture-free and query-only roles and both human and JSON output. Workspace formatting, Clippy and all 302 runnable host unit tests passed. The separate corpus suite reproduced the canonical bytes of all 53 archived ABI v3 reports.
+
+Unfiltered `make check` ran for 820.99 seconds. Its only failure was the recorder's nested Seatbelt test, which stopped at `sandbox_apply: Operation not permitted`. The other 47 recorder tests passed. The remaining gateway tests, workspace doctests and guest recipes passed separately. Cargo and Make ran serially under `nice -n 10`. The macOS sandbox denied the priority adjustment.
+
+With `ALLOW_PENDING_B2=1` and the checkout supplied explicitly, `make conformance` passed in 130.03 seconds. Four of twelve roles had fixtures. Each simulator trade role had three advisory scenario gaps, including the undeclared partial chain. Each query-only simulator verifier had eleven route findings and an inapplicable refund scenario. The eight fixture-free roles reported `awaiting_fixtures`.
+
+`make replay repro` passed in 173.91 seconds. All six legacy packages reproduced byte for byte, and the generated starter passed two-checkout acceptance. Frozen offline deny and vet also passed.
+
+| Follow-up files | Paths |
+| --- | --- |
+| Documentation | `PILOT_NOTES.md` |
+| Sidecar and report contracts under `crates/plugin-conformance` | `schema/declarations.v1.json`, `schema/conformance.v1.json`, `examples/declarations.json`, `examples/conformance.json` |
+| Library under `crates/plugin-conformance/src` | `declarations.rs`, `inspect.rs`, `report.rs`, `scenarios.rs`, `scenarios/refunds.rs` |
+| Tests under `crates/plugin-conformance/tests` | `contracts.rs`, `test_cli.py`, `test_schemas.py` |
+| CLI | `crates/pluginctl/src/conformance.rs` |

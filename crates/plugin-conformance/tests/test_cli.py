@@ -1,0 +1,541 @@
+"""Exercise the shipped CLI against isolated copies of real role material."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from test_schemas import validate
+
+ROOT = Path(__file__).resolve().parents[3]
+CTL = ROOT / "target/debug/pluginctl"
+ROLE = ROOT / "plugins/sim-form-md5/trade"
+SCHEMA = "kaivo.plugin.declarations.v1"
+PENDING = {"mutations", "identity_binding"}
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+class Commands(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.root = Path(cls.temp.name)
+        for name, source in [("sim", ROLE), ("verify", ROOT / "plugins/epay-v1/verify")]:
+            subprocess.run([CTL, "build", "--plugin", source, "--out", cls.root / name,
+                            "--allow-uncommitted"], check=True)
+        # These tests need one fixture-free role. Every family now records fixtures, so drop them.
+        shutil.rmtree(cls.root / "verify" / "fixtures", ignore_errors=True)
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.dir = Path(self.scratch.name)
+
+    def invoke(self, *args, code=0, human=False, detached=False):
+        if not detached and args[0] in {"capabilities","conformance"} and "--repo" not in args:
+            args = (*args,"--repo",ROOT)
+        result = subprocess.run([CTL, *args, *([] if human else ["--format", "json"])],
+                                cwd=self.dir, capture_output=True)
+        self.assertEqual(result.returncode, code, (args, result.stdout[:400], result.stderr[:400]))
+        if code == 2:
+            self.assertTrue(result.stderr)
+            return
+        if human:
+            return result.stdout.decode()
+        value = json.loads(result.stdout)
+        self.assertEqual(result.stdout, canonical(value) + b"\n")
+        if args[0] == "conformance":
+            schema = json.loads((ROOT / "crates/plugin-conformance/schema/conformance.v1.json").read_bytes())
+            validate(value, schema, schema)
+        return value
+
+    def test_checkout_and_detached_references(self):
+        self.assertEqual(self.invoke("capabilities", "--repo", ROOT)["coverage_references"], "checked")
+        self.assertEqual(self.invoke("capabilities", detached=True)["coverage_references"], "unchecked")
+        self.invoke("capabilities", "--repo", self.dir, code=2)
+        root_default = subprocess.check_output([CTL,"capabilities","--format","json"],cwd=ROOT)
+        self.assertEqual(json.loads(root_default)["coverage_references"],"checked")
+
+    def test_b1_metrics_and_boundaries(self):
+        d = self.invoke("conformance", "--dir", self.root / "sim", code=1)
+        self.assertIsNotNone(d["resource_peaks"])
+        self.assertGreater(d["resource_peaks"]["fuel_per_step"]["value"], 0)
+        self.assertTrue(0 < d["resource_peaks"]["memory_bytes"]["value"] < 32 << 20)
+        probes = d["resource_probes"]
+        self.assertTrue(any(p["variant"].startswith("response_max/") for p in probes))
+        self.assertTrue(any(p["outcome"] == "response_limit" and p["response_bytes"] == (256 << 10)+1 for p in probes))
+        self.assertTrue(all(p["steps"] for p in probes if p["variant"] == "baseline"))
+
+    def test_pending_option_cannot_hide_a_b1_failure(self):
+        for names in ["resources", "mutations,identity_binding,scenarios", "made_up"]:
+            with self.subTest(names=names):
+                self.invoke("conformance", "--dir", self.root / "sim", "--allow-pending", names, code=2)
+        self.invoke("conformance", "--dir", self.root / "verify", "--allow-pending", "mutations,identity_binding", code=1)
+        report = self.invoke("conformance", "--dir", self.root / "sim",
+                             "--allow-pending", "mutations,identity_binding", code=1)
+        self.assertEqual(report["checks"]["scenarios"], "uncovered")
+
+    def test_generated_starter_pending_switch(self):
+        for path in ["sdk/rust", "third_party/cargo", "wit/v4"]:
+            shutil.copytree(ROOT / path, self.dir / path, ignore=shutil.ignore_patterns("target"))
+        for path in ["rust-toolchain.toml", "build-config.json", "scripts/generate-v4-sdk.sh", "scripts/build-v4.py"]:
+            dest = self.dir / path
+            dest.parent.mkdir(exist_ok=True)
+            shutil.copyfile(ROOT / path, dest)
+        subprocess.run(["git", "init", "-q"], cwd=self.dir, check=True)
+        subprocess.run([CTL, "new", "--family", "demo-pay", "--type", "payment"], cwd=self.dir, check=True)
+        env = dict(os.environ, PLUGINCTL=str(CTL), CONFORMANCE_REPO=str(ROOT))
+        env.pop("ALLOW_PENDING_B2", None)
+        script = self.dir / "plugins/demo-pay/ci/check.sh"
+        for enabled in (False, True):
+            if enabled:
+                env["ALLOW_PENDING_B2"] = "1"
+            run = subprocess.run([script, "--allow-uncommitted"], cwd=self.dir, env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, int(not enabled), run.stderr)
+            roles = 2 if enabled else 1
+            for check in PENDING:
+                self.assertEqual(run.stdout.count(f"  {check}  pending\n"), roles)
+            self.assertEqual(run.stdout.count("  replay  passed\n"), roles)
+
+    def test_real_attribute_steps_and_missing_state_writers(self):
+        pkg = shutil.copytree(self.root / "sim", self.dir / "stateful")
+        manifest = json.loads((pkg / "manifest.json").read_bytes())
+        manifest["max_response_bytes"] = 4096
+        # The regenerated field and its marker have different byte lengths.
+        fixture = pkg / "fixtures/query_payment_success.json"
+        f = json.loads(fixture.read_bytes())
+        response = f["exchanges"][0]["response"]
+        body = json.loads(base64.b64decode(response["body"]))
+        body["order"]["bank_mode"] = "{{slot:0}}"
+        response["body"] = base64.b64encode(canonical(body)).decode()
+        f["slots"] = [{"op":"digest","algorithm":"md5","parts":[{"data":"YQ=="}],"encoding":"hex"}]
+        fixture.write_bytes(canonical(f))
+        manifest["requires"].append("order.state@1")
+        manifest["state"] = {"schema":1, "write":["create_payment"]}
+        manifest["attributes"] = {"receipt.note":{"type":"text","max":32,"required":False}}
+        (pkg / "manifest.json").write_bytes(canonical(manifest))
+        report = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(report["checks"]["replay"], "passed")
+        self.assertEqual(report["checks"]["state"], "uncovered")
+        self.assertEqual(report["checks"]["resources"], "passed",report["findings"])
+        probe = next(p for p in report["resource_probes"] if p["fixture"].endswith(fixture.name)
+                     and p["variant"] == "response_max/0")
+        self.assertEqual(probe["response_bytes"],4096)
+        self.assertTrue(all(any(p["variant"] == v and p["steps"][0]["fuel"] > 0
+                                for p in report["resource_probes"])
+                            for v in ["attribute/receipt.note","attributes_all"]))
+        self.assertTrue(all(any(s["name"].endswith("/state/"+v) and s["status"] == "passed"
+                                for s in report["scenarios"]) for v in ["absent","empty","malformed"]))
+
+        # A bound recipe can attest the opaque bytes in a recorded synthetic read.
+        # Keep the independently expected order facts and upstream evidence fixed.
+        recording = json.loads((ROLE.parent / "record/trade.json").read_bytes())
+        for filename, state in [("query_payment_success","b2xkLW9yZGVy"),("query_refund_success","b3RoZXItb3JkZXI=")]:
+            witness = json.loads((pkg / "fixtures" / (filename+".json")).read_bytes())
+            op = witness["operation"]
+            witness["name"] = op+"/prior_state"
+            witness["time"] = "2026-12-01T07:59:59Z"
+            order = witness["input"].get("order",witness["input"])
+            order["state"] = state
+            (pkg / "fixtures" / (op+"_prior_state.json")).write_bytes(canonical(witness))
+            original = next(s for s in recording["scenarios"] if s["name"] == op+"/success")
+            recording["scenarios"].append(dict(original,name=witness["name"],clock=witness["time"],
+                                               public_synthetic_state=state))
+        recipe = self.dir / "state-recipe.json"
+        recipe.write_bytes(canonical(recording))
+        report = self.invoke("conformance","--dir",pkg,"--recipe",recipe,code=1)
+        exercised = {s["name"].split("/")[-1] for s in report["scenarios"]
+                     if s["name"].startswith("query_payment/success/state/") and s["status"]=="passed"}
+        self.assertEqual(exercised,{"absent","empty","older","foreign","malformed"})
+
+    def test_exercised_calls_and_broader_declared_authority(self):
+        role = ROLE.parent / "verify"
+        pkg = self.dir / "verify-sim"
+        subprocess.run([CTL,"build","--plugin",role,"--out",pkg,"--allow-uncommitted"], check=True)
+        sidecar = self.dir / "review.json"
+        routes = [{"endpoint":"api","method":"POST","path":"/api/md5-demo/"+path,
+                   "credential":"query_key","use":"signing","authority":"read_only"}
+                  for path in ("query","refund-query")]
+        authority = [{"credential":"query_key","scope":"money_moving","evidence":"Synthetic credential review",
+                      "exception":"Synthetic read-only route exception"}]
+        review = {"schema":SCHEMA,"routes":routes,"credential_authority":authority}
+        sidecar.write_bytes(canonical(review))
+        args = ("conformance","--dir",pkg,"--declarations",sidecar)
+        report = self.invoke(*args,code=1)
+        self.assertEqual(report["checks"]["verification_only"],"passed")
+        access = report["verification_access"]
+        self.assertEqual(access["credential_authority"],authority)
+        self.assertEqual(len(access["calls"]),11)
+        self.assertTrue(all(c["classified"] and c["credential_use"] == [{"credential":"query_key","use":"signing"}]
+                            for c in access["calls"]))
+        routes.pop()
+        sidecar.write_bytes(canonical(review))
+        report = self.invoke(*args,code=1)
+        self.assertEqual(report["checks"]["verification_only"],"failed")
+        self.assertTrue(all(c["classified"] == (c["path"] == "/api/md5-demo/query")
+                            for c in report["verification_access"]["calls"]))
+
+    def test_usage_and_io(self):
+        for args in [("lint",), ("inspect", "--dir", self.root / "absent"),
+                     ("capabilities", "--risk", "high"), ("capabilities", "--tier"),
+                     ("lint", "--plugin", ROLE, "--dir", self.root), ("inspect", "--nonsense", "x"),
+                     ("capabilities", "--unreviewed", "--unreviewed")]:
+            with self.subTest(args=args):
+                self.invoke(*args, code=2)
+
+    def test_source_lint_and_compatibility(self):
+        source = self.dir / "plugins/sim-form-md5/trade"
+        source.mkdir(parents=True)
+        m = json.loads((ROLE / "manifest.json").read_bytes())
+        previous = self.root / "sim"
+        self.assertEqual(self.invoke("lint", "--plugin", ROLE)["compatibility"], "not_checked")
+        for version, section, key, value, expected in [
+            ("1.0.0+metadata", "config", "optional", {"type":"digits","max":8,"required":False}, 1),
+            ("1.0.1", "config", "added", {"type":"digits","max":8,"required":True}, 1),
+            ("1.0.1", "attributes", "buyer.token", {"type":"token","max":8,"required":True}, 1),
+            ("1.0.1", "credentials", "extra", "shared", 1),
+            ("1.1.0", "credentials", "extra", "shared", 0),
+            ("1.0.1", "config", "account_id", {"type":"string","max":25,"required":True}, 0),
+        ]:
+            with self.subTest(section=section, key=key, version=version):
+                current = dict(m, version=version)
+                current[section] = {**m[section], key:value}
+                (source / "manifest.json").write_bytes(canonical(current))
+                result = self.invoke("lint", "--plugin", source, "--previous", previous, code=expected)
+                self.assertEqual(result["compatibility"], "checked")
+                self.assertTrue(result["findings"])
+                self.assertTrue(any(f["path"] == "/version" for f in result["findings"]))
+                self.assertEqual(any(f["severity"] == "error" for f in result["findings"]), expected == 1)
+        for invalid in [dict(m, build={}), dict(m, type="verification"), dict(m, code="wrong"),
+                        dict(m, requires=["unknown.name@1"])]:
+            (source / "manifest.json").write_bytes(canonical(invalid))
+            self.assertTrue(self.invoke("lint", "--plugin", source, code=1)["findings"])
+        (source / "manifest.json").write_bytes(canonical(m))
+        (source / "Cargo.toml").write_text((ROLE / "Cargo.toml").read_text().replace("query-payment", "query-refund"))
+        self.assertTrue(self.invoke("lint", "--plugin", source, code=1)["findings"])
+
+    def test_built_admission(self):
+        target = shutil.copytree(self.root / "verify", self.dir / "pkg")
+        self.invoke("lint", "--dir", target)
+        with (target / "manifest.json").open("ab") as stream:
+            stream.write(b" ")
+        self.invoke("lint", "--dir", target, code=1)
+        shutil.copyfile(self.root / "sim/manifest.json", target / "manifest.json")
+        self.invoke("lint", "--dir", target, code=1)
+
+    def test_approval_goldens(self):
+        old = shutil.copytree(self.root / "sim", self.dir / "old")
+        shutil.rmtree(old / "fixtures")
+        m = json.loads((old / "manifest.json").read_bytes())
+        steps = [{"digest":"md5","encoding":"hex"},{"digest":"sha256","encoding":"base64"}]
+        m["secret_placements"] = [{"in":"query","name":"token","credential":"shared","transform":steps}]
+        m["requires"].append("http.secret-query@1")
+        (old / "manifest.json").write_bytes(canonical(m))
+        current = shutil.copytree(old, self.dir / "current")
+        m["endpoints"]["api"]["hosts"].insert(0, "added.example.com")
+        m["callback"]["headers"].append("x-reference")
+        steps.reverse()
+        (current / "manifest.json").write_bytes(canonical(m))
+        doc = self.invoke("inspect", "--dir", current)
+        self.assertEqual([doc["schema"], doc["previous"], doc["changes"], doc["package"]["fixtures_sha256"]],
+                         ["kaivo.plugin.inspect.v1", None, [], None])
+        args = ("inspect", "--dir", current, "--previous", old)
+        rows = self.invoke(*args)["changes"]
+        self.assertEqual([(r["op"], r["path"], r["after"]) for r in rows
+                          if r["path"].startswith("/manifest/")], [
+            ("add", "/manifest/callback/headers/0", "x-reference"),
+            ("add", "/manifest/endpoints/api/hosts/0", "added.example.com"),
+            ("replace", "/manifest/secret_placements/0/transform/0/digest", "sha256"),
+            ("replace", "/manifest/secret_placements/0/transform/0/encoding", "base64"),
+            ("replace", "/manifest/secret_placements/0/transform/1/digest", "md5"),
+            ("replace", "/manifest/secret_placements/0/transform/1/encoding", "hex")])
+        human = self.invoke(*args, human=True)
+        for heading in ["Package and provenance", "Endpoints and allowed hosts", "Credentials, placements and authority",
+                        "Callback ingress and acknowledgements", "Attributes and buyer privacy", "Operations and capabilities",
+                        "Resources and state", "Changes", "+ /manifest/callback/headers/0", "~ /manifest/secret_placements"]:
+            self.assertIn(heading, human)
+
+    def refund_package(self, shape):
+        pkg = shutil.copytree(self.root / "sim", self.dir / "refunds")
+        (pkg / "conformance.json").write_bytes(canonical({"schema": SCHEMA, "refunds": shape}))
+        return pkg
+
+    def refund_scenarios(self, pkg):
+        report = self.invoke("conformance", "--dir", pkg, "--allow-pending",
+                             "mutations,identity_binding", code=1)
+        self.assertEqual(report["checks"]["replay"], "passed", report["findings"])
+        return {s["name"]: s for s in report["scenarios"]}
+
+    def second_refund(self, pkg, *, refused):
+        # Derive a distinct request for the same synthetic order. Only hash public
+        # request bytes. The replay runner supplies every credential and signature.
+        fixtures = pkg / "fixtures"
+        f = json.loads((fixtures / "create_refund_success.json").read_bytes())
+        f["name"] = "create_refund/second"
+        f["time"] = "2026-12-01T08:05:00Z"
+        original = f["input"]["refund_id"]
+        second = original + "-second"
+        f["input"]["refund_id"] = second
+        exchange = f["exchanges"][0]
+        body = base64.b64decode(exchange["request"]["body"]).replace(original.encode(), second.encode())
+        exchange["request"]["body"] = base64.b64encode(body).decode()
+        f["signatures"][0]["parts"][0]["sha256"] = hashlib.sha256(body.split(b"&sign=")[0]).hexdigest()
+        if refused:
+            negative = json.loads((fixtures / "create_refund_rejected.json").read_bytes())
+            f["expected"] = dict(negative["expected"], code="refund_already_exists")
+            exchange["response"] = negative["exchanges"][0]["response"]
+            response = canonical({"result": "rejected", "code": "refund_already_exists"})
+        else:
+            f["expected"]["result"]["refund"]["refund_id"] = second
+            response = base64.b64decode(exchange["response"]["body"]).replace(original.encode(), second.encode())
+        exchange["response"]["body"] = base64.b64encode(response).decode()
+        exchange["response"]["headers"]["content-length"] = [str(len(response))]
+        (fixtures / "create_refund_second.json").write_bytes(canonical(f))
+
+    def test_refund_shape_both_refusals(self):
+        pkg = self.refund_package({"partial": False, "per_order": 1})
+        self.second_refund(pkg, refused=True)
+        rows = self.refund_scenarios(pkg)
+        self.assertNotIn("partial_refunds", rows)
+        for key, code in [("partial_refusal", "full_refund_required"),
+                          ("second_refusal", "refund_already_exists")]:
+            self.assertEqual(rows[key]["status"], "passed", rows[key])
+            self.assertIn(code, rows[key]["reason"])
+
+    def test_refund_shape_missing_second(self):
+        pkg = self.refund_package({"partial": False})
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["partial_refusal"]["status"], "passed")
+        self.assertEqual(rows["second_refusal"]["status"], "uncovered")
+
+    def test_refund_shape_missing_partial(self):
+        pkg = self.refund_package({"partial": True, "per_order": 1})
+        self.second_refund(pkg, refused=True)
+        # The guest still returns full_refund_required, but the request now asks
+        # for the full amount. The code alone cannot prove the partial control.
+        path = pkg / "fixtures/create_refund_rejected.json"
+        f = json.loads(path.read_bytes())
+        f["input"]["order"]["money"] = f["input"]["money"]
+        f["input"]["total"] = f["input"]["money"]
+        path.write_bytes(canonical(f))
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["partial_refusal"]["status"], "uncovered")
+        self.assertEqual(rows["second_refusal"]["status"], "passed")
+
+    def test_refund_shape_transport_and_unlinked_refusals(self):
+        pkg = self.refund_package({"partial": False, "per_order": 1})
+        fixtures = pkg / "fixtures"
+        # Only the timeout asks for a partial refund. The second refusal has
+        # a distinct ID and the correct code, but no first refund in its account.
+        for name, order_amount, total in [("rejected", "50", "50"), ("timeout", "200", "100")]:
+            path = fixtures / f"create_refund_{name}.json"
+            f = json.loads(path.read_bytes())
+            f["input"]["order"]["money"]["amount"] = order_amount
+            f["input"]["total"]["amount"] = total
+            path.write_bytes(canonical(f))
+        self.second_refund(pkg, refused=True)
+        # Move the successful create and its corroborating query out of the
+        # second attempt's account by changing the synthetic credential profile.
+        for op in ["create_refund", "query_refund"]:
+            path = fixtures / f"{op}_success.json"
+            f = json.loads(path.read_bytes())
+            f["credentials"]["shared"]["bytes"] = 24
+            path.write_bytes(canonical(f))
+        rows = self.refund_scenarios(pkg)
+        for key in ["partial_refusal", "second_refusal"]:
+            self.assertEqual(rows[key]["status"], "uncovered")
+
+    def test_refund_shape_guest_parse_error_is_not_a_refusal(self):
+        pkg = self.refund_package({"partial": False})
+        fpath = pkg / "fixtures/create_refund_rejected.json"
+        f = json.loads(fpath.read_bytes())
+        # Preserve the required rejected scenario with a full-amount input.
+        full = json.loads(fpath.read_bytes())
+        full["input"]["order"]["money"] = full["input"]["money"]
+        full["input"]["total"] = full["input"]["money"]
+        fpath.write_bytes(canonical(full))
+        f["name"] = "create_refund/unreadable"
+        response = f["exchanges"][0]["response"]
+        response["body"] = base64.b64encode(b"{").decode()
+        response["headers"]["content-length"] = ["1"]
+        f["expected"] = {"category": "unknown", "code": "plugin_error",
+                         "diagnostic": "response_json", "requests": 1, "responses": 1}
+        (pkg / "fixtures/create_refund_unreadable.json").write_bytes(canonical(f))
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["partial_refusal"]["status"], "uncovered")
+
+    def test_refund_shape_successful_partial(self):
+        pkg = self.refund_package({"partial": False})
+        path = pkg / "fixtures/create_refund_success.json"
+        f = json.loads(path.read_bytes())
+        f["input"]["order"]["money"]["amount"] = "200"
+        path.write_bytes(canonical(f))
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["partial_refusal"]["status"], "failed")
+        self.assertIn("create_refund/success", rows["partial_refusal"]["reason"])
+
+    def test_refund_shape_successful_second(self):
+        pkg = self.refund_package({"partial": True, "per_order": 1})
+        self.second_refund(pkg, refused=False)
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["second_refusal"]["status"], "failed")
+        self.assertIn("create_refund/second", rows["second_refusal"]["reason"])
+
+    def test_refund_shape_undeclared(self):
+        rows = self.refund_scenarios(self.root / "sim")
+        self.assertEqual(rows["partial_refunds"]["status"], "uncovered")
+        self.assertNotIn("partial_refusal", rows)
+
+    def test_refund_shape_allows_multiple_partial_refunds(self):
+        pkg = self.refund_package({"partial": True, "per_order": 2})
+        self.second_refund(pkg, refused=False)
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["partial_refunds"]["status"], "uncovered")
+        self.assertEqual(rows["refund_limit"]["status"], "passed")
+
+    def test_refund_shape_without_create(self):
+        pkg = self.dir / "query-only"
+        subprocess.run([CTL, "build", "--plugin", ROLE.parent / "verify",
+                        "--out", pkg, "--allow-uncommitted"], check=True)
+        rows = self.refund_scenarios(pkg)
+        self.assertEqual(rows["partial_refunds"]["status"], "not_applicable")
+
+    def test_refund_shape_wrong_role(self):
+        sidecar = self.dir / "conformance.json"
+        sidecar.write_bytes(canonical({"schema": SCHEMA, "refunds": {"partial": False}}))
+        for cmd in ["conformance", "inspect"]:
+            with self.subTest(cmd=cmd):
+                doc = self.invoke(cmd, "--dir", self.root / "verify", "--declarations", sidecar, code=1)
+                self.assertTrue(any("create_refund" in f["message"] for f in doc["findings"]))
+
+    def test_refund_shape_visibility(self):
+        shape = {"partial": False, "per_order": 1}
+        pkg = self.refund_package(shape)
+        self.assertEqual(self.invoke("inspect", "--dir", pkg)["derived"]["refunds"], shape)
+        human = self.invoke("inspect", "--dir", pkg, human=True)
+        for token in ["Refunds", "refunds.partial  false", "refunds.per_order  1"]:
+            self.assertIn(token, human)
+        report = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(report["refunds"], shape)
+        report_text = self.invoke("conformance", "--dir", pkg, human=True, code=1)
+        self.assertIn('  refunds  {"partial":false,"per_order":1}', report_text)
+
+    def test_declared_authority_and_digest(self):
+        pkg = self.root / "verify"
+        previous = self.dir / "previous.json"
+        current = self.dir / "conformance.json"
+        def data(scope):
+            return {"schema":SCHEMA, "credential_authority":[{"credential":"merchant_key",
+                    "scope":scope, "evidence":"family review", "exception":"A136(3)"}]}
+        previous.write_bytes(canonical(data("read_only")))
+        current.write_bytes(canonical(data("money_moving")) + b"\n")
+        args = ("inspect", "--dir", pkg, "--previous", pkg, "--declarations", current,
+                "--previous-declarations", previous)
+        doc = self.invoke(*args)
+        self.assertEqual(doc["declarations_sha256"], hashlib.sha256(current.read_bytes()).hexdigest())
+        self.assertEqual(doc["package"]["package_sha256"], doc["previous"]["package_sha256"])
+        self.assertEqual(doc["derived"]["verification_access"]["status"], "exception")
+        self.assertIn(("read_only","money_moving"), [(r["before"],r["after"]) for r in doc["changes"]
+                                                      if r["path"].endswith("/scope")])
+        self.assertIn("A136(3)", self.invoke(*args, human=True))
+        for bad in [{"schema":"v0"}, {"schema":SCHEMA,"exempt":["amount"]},
+                    {"schema":SCHEMA,"unsigned_messages":[{"operation":"query_payment","pass":True}]},
+                    {"schema":SCHEMA,"credential_authority":[{"credential":"merchant_key","scope":"all","evidence":"x"}]}]:
+            current.write_bytes(canonical(bad))
+            self.invoke("inspect", "--dir", pkg, "--declarations", current, code=1)
+
+    def test_malformed_and_absent_fixtures(self):
+        pkg = shutil.copytree(self.root / "verify", self.dir / "pkg")
+        report = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(report["checks"]["replay"], "awaiting_fixtures")
+        self.assertEqual([(s["name"], s["status"]) for s in report["scenarios"]],
+                         [("partial_refunds", "not_applicable")])
+        (pkg / "fixtures").write_text("wrong entry type")
+        self.invoke("inspect", "--dir", pkg, code=1)
+        (pkg / "fixtures").unlink()
+        (pkg / "fixtures").mkdir()
+        (pkg / "fixtures/bad.json").write_text("{}")
+        malformed = self.invoke("inspect", "--dir", pkg, code=1)
+        self.assertEqual(malformed["findings"], [{"severity":"error","path":"/fixtures",
+                                                  "message":"invalid sample fixtures/bad.json"}])
+        self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertNotEqual(self.invoke("conformance", "--dir", pkg, code=1)["checks"]["replay"], "awaiting_fixtures")
+
+    def test_structure_enforces_fixture_read_budget(self):
+        pkg = shutil.copytree(self.root / "verify", self.dir / "pkg")
+        (pkg / "fixtures").mkdir()
+        with (pkg / "fixtures/oversized.json").open("wb") as stream:
+            stream.truncate((1 << 20) + 1)
+        d = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(d["checks"]["structure"], "failed")
+        self.assertEqual(d["checks"]["replay"], "pending")
+        self.assertIsNone(d["baseline"])
+
+    def test_double_replay_and_pending(self):
+        pkg = self.root / "sim"
+        output = subprocess.check_output([CTL, "replay", "--dir", pkg, "--out", self.dir / "baseline"])
+        digests = dict(line.split() for line in output.decode().splitlines())
+        d = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(d["schema"], "kaivo.plugin.conformance.v1")
+        self.assertEqual(d["baseline"], digests)
+        self.assertEqual({k for k,v in d["checks"].items() if v=="pending"}, PENDING)
+        self.assertEqual(d["checks"]["scenarios"], "uncovered")
+        self.assertIsNotNone(d["resource_peaks"])
+        self.assertEqual(d["mutations"], [])
+        self.assertTrue(d["scenarios"])
+        # Change the expected result while retaining a complete, parseable set.
+        target = shutil.copytree(pkg, self.dir / "mismatch")
+        path = target / "fixtures/query_payment_success.json"
+        f = json.loads(path.read_bytes())
+        f["expected"]["result"]["payment"]["upstream_id"] = "another"
+        path.write_bytes(canonical(f))
+        self.invoke("inspect", "--dir", target)
+        failed = self.invoke("conformance", "--dir", target, code=1)
+        self.assertEqual(failed["checks"]["replay"], "failed")
+        self.assertIsNone(failed["baseline"])
+
+    def test_sidecar_and_recipe_binding(self):
+        target = shutil.copytree(self.root / "verify", self.dir / "pkg")
+        sidecar = target / "conformance.json"
+        sidecar.write_text(json.dumps({"schema":SCHEMA, "routes":[{
+            "endpoint":"api","method":"GET","path":"/lookup","action":None,
+            "credential":"merchant_key","use":"placement","authority":"read_only"}]}))
+        recipe = self.dir / "public.json"
+        recipe.write_bytes((ROOT / "plugins/sim-form-md5/record/verify.json").read_bytes())
+        report = self.invoke("conformance", "--dir", target, "--recipe", recipe, code=1)
+        self.assertEqual(report["recipe_sha256"], hashlib.sha256(recipe.read_bytes()).hexdigest())
+        self.assertEqual(report["declarations_sha256"], hashlib.sha256(sidecar.read_bytes()).hexdigest())
+        self.assertEqual(report["checks"]["verification_only"], "pending")
+        self.assertEqual(report["verification_access"]["calls"],[])
+        self.assertEqual(report["verification_access"]["credential_authority"][0]["scope"],"unknown")
+        declared = json.loads(sidecar.read_bytes())
+        declared["unsigned_messages"] = [{"operation":"create_refund","message":{"exchange":0},"evidence":"review"}]
+        sidecar.write_bytes(canonical(declared))
+        self.invoke("inspect", "--dir", target, code=1)
+
+    def test_capability_rows(self):
+        d = self.invoke("capabilities", "--unreviewed", "--tier", "implemented", "--risk", "R2")
+        rows = d["rows"]
+        self.assertEqual([r["name"] for r in rows], sorted(r["name"] for r in rows))
+        frozen, = [r for r in rows if r["name"] == "abi.v3@1"]
+        self.assertEqual([frozen[k] for k in ["host_supported","enabled_by_default","frozen_generation","review"]],
+                         [True, True, True, None])
+        registry = json.loads((ROOT / "crates/plugin-package/registry/capabilities.json").read_bytes())
+        mappings = json.loads((ROOT / "crates/plugin-conformance/registry/simulator-coverage.json").read_bytes())
+        self.assertEqual(d["missing_coverage"], sorted(c["name"] for c in registry["capabilities"]
+                                                      if c["tier"] == "implemented" and c["name"] not in mappings))
+        self.assertEqual(self.invoke("capabilities", "--reviewer", "absent")["rows"], [])
+
+
+if __name__ == "__main__":
+    os.environ["CARGO_NET_OFFLINE"] = "true"
+    unittest.main()

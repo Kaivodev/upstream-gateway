@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kaivo.plugin.declarations.v1",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "kaivo.plugin.declarations.v1"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fixture": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "$ref": "#/$defs/message"
+          },
+          "selector": {
+            "$ref": "#/$defs/selector"
+          },
+          "class": {
+            "enum": [
+              "identity",
+              "order_id",
+              "refund_id",
+              "amount",
+              "signature",
+              "binding",
+              "native_status",
+              "paid_time",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "fixture",
+          "message",
+          "selector",
+          "class"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "unsigned_messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "$ref": "#/$defs/message"
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "operation",
+          "message",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "pattern": "^[A-Z]+$"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "action": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "selector": {
+                    "$ref": "#/$defs/selector"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "selector",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credential": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use": {
+            "enum": [
+              "signing",
+              "placement",
+              "none"
+            ]
+          },
+          "authority": {
+            "$ref": "#/$defs/scope"
+          }
+        },
+        "required": [
+          "endpoint",
+          "method",
+          "path",
+          "use",
+          "authority"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "credential_authority": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "credential": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "$ref": "#/$defs/scope"
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "exception": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "credential",
+          "scope",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "refunds": {
+      "description": "Only roles with create_refund may declare refunds. Setting partial to false or per_order to 1 requires evidence of both a refused partial refund and a refused second refund on the same order.",
+      "type": "object",
+      "properties": {
+        "partial": {
+          "type": "boolean",
+          "description": "Whether a refund may differ from the order amount."
+        },
+        "per_order": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum refunds per order. Omit for unlimited refunds."
+        }
+      },
+      "required": [
+        "partial"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "message": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "exchange": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          },
+          "required": [
+            "exchange"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "callback": {
+              "enum": [
+                "query",
+                "body",
+                "headers"
+              ]
+            }
+          },
+          "required": [
+            "callback"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "selector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "json"
+            },
+            "pointer": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~]|~[01])*)?$"
+            }
+          },
+          "required": [
+            "kind",
+            "pointer"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "query",
+                "form"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "pointer": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:/(?:[^~]|~[01])*)?$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "header"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "delimited"
+            },
+            "delimiter": {
+              "type": "string",
+              "pattern": "^[\\u0000-\\u007f]$"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "kind",
+            "delimiter",
+            "index"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "scope": {
+      "enum": [
+        "read_only",
+        "money_moving",
+        "unknown"
+      ]
+    }
+  }
+}

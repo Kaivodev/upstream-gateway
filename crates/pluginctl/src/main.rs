@@ -1,4 +1,8 @@
 mod build;
+mod capabilities;
+mod conformance;
+mod inspect;
+mod lint;
 mod new;
 mod record;
 mod record_v4;
@@ -23,6 +27,11 @@ fn component_identity(p: &Package) {
     );
 }
 fn main() {
+    if let Some(cmd) = env::args_os().nth(1)
+        && let Some(name @ ("lint" | "conformance" | "inspect" | "capabilities")) = cmd.to_str()
+    {
+        std::process::exit(conformance::dispatch(name, env::args_os().skip(2)));
+    }
     if let Err(e) = run() {
         eprintln!("pluginctl: {e:#}");
         std::process::exit(1)

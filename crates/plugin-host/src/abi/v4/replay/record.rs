@@ -17,6 +17,8 @@ use zeroize::Zeroizing;
 #[path = "observation.rs"]
 mod observation;
 use observation::Signatures;
+#[path = "metrics.rs"]
+mod metrics;
 #[derive(Default)]
 struct Position {
     next: usize,

@@ -1,0 +1,48 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "refunds": {
+    "partial": false,
+    "per_order": 1
+  },
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "delimited",
+        "delimiter": "|",
+        "index": 0
+      },
+      "class": "order_id"
+    }
+  ],
+  "unsigned_messages": [
+    {
+      "operation": "query_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Synthetic trade lookup response"
+    }
+  ],
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/lookup",
+      "action": null,
+      "credential": "verify_token",
+      "use": "placement",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "verify_token",
+      "scope": "read_only",
+      "evidence": "Synthetic trade query route"
+    }
+  ]
+}

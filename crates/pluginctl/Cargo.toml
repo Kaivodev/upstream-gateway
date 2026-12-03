@@ -5,6 +5,7 @@ version = "0.8.0"
 edition = "2024"
 
 [dependencies]
+plugin-conformance = { path = "../plugin-conformance" }
 rustix = { version = "1", features = ["fs", "process"] }
 plugin-package = { path = "../plugin-package" }
 plugin-host = { path = "../plugin-host" }

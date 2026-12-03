@@ -390,6 +390,9 @@ impl Host {
             Ok(()) => loop {
                 let (next, result, metric) =
                     self.step_with_class(loaded, state, &input, &responses, class);
+                if let Some(recorder) = &next.replay {
+                    recorder.observe_metric(&metric);
+                }
                 state = next;
                 if metric.fuel != 0 {
                     steps += 1;

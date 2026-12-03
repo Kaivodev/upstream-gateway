@@ -12,7 +12,10 @@ fmt:
 	cd guest && cargo fmt --all
 	cd testdata/v4-probe && cargo fmt
 	cd sdk/rust && cargo fmt --all
-check: proto-check sdk-check sdk-components
+check: proto-check sdk-check sdk-components ctl
+	python3 -B crates/plugin-conformance/tests/test_gate.py
+	python3 -B crates/plugin-conformance/tests/test_schemas.py
+	python3 -B crates/plugin-conformance/tests/test_cli.py
 	python3 -B scripts/test_check_plugin_commits.py
 	python3 -B scripts/test_family_discovery.py
 	python3 -B scripts/test_v4_inputs.py
@@ -57,12 +60,20 @@ package: plugins
 replay: package
 	@mkdir -p dist/reports
 	@set -e; for p in $(PLUGINS); do $(CTL) replay --dir dist/packages/$$p --out dist/reports/$$p.json; done
-.PHONY: family-check
+.PHONY: conformance family-check
+CONFORMANCE_REPO ?= $(CURDIR)
+CONFORMANCE_STRICT_FAMILIES ?= 0
+conformance: ctl
+	cargo test --locked --offline -p plugin-conformance
+	cargo test --locked --offline -p plugin-host --lib observed_signed_two_exchange_case
+	python3 -B crates/plugin-conformance/tests/test_cli.py Commands.test_real_attribute_steps_and_missing_state_writers Commands.test_exercised_calls_and_broader_declared_authority
+	python3 -B crates/plugin-conformance/check_roles.py --repo "$(CONFORMANCE_REPO)" $(if $(filter 1,$(CONFORMANCE_STRICT_FAMILIES)),--strict-families)
 family-check: ctl
 	@set -e; for script in $(wildcard plugins/*/ci/check.sh); do sh "$$script"; done
 repro: ctl
 	python3 scripts/check-reproducible.py
-	python3 -B scripts/check-v4-reproducible.py
+	# Exercise the generated starter with its temporary B2 opt-in.
+	ALLOW_PENDING_B2=1 CONFORMANCE_REPO="$(CONFORMANCE_REPO)" python3 -B scripts/check-v4-reproducible.py
 bench calibrate stress: package release-ctl
 	@set -e; for p in $(PLUGINS); do $(RELEASE_CTL) $@ --dir dist/packages/$$p; done
 deny:

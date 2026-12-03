@@ -1,0 +1,736 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kaivo.plugin.conformance.v1",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "kaivo.plugin.conformance.v1"
+    },
+    "code": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "structure": {
+          "$ref": "#/$defs/check"
+        },
+        "replay": {
+          "$ref": "#/$defs/check"
+        },
+        "mutations": {
+          "$ref": "#/$defs/check"
+        },
+        "resources": {
+          "$ref": "#/$defs/check"
+        },
+        "scenarios": {
+          "$ref": "#/$defs/check"
+        },
+        "identity_binding": {
+          "$ref": "#/$defs/check"
+        },
+        "state": {
+          "$ref": "#/$defs/check"
+        },
+        "coverage": {
+          "$ref": "#/$defs/check"
+        },
+        "verification_only": {
+          "$ref": "#/$defs/check"
+        }
+      },
+      "required": [
+        "structure",
+        "replay",
+        "mutations",
+        "resources",
+        "scenarios",
+        "identity_binding",
+        "state",
+        "coverage",
+        "verification_only"
+      ],
+      "additionalProperties": false
+    },
+    "baseline": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "package_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "fixtures_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "regression_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          },
+          "required": [
+            "package_sha256",
+            "fixtures_sha256",
+            "regression_sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "declarations_sha256": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recipe_sha256": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "missing_coverage": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mutations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fixture": {
+            "type": "string",
+            "minLength": 1
+          },
+          "operator": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verdict": {
+            "$ref": "#/$defs/verdict"
+          }
+        },
+        "required": [
+          "fixture",
+          "operator",
+          "verdict"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed",
+              "pending",
+              "uncovered",
+              "not_applicable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "operation",
+          "name",
+          "status",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "enum": [
+              "error",
+              "review"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "path",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "resource_peaks": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "fuel_per_step": {
+              "$ref": "#/$defs/peak"
+            },
+            "memory_bytes": {
+              "$ref": "#/$defs/peak"
+            }
+          },
+          "required": [
+            "fuel_per_step",
+            "memory_bytes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "coverage_references": {
+      "enum": [
+        "checked",
+        "unchecked"
+      ]
+    },
+    "resource_probes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fixture": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fuel": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "memory_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "fuel",
+                "memory_bytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "category": {
+            "enum": [
+              "completed",
+              "not_sent",
+              "unknown",
+              "rejected"
+            ]
+          },
+          "diagnostic": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "response_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "fixture",
+          "variant",
+          "outcome",
+          "steps",
+          "category",
+          "diagnostic",
+          "response_bytes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "verification_access": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "calls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "fixture": {
+                    "type": "string"
+                  },
+                  "exchange": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "path": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "dispatched": {
+                    "type": "boolean"
+                  },
+                  "credential_use": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "credential": {
+                          "type": "string"
+                        },
+                        "use": {
+                          "enum": [
+                            "signing",
+                            "placement"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "credential",
+                        "use"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "classified": {
+                    "type": "boolean"
+                  },
+                  "matched_actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "selector": {
+                          "$ref": "#/$defs/selector"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "selector",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "fixture",
+                  "exchange",
+                  "method",
+                  "endpoint",
+                  "path",
+                  "dispatched",
+                  "credential_use",
+                  "classified",
+                  "matched_actions"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "credential_authority": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "credential": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "read_only",
+                      "money_moving",
+                      "unknown"
+                    ]
+                  },
+                  "evidence": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "exception": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "credential",
+                  "scope",
+                  "evidence",
+                  "exception"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "calls",
+            "credential_authority"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "refunds": {
+      "description": "The refund shape from the role sidecar, or null when undeclared.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "partial": {
+              "type": "boolean",
+              "description": "Whether a refund may differ from the order amount."
+            },
+            "per_order": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum refunds per order. Omit for unlimited refunds."
+            }
+          },
+          "required": [
+            "partial"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "code",
+    "version",
+    "checks",
+    "baseline",
+    "declarations_sha256",
+    "recipe_sha256",
+    "missing_coverage",
+    "mutations",
+    "scenarios",
+    "findings",
+    "resource_peaks",
+    "coverage_references",
+    "resource_probes",
+    "verification_access",
+    "refunds"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "check": {
+      "enum": [
+        "passed",
+        "failed",
+        "pending",
+        "awaiting_fixtures",
+        "uncovered",
+        "not_applicable"
+      ]
+    },
+    "peak": {
+      "type": "object",
+      "properties": {
+        "fixture": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "fixture",
+        "variant",
+        "step",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "verdict": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "passed"
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "$ref": "#/$defs/label"
+            }
+          },
+          "required": [
+            "status",
+            "field",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "failed"
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "$ref": "#/$defs/label"
+            }
+          },
+          "required": [
+            "status",
+            "field",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "no_effect",
+                "not_applicable",
+                "uncovered",
+                "pending"
+              ]
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "status",
+            "field",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "label": {
+      "enum": [
+        "authentication",
+        "guest_refusal",
+        "host_containment",
+        "observed_downgrade"
+      ]
+    },
+    "selector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "json"
+            },
+            "pointer": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~]|~[01])*)?$"
+            }
+          },
+          "required": [
+            "kind",
+            "pointer"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "query",
+                "form"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "pointer": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:/(?:[^~]|~[01])*)?$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "header"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "delimited"
+            },
+            "delimiter": {
+              "type": "string",
+              "pattern": "^[\\u0000-\\u007f]$"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "kind",
+            "delimiter",
+            "index"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
