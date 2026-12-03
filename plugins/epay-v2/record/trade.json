@@ -1,0 +1,2900 @@
+{
+  "version": 1,
+  "role": "trade",
+  "account": "epay2-demo",
+  "endpoints": {"api": "sim"},
+  "credentials": {
+    "merchant_private_key": {"sim": "generated_platform_private_key_pem"},
+    "epay_public_keys": {"sim_set": {"primary": "upstream_public_key_pem", "secondary": "upstream_secondary_public_key_pem"}}
+  },
+  "credential_specs": {"epay_public_keys": {"ids": ["primary", "secondary"]}},
+  "config": {"gateway": "https://epay.example.com", "product_name": "Test EPay item", "api_method": "jump"},
+  "public_identities": {"pid": {"expected": "1002", "config": "pid"}, "style": {"expected": "epay-v2"}},
+  "buyer_inputs": {"buyer.ip": "ip"},
+  "shapes": {
+    "create_payment_success": "shapes/create_payment_success.json",
+    "query_payment_success": "shapes/query_payment_success.json",
+    "query_payment_rejected": "shapes/query_payment_rejected.json",
+    "query_payment_signature_error": "shapes/query_payment_signature_error.json",
+    "query_payment_amount_mismatch": "shapes/query_payment_amount_mismatch.json",
+    "query_refund_success": "shapes/query_refund_success.json",
+    "query_refund_rejected": "shapes/query_refund_rejected.json",
+    "query_refund_signature_error": "shapes/query_refund_signature_error.json",
+    "query_refund_amount_mismatch": "shapes/query_refund_amount_mismatch.json",
+    "route_callback_success": "shapes/route_callback_success.json",
+    "route_callback_malformed": "shapes/route_callback_malformed.json",
+    "verify_callback_success": "shapes/verify_callback_success.json",
+    "verify_callback_signature_error": "shapes/verify_callback_signature_error.json"
+  },
+  "scenarios": [
+    {
+      "name": "create_payment/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "POST", "path": "/__test/reset"}},
+        {"control": {"method": "PUT", "path": "/__test/record-mode", "json": {"enabled": true}}},
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cp-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cp-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "create_payment_success",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-cp-success",
+                "upstream_id": "20260102110405745204",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/e34f795998c0e9b6c05a313bbfc3412a",
+                  "fields": []
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_payment/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cp-rejected",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true, "create_fault": "reject"}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cp-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+            "body": "eyJjb2RlIjotMSwibXNnIjoiXHU5MDFhXHU5MDUzXHU2MmQyXHU3ZWRkXHU0ZTBiXHU1MzU1In0="
+          },
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "upstream_refused"}
+        }
+      ]
+    },
+    {
+      "name": "create_payment/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cp-timeout",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true, "create_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cp-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "create_payment/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cp-signature-error",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true, "response_invalid_signature": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cp-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzgwNDc2OTBkYTMyZjgzNGUzMjZjNGUxN2Q1YjZlYTU0IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU5Mzk3MzUifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ],
+                "defect": "wrong-message"
+              }
+            ]
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qp-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzEzZGMzMDEyMjhjMGY4NTlkNjZmMDJlY2ZmYTkxNzgxIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU5NTI0ODEifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-success",
+                "upstream_id": "20260102110405952481",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/13dc301228c0f859d66f02ecffa91781",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {"method": "PUT", "path": "/__test/scenarios/epay2-demo/test-epay-qp-success", "json": {}}
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-success",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_success",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-success",
+                "upstream_id": "20260102110405952481",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-rejected",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qp-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzY3Y2Y4YWQxNDg4NTRiMWJlZDBiMGRkOTJjYTc5MTlkIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU5NzAyMzUifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-rejected",
+                "upstream_id": "20260102110405970235",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/67cf8ad148854b1bed0b0dd92ca7919d",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-rejected",
+            "json": {"query_not_found": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-rejected",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_rejected",
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "upstream_refused"}
+        }
+      ]
+    },
+    {
+      "name": "query_payment/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-timeout",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qp-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzRmNzdlYTQxYjJjMDY5NTJlNWIwMjdjNjZiNDhkNWJiIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU4NTMwNjkifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-timeout",
+                "upstream_id": "20260102110405853069",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/4f77ea41b2c06952e5b027c66b48d5bb",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-timeout",
+            "json": {"api_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-timeout",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "query_payment/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-signature-error",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qp-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzcyOGUzNDc2YjM2YTlhZDZkODM1MWUxYjA1OTQ2MmNmIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU4NTA3MjgifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-signature-error",
+                "upstream_id": "20260102110405850728",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/728e3476b36a9ad6d8351e1b059462cf",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-signature-error",
+            "json": {"response_invalid_signature": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-signature-error",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_signature_error",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/amount_mismatch",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-amount-mismatch",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qp-amount-mismatch",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzBlOTZlMjk3YzBkODA4NTViYjUzMGM3OWE3MjBhOTc5IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUzMjI0ODUifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-amount-mismatch",
+                "upstream_id": "20260102110405322485",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/0e96e297c0d80855bb530c79a720a979",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-amount-mismatch",
+            "json": {"query_amount": 301}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-amount-mismatch",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_amount_mismatch",
+          "expect": {"category": "unknown", "requests": 1, "responses": 1, "code": "amount_mismatch"}
+        }
+      ]
+    },
+    {
+      "name": "close_payment/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-close-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-close-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzczMTc1NWNkYzRlMmM5YzEwNmYzZGExZmIwNTQyODkzIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU0Njc1OTMifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-close-success",
+                "upstream_id": "20260102110405467593",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/731755cdc4e2c9c106f3da1fb0542893",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {"method": "PUT", "path": "/__test/scenarios/epay2-demo/test-epay-close-success", "json": {}}
+        },
+        {
+          "run": "close_payment",
+          "input": {
+            "order_id": "test-epay-close-success",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwib3V0X3RyYWRlX25vIjoidGVzdC1lcGF5LWNsb3NlLXN1Y2Nlc3MiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU0Njc1OTMifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-close-success",
+                "upstream_id": "20260102110405467593",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "closed",
+                "binding": "order-id",
+                "movements": [],
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "close_payment/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-close-rejected",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-close-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzlkZGQzZWM5OTIyYmY3OWY4ODYyNjMyNTU2YmY4MzJkIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU0NzI3MzUifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-close-rejected",
+                "upstream_id": "20260102110405472735",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/9ddd3ec9922bf79f8862632556bf832d",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {"method": "PUT", "path": "/__test/scenarios/epay2-demo/test-epay-close-rejected", "json": {}}
+        },
+        {
+          "run": "close_payment",
+          "input": {
+            "order_id": "test-epay-close-rejected",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+            "body": "eyJjb2RlIjotMSwibXNnIjoiXHU4YmEyXHU1MzU1XHU1ZGYyXHU2NTJmXHU0ZWQ4In0="
+          },
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "order_paid"}
+        }
+      ]
+    },
+    {
+      "name": "close_payment/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-close-timeout",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-close-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcL2JiYzI5ZjY3YjhmY2U3MmU1ZWI1NTg3NzljMDNkYzJiIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU2MzY1ODkifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-close-timeout",
+                "upstream_id": "20260102110405636589",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/bbc29f67b8fce72e5eb558779c03dc2b",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-close-timeout",
+            "json": {"api_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "close_payment",
+          "input": {
+            "order_id": "test-epay-close-timeout",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "create_refund/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzE5Nzg4YTZkMjU3NDZlNmYwYjAwNjFhZmYxNzQzY2I1IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUxMTI1ODMifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-cr-success",
+                "upstream_id": "20260102110405112583",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/19788a6d25746e6f0b0061aff1743cb5",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-success",
+            "json": {"refund_result": "success"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-cr-success",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtb25leSI6IjEuMDAiLCJtc2ciOiJzdWNjZXNzIiwib3V0X3JlZnVuZF9ubyI6InRlc3QtcmVmdW5kLWNyLXN1Y2Nlc3MiLCJvdXRfdHJhZGVfbm8iOiJ0ZXN0LWVwYXktY3Itc3VjY2VzcyIsInJlZHVjZW1vbmV5IjoiMS4wMCIsInJlZnVuZF9ubyI6IlI2ODc5MTE2MjM4NjY1NjI0ODQ3MCIsInNpZ24iOiJ7e3Nsb3Q6MDpqc29ufX0iLCJzaWduX3R5cGUiOiJSU0EiLCJ0aW1lc3RhbXAiOiIxNzY3MzIzMDQ1IiwidHJhZGVfbm8iOiIyMDI2MDEwMjExMDQwNTExMjU4MyJ9"
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1vbmV5PQ=="},
+                  {"json_string": "/money"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF9yZWZ1bmRfbm89"},
+                  {"json_string": "/out_refund_no"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnJlZHVjZW1vbmV5PQ=="},
+                  {"json_string": "/reducemoney"},
+                  {"literal": "JnJlZnVuZF9ubz0="},
+                  {"json_string": "/refund_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-cr-success",
+                "refund_id": "test-refund-cr-success",
+                "upstream_refund_id": "R68791162386656248470",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "pending",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_refund/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-rejected",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzZhYTg0MjQ0ZmRiMTExZWFhNmFmN2ExNzVjNjU4MzNiIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU2NTc2MjAifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-cr-rejected",
+                "upstream_id": "20260102110405657620",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/6aa84244fdb111eaa6af7a175c65833b",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-rejected",
+            "json": {"refund_result": "failed"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-cr-rejected",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+            "body": "eyJjb2RlIjotMSwibXNnIjoiXHU5MDAwXHU2YjNlXHU1OTMxXHU4ZDI1In0="
+          },
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "refund_failed"}
+        }
+      ]
+    },
+    {
+      "name": "create_refund/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-timeout",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcL2I4YzhmMjYzYWNkMWIxYmM1ZDZkNTI3Y2IzM2U2NjY1IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUyNjEwNTMifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-cr-timeout",
+                "upstream_id": "20260102110405261053",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/b8c8f263acd1b1bc5d6d527cb33e6665",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-timeout",
+            "json": {"api_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-cr-timeout",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "create_refund/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-signature-error",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcL2RkYTJjM2JkOWI0MjRkYmU4Y2VmMTE1OWY2YTc1NTRiIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUwMjQ4OTcifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-cr-signature-error",
+                "upstream_id": "20260102110405024897",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/dda2c3bd9b424dbe8cef1159f6a7554b",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-cr-signature-error",
+            "json": {"response_invalid_signature": true}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-cr-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-cr-signature-error",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtb25leSI6IjEuMDAiLCJtc2ciOiJzdWNjZXNzIiwib3V0X3JlZnVuZF9ubyI6InRlc3QtcmVmdW5kLWNyLXNpZ25hdHVyZS1lcnJvciIsIm91dF90cmFkZV9ubyI6InRlc3QtZXBheS1jci1zaWduYXR1cmUtZXJyb3IiLCJyZWR1Y2Vtb25leSI6IjEuMDAiLCJyZWZ1bmRfbm8iOiJSNzcyODU5MTMxNjAyMDIyMzIzMjYiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUwMjQ4OTcifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1vbmV5PQ=="},
+                  {"json_string": "/money"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF9yZWZ1bmRfbm89"},
+                  {"json_string": "/out_refund_no"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnJlZHVjZW1vbmV5PQ=="},
+                  {"json_string": "/reducemoney"},
+                  {"literal": "JnJlZnVuZF9ubz0="},
+                  {"json_string": "/refund_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ],
+                "defect": "wrong-message"
+              }
+            ]
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzQyYTRlYWY2NjllZmYxYjNiODk3ZTdlOGY5NTFjMDk5IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUzNjgxNjQifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qr-success",
+                "upstream_id": "20260102110405368164",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/42a4eaf669eff1b3b897e7e8f951c099",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-success",
+            "json": {"refund_result": "success"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-success",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtb25leSI6IjEuMDAiLCJtc2ciOiJzdWNjZXNzIiwib3V0X3JlZnVuZF9ubyI6InRlc3QtcmVmdW5kLXFyLXN1Y2Nlc3MiLCJvdXRfdHJhZGVfbm8iOiJ0ZXN0LWVwYXktcXItc3VjY2VzcyIsInJlZHVjZW1vbmV5IjoiMS4wMCIsInJlZnVuZF9ubyI6IlI1NTQ4OTgwMzQzNDE4NDcyNDk2OSIsInNpZ24iOiJ7e3Nsb3Q6MDpqc29ufX0iLCJzaWduX3R5cGUiOiJSU0EiLCJ0aW1lc3RhbXAiOiIxNzY3MzIzMDQ1IiwidHJhZGVfbm8iOiIyMDI2MDEwMjExMDQwNTM2ODE2NCJ9"
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1vbmV5PQ=="},
+                  {"json_string": "/money"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF9yZWZ1bmRfbm89"},
+                  {"json_string": "/out_refund_no"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnJlZHVjZW1vbmV5PQ=="},
+                  {"json_string": "/reducemoney"},
+                  {"literal": "JnJlZnVuZF9ubz0="},
+                  {"json_string": "/refund_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-qr-success",
+                "refund_id": "test-refund-qr-success",
+                "upstream_refund_id": "R55489803434184724969",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "pending",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-success",
+            "json": {"refund_sequence": ["success"]}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-success",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_success",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-qr-success",
+                "refund_id": "test-refund-qr-success",
+                "upstream_refund_id": "R55489803434184724969",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {"method": "PUT", "path": "/__test/scenarios/epay2-demo/test-epay-qr-rejected", "json": {}}
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-rejected",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_rejected",
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "upstream_refused"}
+        }
+      ]
+    },
+    {
+      "name": "query_refund/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-timeout",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzU2MmQ3ZGNiYmNlMTg3YzcwNzk3MjZlOTM1OTkyMDAxIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU5NzU0MTgifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qr-timeout",
+                "upstream_id": "20260102110405975418",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/562d7dcbbce187c7079726e935992001",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-timeout",
+            "json": {"refund_result": "success"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-timeout",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtb25leSI6IjEuMDAiLCJtc2ciOiJzdWNjZXNzIiwib3V0X3JlZnVuZF9ubyI6InRlc3QtcmVmdW5kLXFyLXRpbWVvdXQiLCJvdXRfdHJhZGVfbm8iOiJ0ZXN0LWVwYXktcXItdGltZW91dCIsInJlZHVjZW1vbmV5IjoiMS4wMCIsInJlZnVuZF9ubyI6IlI1NDE2MDU1MDg0NjEzMTc2ODc0NiIsInNpZ24iOiJ7e3Nsb3Q6MDpqc29ufX0iLCJzaWduX3R5cGUiOiJSU0EiLCJ0aW1lc3RhbXAiOiIxNzY3MzIzMDQ1IiwidHJhZGVfbm8iOiIyMDI2MDEwMjExMDQwNTk3NTQxOCJ9"
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1vbmV5PQ=="},
+                  {"json_string": "/money"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF9yZWZ1bmRfbm89"},
+                  {"json_string": "/out_refund_no"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnJlZHVjZW1vbmV5PQ=="},
+                  {"json_string": "/reducemoney"},
+                  {"literal": "JnJlZnVuZF9ubz0="},
+                  {"json_string": "/refund_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-qr-timeout",
+                "refund_id": "test-refund-qr-timeout",
+                "upstream_refund_id": "R54160550846131768746",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "pending",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-timeout",
+            "json": {"api_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-timeout",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "query_refund/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-signature-error",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzU2YWYyOGYxYzUxN2Q2YWFlZWMxNTQ3ODE1YmY3ODc5IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUxNDcwMzcifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qr-signature-error",
+                "upstream_id": "20260102110405147037",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/56af28f1c517d6aaeec1547815bf7879",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-signature-error",
+            "json": {"refund_result": "success"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-signature-error",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtb25leSI6IjEuMDAiLCJtc2ciOiJzdWNjZXNzIiwib3V0X3JlZnVuZF9ubyI6InRlc3QtcmVmdW5kLXFyLXNpZ25hdHVyZS1lcnJvciIsIm91dF90cmFkZV9ubyI6InRlc3QtZXBheS1xci1zaWduYXR1cmUtZXJyb3IiLCJyZWR1Y2Vtb25leSI6IjEuMDAiLCJyZWZ1bmRfbm8iOiJSOTE0OTEzNDMyMzI3ODMzNDE1MDQiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUxNDcwMzcifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1vbmV5PQ=="},
+                  {"json_string": "/money"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF9yZWZ1bmRfbm89"},
+                  {"json_string": "/out_refund_no"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnJlZHVjZW1vbmV5PQ=="},
+                  {"json_string": "/reducemoney"},
+                  {"literal": "JnJlZnVuZF9ubz0="},
+                  {"json_string": "/refund_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-qr-signature-error",
+                "refund_id": "test-refund-qr-signature-error",
+                "upstream_refund_id": "R91491343232783341504",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "pending",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-signature-error",
+            "json": {"response_invalid_signature": true}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-signature-error",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_signature_error",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/amount_mismatch",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-amount-mismatch",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-amount-mismatch",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzVhMDVhNjZkMmY0MmQ2MzdmMDA1YjZkNGZmOGE0OTMyIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU3NTI2MTAifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qr-amount-mismatch",
+                "upstream_id": "20260102110405752610",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/5a05a66d2f42d637f005b6d4ff8a4932",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-amount-mismatch",
+            "json": {"refund_result": "success"}
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-amount-mismatch",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-amount-mismatch",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtb25leSI6IjEuMDAiLCJtc2ciOiJzdWNjZXNzIiwib3V0X3JlZnVuZF9ubyI6InRlc3QtcmVmdW5kLXFyLWFtb3VudC1taXNtYXRjaCIsIm91dF90cmFkZV9ubyI6InRlc3QtZXBheS1xci1hbW91bnQtbWlzbWF0Y2giLCJyZWR1Y2Vtb25leSI6IjEuMDAiLCJyZWZ1bmRfbm8iOiJSOTI2Mzg3NTgxMDM2OTM3MzU2NjgiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU3NTI2MTAifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1vbmV5PQ=="},
+                  {"json_string": "/money"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "Jm91dF9yZWZ1bmRfbm89"},
+                  {"json_string": "/out_refund_no"},
+                  {"literal": "Jm91dF90cmFkZV9ubz0="},
+                  {"json_string": "/out_trade_no"},
+                  {"literal": "JnJlZHVjZW1vbmV5PQ=="},
+                  {"json_string": "/reducemoney"},
+                  {"literal": "JnJlZnVuZF9ubz0="},
+                  {"json_string": "/refund_no"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-qr-amount-mismatch",
+                "refund_id": "test-refund-qr-amount-mismatch",
+                "upstream_refund_id": "R92638758103693735668",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "pending",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-amount-mismatch",
+            "json": {}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-amount-mismatch",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-amount-mismatch",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "101", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_amount_mismatch",
+          "expect": {"category": "unknown", "requests": 1, "responses": 1, "code": "amount_mismatch"}
+        }
+      ]
+    },
+    {
+      "name": "route_callback/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-route-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": false}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-route-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzU4YWJjYjFlMmY4MGZmYTdhMDYyNTg1NDg4MTVmMzkzIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU2NDg5OTcifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-route-success",
+                "upstream_id": "20260102110405648997",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/58abcb1e2f80ffa7a06258548815f393",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "route_callback_success",
+            "ack": {"status": 200, "content_type": "text/plain", "body": "success"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "test-epay-route-success",
+                  "wire_id": "test-epay-route-success",
+                  "reference": "20260102110405648997"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "route_callback/malformed",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-route-malformed",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": false, "content_missing_order_id": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-route-malformed",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzc4YjFlYTRiMDM4ODkzMGU4ODliNzdjZmU2Mjg2YTA5IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUwNTYwNDcifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-route-malformed",
+                "upstream_id": "20260102110405056047",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/78b1ea4b0388930e889b77cfe6286a09",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "route_callback_malformed",
+            "ack": {"status": 200, "content_type": "text/plain", "body": "success"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "not_sent",
+            "requests": 0,
+            "responses": 0,
+            "code": "plugin_error",
+            "diagnostic": "malformed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-verify-success",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": false}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-verify-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcL2M0YzBkMGQ0MjIzY2Y4NGE0NGIyYTgxOTkwMGYwNTY2IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUwMzIxNDEifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-verify-success",
+                "upstream_id": "20260102110405032141",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/c4c0d0d4223cf84a44b2a819900f0566",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "verify_callback_success",
+            "ack": {"status": 200, "content_type": "text/plain", "body": "success"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "test-epay-verify-success",
+                  "wire_id": "test-epay-verify-success",
+                  "reference": "20260102110405032141"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "test-epay-verify-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "events": [
+                {
+                  "event_id": "20260102110405032141",
+                  "body": {
+                    "payment": {
+                      "order_id": "test-epay-verify-success",
+                      "upstream_id": "20260102110405032141",
+                      "references": [],
+                      "money": {"amount": "300", "currency": "CNY"},
+                      "status": "paid",
+                      "binding": "order-id",
+                      "movements": [],
+                      "facts": [],
+                      "paid_at": "2026-01-02T03:04:05Z"
+                    }
+                  }
+                }
+              ],
+              "ack": {"status": 200, "content_type": "text/plain", "body": "success"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-verify-signature-error",
+            "json": {"pay_instruction": "qrcode", "callback_disabled": false, "callback_invalid_signature": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "test-epay-verify-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": {
+            "wire": {
+              "status": 200,
+              "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+              "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcLzE5MTFlOTY3MDZmMmZlNzBkZGIxOGE5MzExNzYyZDRiIiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDU2ODUyMDUifQ=="
+            },
+            "slots": [
+              {
+                "at": {"json": "/sign"},
+                "op": "rsa-sign",
+                "algorithm": "rsa-pkcs1-sha256",
+                "encoding": "base64",
+                "credential": "epay_public_keys",
+                "key_id": "primary",
+                "parts_from": [
+                  {"literal": "Y29kZT0="},
+                  {"json": "/code"},
+                  {"literal": "Jm1zZz0="},
+                  {"json_string": "/msg"},
+                  {"literal": "JnBheV9pbmZvPQ=="},
+                  {"json_string": "/pay_info"},
+                  {"literal": "JnBheV90eXBlPQ=="},
+                  {"json_string": "/pay_type"},
+                  {"literal": "JnRpbWVzdGFtcD0="},
+                  {"json_string": "/timestamp"},
+                  {"literal": "JnRyYWRlX25vPQ=="},
+                  {"json_string": "/trade_no"}
+                ]
+              }
+            ]
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-verify-signature-error",
+                "upstream_id": "20260102110405685205",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "reference",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/1911e96706f2fe70ddb18a9311762d4b",
+                  "fields": []
+                }
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/pay_info"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "verify_callback_signature_error",
+            "ack": {"status": 200, "content_type": "text/plain", "body": "success"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "test-epay-verify-signature-error",
+                  "wire_id": "test-epay-verify-signature-error",
+                  "reference": "20260102110405685205"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "test-epay-verify-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            }
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 0,
+            "responses": 0,
+            "code": "callback_invalid",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    }
+  ]
+}

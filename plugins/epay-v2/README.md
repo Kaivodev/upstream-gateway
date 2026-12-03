@@ -1,4 +1,4 @@
-Draft: no fixtures, not registrable
+# EPay V2
 
 ## Protocol summary
 
@@ -28,7 +28,7 @@ For a signed payment query, “none” covers absent, null and zero `refundmoney
 
 For a partial refund, standard 4.8 represents the two final movements under `unknown`. The host's `check_status` requires final movements on a `paid` result to net to the order amount. Subtracting a partial refund leaves a smaller net charge.
 
-Every POST adds `pid`, a ten-digit Unix-seconds `timestamp`, `sign_type=RSA` and `sign`. Sort the decoded field names by byte order, omit `sign`, `sign_type` and empty values, then join the raw UTF-8 `name=value` pairs with a single `&` between pairs. The host signs these bytes using SHA-256 and RSA PKCS#1 v1.5. The standard padded Base64 signature goes in `sign` before the plugin form-encodes the complete body.
+Every POST adds `pid`, a ten-digit Unix-seconds `timestamp`, `sign_type=RSA` and `sign`. Sort the decoded field names by byte order, omit `sign`, `sign_type` and empty values, then join the raw UTF-8 `name=value` pairs with a single `&` between pairs. The plugin rejects a raw `&` in the callback URL before signing with `callback_url_invalid`. A value may contain `=` because each pair splits at its first `=`. API create sends `notify_url` and omits `return_url`. The host signs these bytes using SHA-256 and RSA PKCS#1 v1.5. The standard padded Base64 signature goes in `sign` before the plugin form-encodes the complete body.
 
 An HTTP 200 success has numeric `code: 0`. Its signature covers all top-level members under the same rules, including new member names. Nulls are omitted, strings contribute decoded UTF-8 and integers retain their exact decimal spelling, including zero. Objects, arrays and booleans cannot be verified as field values. Verification requires canonical standard Base64 and an RSA signature from the approved public key set. Messages carry no key ID. A signed response timestamp must be within 300 seconds of the supplied clock in either direction.
 
@@ -92,7 +92,7 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 | --- | --- | --- |
 | Request canonical string | backend | Kaivo IAM `normalizeEpay` sorts decoded names by bytes, drops `sign`, `sign_type` and empty values, and joins raw pairs with `&`. |
 | Request signature and Base64 | backend | Kaivo IAM `verifyV2` uses RSA PKCS#1 v1.5 with SHA-256 and canonical padded standard Base64. Form encoding follows signing. |
-| Delimiters in values | unmeasured | The simulator signs the raw value of a callback URL containing `&`. Kaivo IAM restricts delimiters. The configured product name excludes `&` and `=`. |
+| Delimiters in values | backend | Kaivo IAM rejects a raw `&`. The plugin checks the callback URL before signing. The simulator accepts that character. The configured product name excludes both `&` and `=`. |
 | Success envelope | backend | The merchant-side EPay gateway supplies `code`, `msg`, `timestamp`, `sign_type` and `sign`. The plugin requires HTTP 200 and integer code 0 for a successful reply. |
 | Response signing members | simulator convention | Every top-level scalar member participates, including unknown names. The canonical string omits nulls, empty strings and the two signature fields. Objects, arrays and booleans fail verification. |
 | Response number spelling | simulator convention | Signed integers contribute their original decimal token, including zero and integers outside the signed 64-bit range. Strings contribute decoded UTF-8. |
@@ -114,6 +114,7 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 | Refund `reducemoney` | recalled | Merchant deduction. It participates in the signature when present and supplies neither the refund amount nor the order total. |
 | Refund `status` | recalled | Query values 0, 1 and 2 mean processing, succeeded and failed. Other values yield unknown. Create acknowledges submission as pending. |
 | Refund `addtime` | recalled | Refund creation time. A success timestamp remains absent. |
+| Notification signing field set | simulator convention | `notifyEPay2` appends `pid`, `trade_no`, `out_trade_no`, `api_trade_no`, `type`, `trade_status`, `addtime`, `endtime`, `name`, `money`, `param`, `buyer` and `timestamp`. Only nonempty values in this list enter the canonical string. The `sign` and `sign_type` fields are appended separately. The rows below identify the recalled business meanings. |
 | Notification transport | recalled | Signed payment GET. Refund outcomes require an active query. |
 | Notification `pid`, `out_trade_no`, `trade_no` | recalled | Require merchant and order identity, bind the routed subject and match a known upstream number. The transaction number supplies the event ID. |
 | Notification `trade_status` | recalled | Only `TRADE_SUCCESS` produces a paid event. |
@@ -129,19 +130,37 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 
 ## Required scenarios
 
-**phase two: fixtures pending** The following tables describe recording targets. A normal setup uses an empty scenario override. Test-mode account and order overrides replace the whole scenario, with the order taking precedence. Changing a scenario resets its query sequence. A phase-two input variation below identifies a case for which EPay V2 has no dedicated simulator switch.
+The trade package includes 51 recorded fixtures (25 required cases and 26 setup operations). The verification package includes 10 recorded lookups. Each scenario override is a whole-object PUT to `/__test/scenarios/epay2-demo/<wire-order-id>`. The identity mapping uses the synthetic order ID verbatim. “Both” applies separately to trade and verify. See the recording instructions for the frozen clock, order setup and reproduction commands. [Recording instructions](record/README.md)
 
-| Role and operation | Standard 4.13 item 10 cases | Simulator switch or setup |
-| --- | --- | --- |
-| Trade `create_payment` | success, rejected, timeout, signature_error | Normal create with `pay_instruction=jump` or `qrcode`. Use `create_fault=reject`, `create_fault=timeout`, or `response_invalid_signature=true` for the other cases. |
-| Trade and verify `query_payment` (each role) | success, rejected, timeout, signature_error, amount_mismatch | Query an existing order. Use `query_not_found=true` for `Rejected("upstream_refused")` regardless of `msg`, `api_fault=timeout`, `response_invalid_signature=true` and `query_amount` in minor units. |
-| Trade `close_payment` | success, rejected, timeout | Close an unpaid order for success. For rejection, close a paid order (`订单已支付`) or a missing order (`订单不存在`). Also try `api_fault=timeout` and `response_invalid_signature=true`. |
-| Trade `create_refund` | success, rejected, timeout, signature_error | Refund a paid order with `refund_result=success`. With `refund_result=failed`, the simulator returns `退款失败` and records no refund. Refunding an unpaid order (`订单未支付`) or requesting more than the refundable amount (`退款金额超过可退金额`) also yields a rejection. For timeout use `refund_result=unknown` with `api_fault=timeout`. For a bad signature use `response_invalid_signature=true` on a success reply. |
-| Trade and verify `query_refund` (each role) | success, rejected, timeout, signature_error, amount_mismatch | Query an existing refund. Query a missing refund number for `Rejected("upstream_refused")` regardless of `msg`, set `api_fault=timeout`, or set `response_invalid_signature=true`. For amount mismatch, query an existing refund with a different positive expected amount within the same total. EPay V2 has no refund-amount override. |
-| Trade `route_callback` | success, malformed | Route a normal payment notification. For malformed routing, use a captured query with a missing or duplicate `out_trade_no`. There is no malformed-callback switch. |
-| Trade `verify_callback` | success, signature_error | Pay the order and verify the GET. Repeat with `callback_invalid_signature=true`. Use `callback_amount` for host amount-mismatch coverage. |
+| Role | Scenario | Recorded category / code (diagnostic) | Simulator switch or action |
+| --- | --- | --- | --- |
+| Trade | `create_payment/success` | completed | Create a new order with `pay_instruction=qrcode` and `api_method=jump`. |
+| Trade | `create_payment/rejected` | rejected / upstream_refused | Set `create_fault=reject` before create. |
+| Trade | `create_payment/timeout` | unknown / transport_response | Set `create_fault=disconnect` before create. |
+| Trade | `create_payment/signature_error` | unknown / upstream_unknown (signature_error) | Set `response_invalid_signature=true` before create. |
+| Both | `query_payment/success` | completed | Create an unpaid order, then PUT `{}` and query it. |
+| Both | `query_payment/rejected` | rejected / upstream_refused | Set `query_not_found=true` on an existing order. |
+| Both | `query_payment/timeout` | unknown / transport_response | Set `api_fault=disconnect` on an existing order. |
+| Both | `query_payment/signature_error` | unknown / upstream_unknown (signature_error) | Set `response_invalid_signature=true` on an existing order. |
+| Both | `query_payment/amount_mismatch` | unknown / amount_mismatch | Set `query_amount=301` and query an order for 300 CNY minor units. |
+| Trade | `close_payment/success` | completed | PUT `{}` and close an unpaid order. |
+| Trade | `close_payment/rejected` | rejected / order_paid | Pay via POST to the cashier URL in `/pay_info`, then PUT `{}` and close the paid order. |
+| Trade | `close_payment/timeout` | unknown / transport_response | Set `api_fault=disconnect` on an unpaid order before close. |
+| Trade | `create_refund/success` | completed | Pay the order, then set `refund_result=success` and refund 100 minor units. |
+| Trade | `create_refund/rejected` | rejected / refund_failed | Set `refund_result=failed` on a paid order. |
+| Trade | `create_refund/timeout` | unknown / transport_response | Set `api_fault=disconnect` on a paid order before refund. |
+| Trade | `create_refund/signature_error` | unknown / upstream_unknown (signature_error) | Set `response_invalid_signature=true` on a paid order before refund. |
+| Both | `query_refund/success` | completed | Query a recorded refund with `refund_sequence=["success"]`. |
+| Both | `query_refund/rejected` | rejected / upstream_refused | PUT `{}` and query a synthetic refund ID that was never created. |
+| Both | `query_refund/timeout` | unknown / transport_response | Set `api_fault=disconnect` on the existing refund’s order. |
+| Both | `query_refund/signature_error` | unknown / upstream_unknown (signature_error) | Set `response_invalid_signature=true` on the existing refund’s order. |
+| Both | `query_refund/amount_mismatch` | unknown / amount_mismatch | PUT `{}` and query a 100-minor-unit refund with an expected amount of 101. |
+| Trade | `route_callback/success` | completed | Enable delivery with `callback_disabled=false`, pay via cashier POST and route the signed GET. |
+| Trade | `route_callback/malformed` | not_sent / plugin_error (malformed) | Set `callback_disabled=false` and `content_missing_order_id=true` before paying. The simulator omits `out_trade_no` before signing the GET. |
+| Trade | `verify_callback/success` | completed | With `callback_disabled=false`, pay, wait for the GET, route it and verify it against the same order. |
+| Trade | `verify_callback/signature_error` | rejected / callback_invalid (signature_error) | Set `callback_invalid_signature=true` before paying. Route the GET and verify it against the same order. |
 
-| Additional coverage | Simulator control or input variation | Observation |
+| Other protocol cases | Simulator control or input variation | Observation |
 | --- | --- | --- |
 | Timeout, disconnect, truncated JSON and server error across all HTTP operations | `create_fault` on new create, `api_fault` on query, close, refund and refundquery. Each supports `timeout`, `disconnect`, `malformed` and `server_error`. Set `fault_delay_ms` above the client timeout. | A request may already have taken effect. No retry occurs inside the plugin. |
 | Lost create and pre-dispatch failure | Set test account `next-create` to `create_fault=lost` and query the new order. Pause the test listener and use a fresh connection for the pre-dispatch case. | A strict unsigned refusal on the follow-up query yields `Rejected("upstream_refused")` even for `订单不存在`. The original create outcome remains unresolved. Connection refusal before dispatch is a host outcome. |
@@ -165,7 +184,7 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 - EPay V2 never signs error responses or supplies a machine code for a specific refusal. Close payment and create refund therefore rely on TLS alone and the verbatim simulator messages listed in the protocol summary. Other wording, including a duplicate refund number, leaves dispatch unknown. Query the original order or refund number to resolve it. A refused query leaves absence or failure unconfirmed.
 - Notifications have no ±300-second freshness window. The upstream resends the same signed notification, and replay for the same bound order is idempotent because it only triggers a query.
 - Close, create and refund replies can omit `pid`. These synchronous replies arrive over TLS in production and are bound to our order number where the protocol returns it. Create payment can also omit `out_trade_no`. The host grades its binding from the available evidence. Payment queries and notifications require `pid`, and every supplied PID must match.
-- Raw signing delimiters do not preserve every field boundary when values contain delimiters. The fixed product-name restriction addresses that input. Upstream acceptance of delimiters in other fields is unmeasured.
+- Raw signing delimiters do not preserve every field boundary when values contain delimiters. The plugin restricts product names and rejects a raw `&` in `notify_url`. Upstream acceptance of these characters remains unmeasured.
 - The simulator limits methods to `web` and `jump`, calls its redirect type `jump` and can return `urlscheme`. The manifest declares QR and redirect instructions. The simulator accepts identifiers up to 100 bytes, while the manifest limits them to 64.
 - The simulator supports an account-specific time zone. This family interprets business timestamps at fixed UTC+08:00. The simulator's two-hour cashier lifetime supplies no signed expiry in the create response.
-- SDK gaps: none remaining. The gaps reported during phase one (strict `encoding` codecs, `json::Value` member iteration and typed accessors, `json::quote`, `form::single`/`all`/`set`, `pluginctl build` without fixtures, and verification against an `rsa-public-set` without a key ID) were filled in gateway commit `c9daf15`, and this family uses those SDK and host versions. Host-backed rotation and component replay await phase two.
+- The recorded cases use the primary upstream signer. Secondary-key rotation has protocol unit coverage.

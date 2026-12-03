@@ -1,0 +1,32 @@
+{
+  "wire": {
+    "method": "GET",
+    "path_suffix": "",
+    "raw_query": "YWRkdGltZT0yMDI2LTAxLTAyKzExJTNBMDQlM0EwNSZhcGlfdHJhZGVfbm89U0lNMjAyNjAxMDIxMTA0MDU2ODUyMDUmYnV5ZXI9dGVzdC1idXllciZlbmR0aW1lPTIwMjYtMDEtMDIrMTElM0EwNCUzQTA1Jm1vbmV5PTMuMDAmbmFtZT1UZXN0K0VQYXkraXRlbSZvdXRfdHJhZGVfbm89dGVzdC1lcGF5LXZlcmlmeS1zaWduYXR1cmUtZXJyb3ImcGFyYW09JnBpZD17e2lkZW50aXR5OnBpZH19JnNpZ249e3tzbG90OjA6cXVlcnl9fSZzaWduX3R5cGU9UlNBJnRpbWVzdGFtcD0xNzY3MzIzMDQ1JnRyYWRlX25vPTIwMjYwMTAyMTEwNDA1Njg1MjA1JnRyYWRlX3N0YXR1cz1UUkFERV9TVUNDRVNTJnR5cGU9d3hwYXk=",
+    "headers": {"accept-encoding": ["gzip"], "user-agent": ["Go-http-client/1.1"]},
+    "body": ""
+  },
+  "slots": [
+    {
+      "at": {"form": "sign", "query": true},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "epay_public_keys",
+      "key_id": "primary",
+      "parts_from": [
+        {
+          "fields": {
+            "source": "query",
+            "exclude": ["sign", "sign_type"],
+            "separator": "&",
+            "sort": true,
+            "omit_empty": true
+          }
+        }
+      ],
+      "defect": "wrong-message"
+    }
+  ],
+  "buyer_fields": [{"at": {"form": "buyer", "query": true}, "generator": "text"}]
+}

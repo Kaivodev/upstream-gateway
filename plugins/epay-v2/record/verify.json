@@ -1,0 +1,344 @@
+{
+  "version": 1,
+  "role": "verify",
+  "account": "epay2-demo",
+  "endpoints": {"api": "sim"},
+  "credentials": {
+    "query_private_key": {"sim": "generated_query_private_key_pem"},
+    "epay_public_keys": {"sim_set": {"primary": "upstream_public_key_pem", "secondary": "upstream_secondary_public_key_pem"}}
+  },
+  "credential_specs": {"epay_public_keys": {"ids": ["primary", "secondary"]}},
+  "config": {"gateway": "https://epay.example.com"},
+  "public_identities": {"pid": {"expected": "1002", "config": "pid"}, "style": {"expected": "epay-v2"}},
+  "shapes": {
+    "query_payment_success": "shapes/query_payment_success.json",
+    "query_payment_rejected": "shapes/query_payment_rejected.json",
+    "query_payment_signature_error": "shapes/query_payment_signature_error.json",
+    "query_payment_amount_mismatch": "shapes/query_payment_amount_mismatch.json",
+    "query_refund_success": "shapes/query_refund_success.json",
+    "query_refund_rejected": "shapes/query_refund_rejected.json",
+    "query_refund_signature_error": "shapes/query_refund_signature_error.json",
+    "query_refund_amount_mismatch": "shapes/query_refund_amount_mismatch.json"
+  },
+  "scenarios": [
+    {
+      "name": "query_payment/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {"method": "PUT", "path": "/__test/scenarios/epay2-demo/test-epay-qp-success", "json": {}}
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-success",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_success",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-success",
+                "upstream_id": "20260102110405952481",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-rejected",
+            "json": {"query_not_found": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-rejected",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_rejected",
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "upstream_refused"}
+        }
+      ]
+    },
+    {
+      "name": "query_payment/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-timeout",
+            "json": {"api_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-timeout",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "query_payment/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-signature-error",
+            "json": {"response_invalid_signature": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-signature-error",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_signature_error",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/amount_mismatch",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qp-amount-mismatch",
+            "json": {"query_amount": 301}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-amount-mismatch",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_amount_mismatch",
+          "expect": {"category": "unknown", "requests": 1, "responses": 1, "code": "amount_mismatch"}
+        }
+      ]
+    },
+    {
+      "name": "query_refund/success",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-success",
+            "json": {"refund_sequence": ["success"]}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-success",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-success",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_success",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "test-epay-qr-success",
+                "refund_id": "test-refund-qr-success",
+                "upstream_refund_id": "R55489803434184724969",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "100", "currency": "CNY"},
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/rejected",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {"method": "PUT", "path": "/__test/scenarios/epay2-demo/test-epay-qr-rejected", "json": {}}
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-rejected",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-rejected",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_rejected",
+          "expect": {"category": "rejected", "requests": 1, "responses": 1, "code": "upstream_refused"}
+        }
+      ]
+    },
+    {
+      "name": "query_refund/timeout",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-timeout",
+            "json": {"api_fault": "disconnect"}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-timeout",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-timeout",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "expect": {"category": "unknown", "requests": 1, "responses": 0, "code": "transport_response"}
+        }
+      ]
+    },
+    {
+      "name": "query_refund/signature_error",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-signature-error",
+            "json": {"response_invalid_signature": true}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-signature-error",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-signature-error",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "100", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_signature_error",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/amount_mismatch",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/epay2-demo/test-epay-qr-amount-mismatch",
+            "json": {}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "test-epay-qr-amount-mismatch",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2026-01-02T03:04:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "test-refund-qr-amount-mismatch",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "101", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_amount_mismatch",
+          "expect": {"category": "unknown", "requests": 1, "responses": 1, "code": "amount_mismatch"}
+        }
+      ]
+    }
+  ]
+}

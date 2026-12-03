@@ -38,6 +38,16 @@ fn route(query: &str) -> Result<callback::Route, &'static str> {
 }
 
 #[test]
+fn signs_nonempty_notification_buyer_and_param() {
+    let query = QUERY.replace("param=&buyer=", "param=test-param&buyer=test-buyer");
+    let message = MESSAGE
+        .replace("&endtime=", "&buyer=test-buyer&endtime=")
+        .replace("&pid=", "&param=test-param&pid=");
+    assert!(verify(&query, &message, subject(&order())).is_ok());
+    assert!(verify(QUERY, MESSAGE, subject(&order())).is_ok());
+}
+
+#[test]
 fn routes_one_order_and_verifies_only_protocol_fields_even_on_old_retries() {
     let r = route(QUERY).unwrap();
     assert_eq!((r.wire_id.as_str(), r.reference.as_str()), (ORDER, TXN));

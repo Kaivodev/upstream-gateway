@@ -5,6 +5,7 @@ use kaivo_upstream_sdk::{
     types::{Order, Payment},
 };
 
+// upstream-sim notifyEPay2 appends these fields, including empty values, to the original query.
 const SIGNED: &[&str] = &[
     "pid",
     "trade_no",
@@ -150,4 +151,15 @@ pub fn verify(
         },
         ack: "success",
     })
+}
+
+#[cfg(test)]
+#[test]
+fn signed_names_match_epay2_notification() {
+    let mut names = SIGNED.to_vec();
+    names.sort_unstable();
+    assert_eq!(
+        names.join(","),
+        "addtime,api_trade_no,buyer,endtime,money,name,out_trade_no,param,pid,timestamp,trade_no,trade_status,type"
+    );
 }

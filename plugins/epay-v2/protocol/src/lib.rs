@@ -93,6 +93,9 @@ fn create_fields(config: &Config, input: &Create<'_>) -> Result<Values, Failure>
         .callback_url
         .filter(|s| !s.is_empty())
         .ok_or_else(|| Failure::Failed("callback_url_required".into()))?;
+    if url.contains('&') {
+        return Err(Failure::Failed("callback_url_invalid".into()));
+    }
     let mut fields = order_fields(input.order);
     put(&mut fields, "type", input.method);
     put(&mut fields, "method", api_method);

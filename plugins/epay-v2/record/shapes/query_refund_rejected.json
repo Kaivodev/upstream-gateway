@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+  "body": "eyJjb2RlIjotMSwibXNnIjoiXHU5MDAwXHU2YjNlXHU1MzU1XHU0ZTBkXHU1YjU4XHU1NzI4In0="
+}

@@ -11,7 +11,7 @@ const REFUND: &str = "0000000000000002";
 const TXN: &str = "T0000000000000001";
 const PID: &str = "2088000000000001";
 const SIG: &str = "ZmFrZS1zaWduYXR1cmU=";
-const URL: &str = "https://merchant.example/cb?x=1&y=2";
+const URL: &str = "https://merchant.example/cb?tag=a=b";
 
 struct Fake {
     key: &'static str,
@@ -162,8 +162,8 @@ fn signs_and_sends_exact_form_for_each_operation_and_role() {
         result::attribute("buyer.ip", "::1"),
         result::attribute("buyer.device", "mobile"),
     ];
-    let unsigned = "clientip=::1&device=mobile&method=web&money=2.50&name=Demo tea&notify_url=https://merchant.example/cb?x=1&y=2&out_trade_no=0000000000000001&pid=2088000000000001&timestamp=1700000000&type=alipay";
-    let body = "clientip=%3A%3A1&device=mobile&method=web&money=2.50&name=Demo+tea&notify_url=https%3A%2F%2Fmerchant.example%2Fcb%3Fx%3D1%26y%3D2&out_trade_no=0000000000000001&pid=2088000000000001&sign=ZmFrZS1zaWduYXR1cmU%3D&sign_type=RSA&timestamp=1700000000&type=alipay";
+    let unsigned = "clientip=::1&device=mobile&method=web&money=2.50&name=Demo tea&notify_url=https://merchant.example/cb?tag=a=b&out_trade_no=0000000000000001&pid=2088000000000001&timestamp=1700000000&type=alipay";
+    let body = "clientip=%3A%3A1&device=mobile&method=web&money=2.50&name=Demo+tea&notify_url=https%3A%2F%2Fmerchant.example%2Fcb%3Ftag%3Da%3Db&out_trade_no=0000000000000001&pid=2088000000000001&sign=ZmFrZS1zaWduYXR1cmU%3D&sign_type=RSA&timestamp=1700000000&type=alipay";
     assert_request(
         api(unsigned, false).create_payment(create(&o, &attrs), &[]),
         "/api/pay/create",
@@ -201,6 +201,18 @@ fn signs_and_sends_exact_form_for_each_operation_and_role() {
     assert_request(api("money=1.25&out_refund_no=0000000000000002&out_trade_no=0000000000000001&pid=2088000000000001&timestamp=1700000000",false)
         .create_refund(refund(&o,&m),&[]),"/api/pay/refund",
         "money=1.25&out_refund_no=0000000000000002&out_trade_no=0000000000000001&pid=2088000000000001&sign=ZmFrZS1zaWduYXR1cmU%3D&sign_type=RSA&timestamp=1700000000");
+}
+
+#[test]
+fn rejects_ambiguous_callback_url_before_signing() {
+    let o = order();
+    let attrs = [result::attribute("buyer.ip", "127.0.0.1")];
+    let mut c = create(&o, &attrs);
+    c.callback_url = Some("https://merchant.example/cb?first=1&second=2");
+    is_failed(
+        api("", false).create_payment(c, &[]),
+        "callback_url_invalid",
+    );
 }
 
 #[test]

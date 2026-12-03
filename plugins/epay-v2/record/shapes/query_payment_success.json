@@ -1,0 +1,46 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {"cache-control": ["no-store"], "content-type": ["application/json; charset=utf-8"], "x-content-type-options": ["nosniff"]},
+    "body": "eyJhZGR0aW1lIjoiMjAyNi0wMS0wMiAxMTowNDowNSIsImFwaV90cmFkZV9ubyI6bnVsbCwiYnV5ZXIiOm51bGwsImNsaWVudGlwIjoiMTI3LjAuMC4yIiwiY29kZSI6MCwiZW5kdGltZSI6bnVsbCwibW9uZXkiOiIzLjAwIiwibXNnIjoic3VjY2VzcyIsIm5hbWUiOiJUZXN0IEVQYXkgaXRlbSIsIm91dF90cmFkZV9ubyI6InRlc3QtZXBheS1xcC1zdWNjZXNzIiwicGFyYW0iOiIiLCJwaWQiOjEwMDIsInJlZnVuZG1vbmV5IjoiMC4wMCIsInNpZ24iOiJ7e3Nsb3Q6MDpqc29ufX0iLCJzaWduX3R5cGUiOiJSU0EiLCJzdGF0dXMiOjAsInRpbWVzdGFtcCI6IjE3NjczMjMwNDUiLCJ0cmFkZV9ubyI6IjIwMjYwMTAyMTEwNDA1OTUyNDgxIiwidHlwZSI6Ind4cGF5In0="
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "epay_public_keys",
+      "key_id": "primary",
+      "parts_from": [
+        {"literal": "YWRkdGltZT0="},
+        {"json_string": "/addtime"},
+        {"literal": "JmNsaWVudGlwPQ=="},
+        {"json_string": "/clientip"},
+        {"literal": "JmNvZGU9"},
+        {"json": "/code"},
+        {"literal": "Jm1vbmV5PQ=="},
+        {"json_string": "/money"},
+        {"literal": "Jm1zZz0="},
+        {"json_string": "/msg"},
+        {"literal": "Jm5hbWU9"},
+        {"json_string": "/name"},
+        {"literal": "Jm91dF90cmFkZV9ubz0="},
+        {"json_string": "/out_trade_no"},
+        {"literal": "JnBpZD0="},
+        {"json": "/pid"},
+        {"literal": "JnJlZnVuZG1vbmV5PQ=="},
+        {"json_string": "/refundmoney"},
+        {"literal": "JnN0YXR1cz0="},
+        {"json": "/status"},
+        {"literal": "JnRpbWVzdGFtcD0="},
+        {"json_string": "/timestamp"},
+        {"literal": "JnRyYWRlX25vPQ=="},
+        {"json_string": "/trade_no"},
+        {"literal": "JnR5cGU9"},
+        {"json_string": "/type"}
+      ]
+    }
+  ],
+  "buyer_fields": [{"at": {"json": "/clientip"}, "generator": "ip"}]
+}

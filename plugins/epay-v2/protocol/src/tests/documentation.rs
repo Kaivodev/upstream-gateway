@@ -12,10 +12,7 @@ fn section(heading: &str) -> &str {
 
 #[test]
 fn readme_attributes_each_wire_field_and_behavior() {
-    assert_eq!(
-        README.lines().next(),
-        Some("Draft: no fixtures, not registrable")
-    );
+    assert_eq!(README.lines().next(), Some("# EPay V2"));
     let rows: Vec<_> = section("## Provenance\n")
         .lines()
         .filter(|line| line.starts_with('|'))
@@ -23,6 +20,9 @@ fn readme_attributes_each_wire_field_and_behavior() {
         .map(|line| {
             let cells: Vec<_> = line.trim_matches('|').split('|').map(str::trim).collect();
             assert_eq!(cells.len(), 3, "{line}");
+            if cells[0] == "Notification signing field set" {
+                assert_eq!(cells[1], "simulator convention");
+            }
             assert!(
                 matches!(
                     cells[1],
@@ -65,6 +65,7 @@ fn readme_attributes_each_wire_field_and_behavior() {
         (
             "Notification",
             &[
+                "signing field set",
                 "`pid`",
                 "`trade_no`",
                 "`out_trade_no`",
