@@ -1,0 +1,15 @@
+[package]
+name = "sim-json-rsa-trade"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+protocol = { package = "sim-json-rsa-protocol", path = "../protocol" }
+kaivo-upstream-sdk = { path = "../../../sdk/rust", default-features = false, features = ["create-payment", "query-payment", "close-payment", "create-refund", "query-refund", "callback"] }
+
+[lints]
+workspace = true
