@@ -13,6 +13,7 @@ fmt:
 	cd testdata/v4-probe && cargo fmt
 	cd sdk/rust && cargo fmt --all
 check: proto-check sdk-check sdk-components
+	python3 -B scripts/test_check_plugin_commits.py
 	python3 -B scripts/test_family_discovery.py
 	python3 -B scripts/test_v4_inputs.py
 	python3 -B scripts/check-frozen.py

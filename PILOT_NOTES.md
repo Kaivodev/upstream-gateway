@@ -1157,3 +1157,19 @@ Hosted matrix timing and Linux reproduction await a CI run.
 ### Part 3 mutation results
 
 The reviewer's run killed mutants that dropped the zero-request condition, projected the entire redirect value, allowed a signed rejected create, accepted percent spellings in form values, projected form field names, exempted instruction values and fields from credential scanning, or accepted a descriptor-less value (dropping the `create.offline@1` check was equivalent because admission requires it whenever `offline_operations` is present). The new redirect regression killed the spelling-check mutant when a raw signature followed by literal `_PCT` incorrectly passed replay, and the restored code passed the ABI v4 suite, `make check`, binding drift, plugin replay and reproducibility, dependency audits, benchmarks, calibration and stress.
+
+## Plugin commit guard
+
+Under sections 3.8 and 4.16, a non-merge commit that touches `plugins/<family>`
+or a path below it must stay within that one family. Family names follow
+`pluginctl new`. Deletions and both sides of renames count. New vendor crates
+belong in a separate dependency commit so reviewers can audit shared
+`third_party/cargo` changes independently of the plugin that uses them.
+
+Pull requests check `base.sha..HEAD`. Pushes to `main` check `before..HEAD`
+and require manual review if `before` is zero, missing or not an ancestor.
+Other branch pushes check `merge-base(origin/main, HEAD)..HEAD` on every push.
+
+All 30 rejection assertions failed against a permissive stub. The implemented
+guard passed all 15 temporary-repository tests, and the CI workflow parsed
+locally. Hosted CI timing remains unverified.
