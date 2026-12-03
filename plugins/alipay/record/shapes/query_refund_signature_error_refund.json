@@ -1,0 +1,26 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "cache-control": ["no-store"],
+      "content-type": ["application/json;charset=utf-8"],
+      "x-content-type-options": ["nosniff"]
+    },
+    "body": "eyJhbGlwYXlfdHJhZGVfcmVmdW5kX3Jlc3BvbnNlIjp7ImJ1eWVyX2xvZ29uX2lkIjoiYnV5ZXJAZXhhbXBsZS50ZXN0IiwiYnV5ZXJfdXNlcl9pZCI6IjcwMDAwMSIsImNvZGUiOiIxMDAwMCIsImZ1bmRfY2hhbmdlIjoiWSIsImdtdF9yZWZ1bmRfcGF5IjoiMjAzMC0wMS0wMiAxMTowNDowNSIsIm1zZyI6IlN1Y2Nlc3MiLCJvdXRfdHJhZGVfbm8iOiJmYWNlMDAwMDAwMDA0MDAwODAwMDAwMDAwMDAwMDAxNCIsInJlZnVuZF9mZWUiOiIwLjc1IiwidHJhZGVfbm8iOiIyMDMwMDEwMjAyNjA5MTUyMDkyOTk1OTkzODY2In0sInNpZ24iOiJ7e3Nsb3Q6MDpqc29ufX0ifQ=="
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "alipay_public_keys",
+      "key_id": "primary",
+      "parts_from": [{"json": "/alipay_trade_refund_response"}]
+    }
+  ],
+  "buyer_fields": [
+    {"at": {"json": "/alipay_trade_refund_response/buyer_user_id"}, "generator": "digits"},
+    {"at": {"json": "/alipay_trade_refund_response/buyer_logon_id"}, "generator": "email"}
+  ]
+}

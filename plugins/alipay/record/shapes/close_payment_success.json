@@ -1,0 +1,22 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "cache-control": ["no-store"],
+      "content-type": ["application/json;charset=utf-8"],
+      "x-content-type-options": ["nosniff"]
+    },
+    "body": "eyJhbGlwYXlfdHJhZGVfY2xvc2VfcmVzcG9uc2UiOnsiY29kZSI6IjEwMDAwIiwibXNnIjoiU3VjY2VzcyIsIm91dF90cmFkZV9ubyI6ImZhY2UwMDAwMDAwMDQwMDA4MDAwMDAwMDAwMDAwMDBhIiwidHJhZGVfbm8iOiIyMDMwMDEwMjQ5MjYwNjQxOTc5NTE2NjMzODQxIn0sInNpZ24iOiJ7e3Nsb3Q6MDpqc29ufX0ifQ=="
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "alipay_public_keys",
+      "key_id": "primary",
+      "parts_from": [{"json": "/alipay_trade_close_response"}]
+    }
+  ]
+}

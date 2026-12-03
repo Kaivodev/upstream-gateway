@@ -24,14 +24,17 @@ impl Crypto for HostCrypto {
                 Rsa::Sha256,
                 SecretName::new(key).ok_or_else(error)?,
                 vec![graph::data(message)],
-                Encoding::Raw,
+                // The host must see the transmitted spelling (standard 4.13 item 3), so the
+                // graph, not guest code, produces the Base64 text.
+                Encoding::Base64,
             )
             .map_err(|_| error())?;
-        let signature = graph.compute().map_err(|_| error())?;
+        let signature =
+            String::from_utf8(graph.compute().map_err(|_| error())?).map_err(|_| error())?;
         if signature.is_empty() {
             return Err(error());
         }
-        Ok(encoding::base64_encode(&signature))
+        Ok(signature)
     }
     fn verify(&self, key: &str, id: Option<&str>, message: &[u8], signature: &[u8]) -> bool {
         SecretName::new(key).is_some_and(|name| {

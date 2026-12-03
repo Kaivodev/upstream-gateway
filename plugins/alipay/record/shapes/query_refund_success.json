@@ -1,0 +1,22 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "cache-control": ["no-store"],
+      "content-type": ["application/json;charset=utf-8"],
+      "x-content-type-options": ["nosniff"]
+    },
+    "body": "eyJhbGlwYXlfdHJhZGVfZmFzdHBheV9yZWZ1bmRfcXVlcnlfcmVzcG9uc2UiOnsiY29kZSI6IjEwMDAwIiwibXNnIjoiU3VjY2VzcyIsIm91dF9yZXF1ZXN0X25vIjoiZmFkZTAwMDAwMDAwNDAwMDgwMDAwMDAwMDAwMDAwMTEiLCJvdXRfdHJhZGVfbm8iOiJmYWNlMDAwMDAwMDA0MDAwODAwMDAwMDAwMDAwMDAxMSIsInJlZnVuZF9hbW91bnQiOiIwLjc1IiwicmVmdW5kX3N0YXR1cyI6IlJFRlVORF9TVUNDRVNTIiwidG90YWxfYW1vdW50IjoiMy4wMCIsInRyYWRlX25vIjoiMjAzMDAxMDI0NTg3OTE1NDc0OTg1NjI5OTg0MCJ9LCJzaWduIjoie3tzbG90OjA6anNvbn19In0="
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "alipay_public_keys",
+      "key_id": "primary",
+      "parts_from": [{"json": "/alipay_trade_fastpay_refund_query_response"}]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-Draft: no fixtures, not registrable
+# Alipay upstream payment plugins
 
 ## Protocol summary
 
@@ -8,7 +8,7 @@ Both roles use endpoint `api`, with `gateway` as the base URL. Each online opera
 | --- | --- | --- | --- |
 | Create payment, precreate | Trade | `alipay.trade.precreate` | The returned merchant order number binds a pending QR instruction. Its expiry is the earlier of two hours after creation and the order deadline, when still in the future. |
 | Create payment, page pay | Trade | `alipay.trade.page.pay` | Zero host requests. The payer's browser receives a signed GET redirect to `{gateway}/gateway.do`. The order is pending with binding `none`. |
-| Query payment | Both | `alipay.trade.query` | An existing trade supplies its order IDs, total and status. A closed trade with evidence of payment gives unknown with the observed payment time and no movements. |
+| Query payment | Both | `alipay.trade.query` | An existing trade supplies its order IDs, total and status. A closed trade with no payment time or paid-amount fields gives unknown at any deadline. Evidence of payment also gives unknown, with any observed payment time and no movements. |
 | Close payment | Trade | `alipay.trade.close` | A signed close identifying both the merchant order and the Alipay trade can establish closure after the deadline and margin. Before then it reports pending. |
 | Create refund | Trade | `alipay.trade.refund` | `fund_change=Y` establishes success. A retry with `N` remains pending until queried. |
 | Query refund | Both | `alipay.trade.fastpay.refund.query` | A matching refund record with absent or successful `refund_status` establishes success. The record must identify the order, trade and refund and supply both amounts. An empty success node gives `Unknown("malformed")`. |
@@ -26,11 +26,11 @@ For HTTP 200 JSON responses, verify the exact bytes of the method's response obj
 
 An existing payment query and every verified notification require signed `total_amount`. Refund lookup requires signed `refund_amount` and `total_amount`, including for an unfamiliar refund status. Missing amounts yield `malformed`. Precreate and close can carry the input amount when the response omits it. Refund creation returns the requested amount and input total. Its signed cumulative `refund_fee` must be between this request's amount and the full order amount, inclusive, for both `fund_change=Y` and `N`. A missing, invalid or out-of-range fee yields `Unknown("refund_amount_mismatch")`. With a valid fee, a missing or unfamiliar fund-change flag gives an unknown refund status.
 
-**Expiry.** Precreate and page pay sign the absolute `biz_content.time_expire` when the order has a future `pay_before`. The wire time is the deadline rounded down to whole seconds in UTC+08:00. A deadline at or before the current instant gives `Failed("input_time")` before signing. Without a deadline, both methods omit `time_expire`. An unpaid lazy order stays pending until the owner acts. Inferred closure uses the original nanosecond deadline plus the configured margin of at least 3600 seconds.
+**Expiry.** Precreate and page pay sign the absolute `biz_content.time_expire` when the order has a future `pay_before`. The wire time is the deadline rounded down to whole seconds in UTC+08:00. A deadline whose rounded wire time is at or before the current instant gives `Failed("input_time")` before signing. Without a deadline, both methods omit `time_expire`. An unpaid lazy order stays pending until the owner acts. Inferred closure uses the original nanosecond deadline plus the configured margin of at least 3600 seconds.
 
-A signed payment-query `40004/ACQ.TRADE_NOT_EXIST` for an unallocated order gives pending until that boundary, then closed with `timeout_inferred_close`. Both have binding `none` and no movements. This absence observation carries the signed total if supplied, otherwise the ABI's required money field carries the order amount. A known or simultaneously returned trade number conflicts with absence and yields `Unknown("inconsistent_trade")`.
+An unscanned order can still close by inference. A signed payment-query `40004/ACQ.TRADE_NOT_EXIST` for an unallocated order gives pending until that boundary, then closed with `timeout_inferred_close`. Both have binding `none` and no movements. This absence observation carries the signed total if supplied, otherwise the ABI's required money field carries the order amount. A known or simultaneously returned trade number conflicts with absence and yields `Unknown("inconsistent_trade")`.
 
-**Payment evidence.** For `TRADE_CLOSED`, a payment time or a positive buyer-paid or receipt amount proves payment. Without a positive refund fee the result stays unknown with the observed `paid_at` and no movements, even after expiry. Only a notification with a closed status and a cumulative fee equal to the positive signed total produces reversed. A positive partial fee produces unknown with final charge(total) and refund(fee) movements. A fee above the sale total produces unknown with no movements. Payment queries provide no refund movements. A positive unexpected query fee, a waiting status contradicted by payment evidence, or a zero sale total also gives unknown. The owner decides settlement and deduplicates notification IDs.
+**Payment evidence.** For `TRADE_CLOSED`, a payment time or a positive buyer-paid or receipt amount proves payment. Without a positive refund fee the result stays unknown with the observed `paid_at` and no movements, even after expiry. Only a notification with a closed status and a cumulative fee equal to the positive signed total produces reversed. A positive partial fee produces unknown with final charge(total) and refund(fee) movements. A fee above the sale total produces unknown with no movements. Payment queries provide no refund movements. When a closed query omits all three of `send_pay_date`, `buyer_pay_amount` and `receipt_amount`, the payment status is unknown before and after the deadline. An explicitly reported zero paid or receipt amount with no contrary payment evidence retains the pending/expired rule. A positive unexpected query fee, a waiting status contradicted by payment evidence, or a zero sale total also gives unknown. The owner decides settlement and deduplicates notification IDs.
 
 **Signed refusals.** Every method accepts `40001/isv.missing-*` with a well-formed missing-field code and `40002` with exactly `isv.invalid-signature`, `isv.invalid-app-id`, `isv.invalid-timestamp` or `isv.invalid-parameter` as definite refusals. The method-specific `40004` refusals below use the `ACQ.` prefix.
 
@@ -109,46 +109,51 @@ The evidence labels follow the simulator README's Alipay comparison table. The m
 | recalled | Payment and each effective refund generate notifications. Refund fields include a cumulative amount and a close time on full refund. Notifications omit certificate serials. The plugin passes `None` for notification verification and preserves refund movements. The documented synchronous return fields and signature apply to browser display. |
 | unmeasured | Request timestamps tolerate ±15 minutes. Business and parameter errors are signed. Repeating an unpaid precreate reuses the same QR even after expiry. The plugin timestamps each outgoing request, verifies errors and derives expiry from the original create time. |
 | unmeasured | By default a trade appears at scan or payment. An unscanned order cannot be queried or closed and remains payable until the instruction expires. `eager_trade` changes this timing. Repeating an explicit close can still succeed. Lazy expiry protects both query and close. |
-| simulator convention | The gateway rejects unknown or duplicate fields, accepts amounts as JSON strings, and controls the effects of `timeout_express` and `query_options`. The plugin signs absolute `time_expire` on both create modes when the owner supplies a deadline. The simulator currently accepts only relative `timeout_express` for expiry. Deadline recording needs the simulator change described below. |
+| simulator convention | The gateway rejects unknown or duplicate fields, accepts amounts as JSON strings, and controls the effects of `timeout_express` and `query_options`. The plugin signs absolute `time_expire` on both create modes when the owner supplies a deadline. The simulator accepts a future absolute deadline and checks it at whole-second precision. |
 | simulator convention | The query app and its separate key are read-only. Registered serials map directly to keys. Query adds the **trade** `app_id` and `seller_id` for identity tests. Browser return links preserve their original query. The plugin checks optional query merchant identities, requires both order identifiers for a trade and requires the refund number for a refund lookup. It signs the full browser return URL. |
 | simulator convention | An unsigned 502 represents an upstream proxy. Instruction lifetimes, synthetic buyers, per-order delivery reordering, retry counts, identity and amount overrides, key rotation, refund sequences and other fault controls support local acceptance. The plugin treats a lost or invalid response as uncertain and omits buyer details from results. |
 | simulator convention | The account timezone defaults to Asia/Shanghai. This family uses fixed UTC+08:00 for request timestamps, payment times and event times. |
-| simulator convention | To distinguish the two meanings of `TRADE_CLOSED`, simulator queries retain payment time or positive paid/received amounts after a full refund. Notifications use `gmt_payment`. Payment time and nonzero buyer or receipt amounts establish payment only. Reversal requires a closed notification with a full cumulative refund. A partial fee supplies movement evidence. A contradictory excess fee supplies none. |
+| simulator convention | To distinguish the two meanings of `TRADE_CLOSED`, simulator queries retain payment time or positive paid/received amounts after a full refund. Notifications use `gmt_payment`. Payment time and nonzero buyer or receipt amounts establish payment only. An existing closed trade that omits all three query fields remains unknown. An unscanned trade can close through the signed `ACQ.TRADE_NOT_EXIST` inference. Reversal requires a closed notification with a full cumulative refund. A partial fee supplies movement evidence. A contradictory excess fee supplies none. |
 
 ## Required scenarios
 
-**phase two: fixtures pending**
+The recorded set covers all 22 required trade scenarios, four additional precreate cases and ten verification scenarios. Both roles query the same simulator orders and refunds. Apply each switch using `PUT /__test/scenarios/alipay-demo/<wire-order-id>`. “Pay” means POST the QR cashier URL. The recording guide includes the simulator configuration and commands. [Recording guide](record/README.md)
 
-The table covers standard section 4.13 item 10 and section 4.15 item 5. “Both” requires separate trade and verification recordings. An empty order-level scenario uses normal behaviour. An order override replaces the account scenario in full. Set instruction lifetime before creation and delivery controls before the event. Replacing an override resets query sequences.
-
-| Operation | Role | Scenario | Simulator switch or setup and expected observation |
+| Role | Scenario | Recorded category and code | Simulator switch or action |
 | --- | --- | --- | --- |
-| `create_payment` precreate | Trade | `success` | Normal precreate with a callback URL returns a QR and a merchant order number. |
-| `create_payment` precreate | Trade | `rejected` | `create_fault=reject` yields a signed refusal and no trade. |
-| `create_payment` precreate | Trade | `timeout` | `create_fault=timeout` with `fault_delay_ms` above the host timeout. Dispatch is unknown. |
-| `create_payment` precreate | Trade | `signature_error` | `response_invalid_signature=true` invalidates the signed response. |
-| `create_payment` page pay | Trade | `success` | `create_mode=page_pay` with a normal account. Expect zero requests and one signed redirect. Browser submission is a separate action. |
-| `query_payment` | Both | `success` | Pay normally or use `query_sequence=["TRADE_SUCCESS"]`. Compare amount, trade ID and payment time. |
-| `query_payment` | Both | `rejected` | Use a known app with a mismatched synthetic request signing key and the correct upstream verification set to obtain signed `40002/isv.invalid-signature`. |
-| `query_payment` | Both | `timeout` | `api_fault=timeout` and `fault_delay_ms` above the host timeout. |
-| `query_payment` | Both | `signature_error` | `response_invalid_signature=true`. |
-| `query_payment` | Both | `amount_mismatch` | `query_amount` in fen differs from the owner order. The result carries the signed amount. |
-| `close_payment` | Trade | `success` | `eager_trade=true` or scan to create a waiting trade, then close. Expect pending before expiry, closed with a trade ID after the margin on repeat close. |
-| `close_payment` | Trade | `rejected` | `eager_trade=false` and close before scan, or close after payment. Check the missing-trade or status-error refusal. |
-| `close_payment` | Trade | `timeout` | `api_fault=timeout` delays the reply after processing. |
-| `create_refund` | Trade | `success` | `refund_result=success` on a paid trade. Retry the same refund number and amount to see `fund_change=N`. |
-| `create_refund` | Trade | `rejected` | `refund_result=failed`. Verify that the signed pair is on the refund allow-list. |
-| `create_refund` | Trade | `timeout` | `api_fault=timeout` delays the response after processing. Recover by querying the same refund number. |
-| `create_refund` | Trade | `signature_error` | `response_invalid_signature=true` on a refund response. |
-| `query_refund` | Both | `success` | Create a refund and use `refund_sequence=["success"]`. Both amounts come from the signed record. |
-| `query_refund` | Both | `rejected` | Query a trade that does not exist. Expect `acq_trade_not_exist`. |
-| `query_refund` | Both | `timeout` | `api_fault=timeout` with delay above the host timeout. |
-| `query_refund` | Both | `signature_error` | `response_invalid_signature=true`. |
-| `query_refund` | Both | `amount_mismatch` | No refund-amount override exists. Query a successful recorded refund with a different valid input refund amount. Repeat with a different valid input total. |
-| `route_callback` | Trade | `success` | Use a callback URL without a query. Route on the POST body. Adding a URL query must fail host admission. |
-| `route_callback` | Trade | `malformed` | No dedicated switch. Duplicate a decoded field or remove `out_trade_no` in a synthetic copy of the form. |
-| `verify_callback` | Trade | `success` | Verify a normal payment delivery. Expect the original event ID, one payment event and `success`. |
-| `verify_callback` | Trade | `signature_error` | `callback_invalid_signature=true`. |
+| Trade | `create_payment/success` | completed, pending redirect | Use scenario config `create_mode=page_pay`. The signed browser redirect completes with zero exchanges. |
+| Trade | `create_payment/precreate_success` | completed, pending QR | Normal precreate with `callback_disabled=true`. |
+| Trade | `create_payment/precreate_rejected` | rejected / `acq_access_forbidden` | `create_fault=reject`. |
+| Trade | `create_payment/precreate_timeout` | unknown / `transport_response` | `create_fault=disconnect`. |
+| Trade | `create_payment/precreate_signature_error` | unknown / `upstream_unknown` (`signature_error`) | `response_invalid_signature=true`. |
+| Both | `query_payment/success` | completed, paid | Pay 300 and query with no fault. |
+| Both | `query_payment/rejected` | rejected / `isv_invalid_signature` | Set `reject_request_signature=true` after payment. The simulator signs the refusal. |
+| Both | `query_payment/timeout` | unknown / `transport_response` | `api_fault=disconnect` on the paid order. |
+| Both | `query_payment/signature_error` | unknown / `upstream_unknown` (`signature_error`) | `response_invalid_signature=true` on the paid order. |
+| Both | `query_payment/amount_mismatch` | unknown / `amount_mismatch` | `query_amount=301`, input 300. |
+| Trade | `close_payment/success` | completed, pending | Precreate with `eager_trade=true`, then close the waiting trade. The clock is before the order deadline. |
+| Trade | `close_payment/rejected` | rejected / `acq_trade_status_error` | Pay before close. |
+| Trade | `close_payment/timeout` | unknown / `transport_response` | `eager_trade=true` at precreate, then `api_fault=disconnect` at close. |
+| Trade | `create_refund/success` | completed, succeeded | Pay 300 and refund 75 with `refund_result=success`. |
+| Trade | `create_refund/rejected` | rejected / `acq_seller_balance_not_enough` | `refund_result=failed` on a paid trade. |
+| Trade | `create_refund/timeout` | unknown / `transport_response` | `api_fault=disconnect` after payment. |
+| Trade | `create_refund/signature_error` | unknown / `upstream_unknown` (`signature_error`) | `response_invalid_signature=true` after payment. |
+| Both | `query_refund/success` | completed, succeeded | Pay, refund 75, then set `refund_sequence=["success"]`. |
+| Both | `query_refund/rejected` | rejected / `acq_trade_not_exist` | Leave a lazy precreate unscanned. Refund lookup on that unallocated trade returns a signed refusal. |
+| Both | `query_refund/timeout` | unknown / `transport_response` | `api_fault=disconnect` on an existing refund's order. |
+| Both | `query_refund/signature_error` | unknown / `upstream_unknown` (`signature_error`) | `response_invalid_signature=true` on an existing refund's order. |
+| Both | `query_refund/amount_mismatch` | unknown / `amount_mismatch` | Query a real 75-fen refund with input 76 and the original refund ID. |
+| Trade | `route_callback/success` | completed, one order subject | Enable `callback_disabled=false`, pay, wait for the form and route it. |
+| Trade | `route_callback/malformed` | not_sent / `plugin_error` (`malformed`) | Enable delivery and set `content_missing_order_id=true` before payment. The signed form omits `out_trade_no`. |
+| Trade | `verify_callback/success` | completed, one payment event and success acknowledgement | Enable delivery, pay, route the form and verify against the same order. |
+| Trade | `verify_callback/signature_error` | rejected / `callback_invalid` (`signature_error`) | Enable delivery with `callback_invalid_signature=true` before payment. Route normally, then verify. |
+
+### Additional protocol coverage
+
+These cases describe other simulator exercises and synthetic protocol tests.
+
+| Operation | Role | Case | Setup and expected observation |
+| --- | --- | --- | --- |
 | `verify_callback` | Trade | `amount_mismatch` | `callback_amount` differs from the owner's fen amount. The event carries the signed value for the host's check. |
 | Online writes and queries | As declared above | Lost response, malformed response, proxy failure | Use `create_fault=disconnect`, `malformed` or `server_error` for precreate. Use the same values on `api_fault` for the four other online methods. Each can fail after the operation took effect. |
 | Precreate, then payment query | Trade create, both queries | Lost versus unsent create | Account `next-create` with `create_fault=lost` consumes one new precreate before persistence. Use a fresh TCP connection during `/__test/listener/pause` for a connect failure. Query the original wire ID after each. |
@@ -175,12 +180,11 @@ SDK gaps: none remaining. The gaps reported during phase one (strict `encoding` 
 
 **Protocol and validation gaps**
 
-- Phase one has synthetic native tests. Simulator recording, component execution, replay and registration remain pending.
 - Real Alipay may leave some errors unsigned. This plugin requires a valid response signature even on a business refusal. A real query can also omit the app and seller identities that the simulator supplies.
 - The simulator models certificate selection with registered public keys and serials. Certificate-chain acquisition, validation and serial derivation happen outside the plugin. The account must provide the correct role's application serial.
 - Only fixed UTC+08:00 is supported. The simulator can configure other account timezones. The request timestamp tolerance and QR reuse across expiry are unmeasured against the real service. Notifications may be retried with their original timestamp, so verification has no freshness cutoff.
 - The plugin derives QR expiry from the two-hour default and the order deadline. The simulator's test-only `instruction_ttl_ms` override is absent from precreate responses. Page pay does not report a server-confirmed expiry.
-- The simulator currently rejects unknown business fields and accepts only `timeout_express` for expiry (`upstream-sim internal/sim/alipay_protocol.go:50-51`). The simulator accepts `time_expire` on both create methods and refuses payment after it since upstream-sim `70f052d`. Simulator convention: after the deadline has passed, repeating a precreate with the same `time_expire` returns `isv.invalid-parameter` instead of the original result; the plugin never sends that retry because a past `pay_before` fails with `input_time` before signing. Orders without `pay_before` omit the field and have no inferred expiry.
+- The simulator accepts `time_expire` on both create methods and refuses payment after it since upstream-sim `70f052d`. Simulator convention: after the deadline has passed, repeating a precreate with the same `time_expire` returns `isv.invalid-parameter` instead of the original result; the plugin never sends that retry because a past `pay_before` fails with `input_time` before signing. Orders without `pay_before` omit the field and have no inferred expiry.
 - A signed missing-trade query normally supplies no amount. Its mandatory ABI money field represents the order amount in this one lazy-create case. Existing trade observations and refund lookups require upstream amounts.
 - Payment queries omit cumulative refund evidence. A closed trade with evidence of payment stays unknown until a full-refund notification arrives. A partial refund may leave a trade at `TRADE_SUCCESS`. Use per-refund lookup or the signed cumulative notification fee to observe returns.
 - A refund lookup without a record cannot distinguish processing, failure and absence. Real query and notification fields, error mappings, read-only app provisioning and closed-trade evidence need confirmation for targets beyond the simulator. The read-only role signs with its own app ID and validates returned identities against the trading app.

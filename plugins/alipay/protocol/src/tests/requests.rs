@@ -358,6 +358,23 @@ fn both_create_modes_sign_the_absolute_deadline_rounded_down() {
 }
 
 #[test]
+fn both_create_modes_reject_a_deadline_that_rounds_to_the_current_second() {
+    let fake = Fake::verifying("", "");
+    let order = Order {
+        pay_before: Some(utc((NOW.0, NOW.1 + 500_000_000))),
+        ..order()
+    };
+    for mode in ["precreate", "page_pay"] {
+        let cfg = config(Role::Trade, &[("create_mode", mode)]);
+        assert_failure(
+            api(&cfg, &fake).create_payment(create(&order), &[]),
+            "failed",
+            "input_time",
+        );
+    }
+}
+
+#[test]
 fn both_create_modes_reject_elapsed_deadlines_before_signing() {
     let fake = Fake::verifying("", "");
     for mode in ["precreate", "page_pay"] {

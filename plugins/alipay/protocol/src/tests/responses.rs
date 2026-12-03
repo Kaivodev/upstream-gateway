@@ -463,6 +463,17 @@ fn lazy_create_remains_payable_until_the_exact_deadline_plus_margin() {
 }
 
 #[test]
+fn closed_query_without_payment_evidence_stays_unknown_across_expiry() {
+    let n = query_node("TRADE_CLOSED", r#","total_amount":"1.50""#);
+    for now in [NOW, (10800, 123), (20000, 0)] {
+        let (payment, extra) = completed(query_result(&n, &order(), now));
+        assert_eq!(payment.status, "unknown");
+        assert_eq!(payment.upstream_id.as_deref(), Some(TX));
+        assert!(payment.paid_at.is_none() && payment.movements.is_empty() && extra.code.is_none());
+    }
+}
+
+#[test]
 fn closed_query_requires_refund_evidence_and_never_reports_movements() {
     for (field, paid_at) in [
         (r#","send_pay_date":"1970-01-01 08:00:01""#, Some((1, 0))),

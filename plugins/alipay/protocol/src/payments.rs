@@ -98,7 +98,7 @@ impl Gateway<'_> {
         let deadline;
         if let Some(end) = order.pay_before {
             let end = timestamp(end);
-            if end <= self.now {
+            if end.0 <= self.now.0 {
                 return Err(failed("input_time"));
             }
             deadline = wire::local_timestamp(end).ok_or_else(|| failed("input_time"))?;
@@ -250,7 +250,13 @@ impl Gateway<'_> {
             "WAIT_BUYER_PAY" | "TRADE_CLOSED" => {
                 let buyer = fields.amount("buyer_pay_amount")?;
                 let receipt = fields.amount("receipt_amount")?;
-                if paid_at.is_some() || [buyer, receipt].iter().flatten().any(|s| s != "0") {
+                let missing_paid_amounts = buyer.is_none() && receipt.is_none();
+                if paid_at.is_some()
+                    || [buyer, receipt].iter().flatten().any(|s| s != "0")
+                    || (matches!(source, Observation::Query)
+                        && status == "TRADE_CLOSED"
+                        && missing_paid_amounts)
+                {
                     PaymentStatus::Unknown
                 } else if status == "TRADE_CLOSED" && self.expired(order) {
                     PaymentStatus::Closed
