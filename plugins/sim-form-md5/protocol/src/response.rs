@@ -63,16 +63,33 @@ fn envelope(value: &Value<'_>) -> bool {
     })
 }
 
-// Other codes, such as idempotency_conflict, leave it uncertain whether an order
-// with this wire ID exists and may still be paid.
-const CREATE_REFUSALS: &[&str] = &[
-    "channel_rejected",
+// The simulator refuses these while reading the request, before it looks up
+// or changes any order or refund.
+const REQUEST_REFUSALS: &[&str] = &[
+    "query_parameters_not_allowed",
+    "invalid_or_oversized_body",
+    "invalid_content_type",
+    "expected_form",
+    "invalid_form",
+    "invalid_amount",
+    "unknown_form_field",
     "invalid_signature",
     "invalid_identity_or_operation",
-    "unexpected_field",
-    "unsupported_method",
+];
+
+// Validation and channel refusals of a new order. Other codes, such as
+// idempotency_conflict, leave it uncertain whether an order with this wire ID
+// exists and may still be paid.
+const CREATE_REFUSALS: &[&str] = &[
+    "channel_rejected",
     "positive_integer_amount_and_CNY_required",
+    "unsupported_method",
+    "bank_mode_required",
+    "unsupported_bank_mode",
+    "bank_mode_only_for_bank",
+    "invalid_instruction",
     "absolute_http_callback_url_required",
+    "unexpected_refund_id",
 ];
 
 // Other codes leave it uncertain whether the order was closed.
@@ -80,8 +97,6 @@ const CLOSE_REFUSALS: &[&str] = &[
     "not_found",
     "close_unsupported",
     "already_paid",
-    "invalid_signature",
-    "invalid_identity_or_operation",
     "unexpected_field",
 ];
 
@@ -91,34 +106,38 @@ const REFUND_REFUSALS: &[&str] = &[
     "not_paid",
     "full_refund_required",
     "refund_already_exists",
-    "invalid_signature",
-    "invalid_identity_or_operation",
     "unexpected_field",
     "refund_id_required",
     "positive_integer_amount_and_CNY_required",
 ];
 
-// Unknown carries an upstream code only as a diagnostic, which must match
-// ^[a-z0-9_]{1,64}$ (standard 4.8). Anything else is replaced by a fixed code.
-fn diagnostic(code: &str, fallback: &str) -> Failure {
-    let valid = (1..=64).contains(&code.len())
+// Standard 4.8 shape for unknown and failed codes: ^[a-z0-9_]{1,64}$.
+fn short_code(code: &str) -> bool {
+    (1..=64).contains(&code.len())
         && code
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    Failure::Unknown(if valid { code } else { fallback }.into())
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+// Unknown carries an upstream code only as a diagnostic. Anything that is not
+// a short code is replaced by a fixed one.
+fn diagnostic(code: &str, fallback: &str) -> Failure {
+    Failure::Unknown(if short_code(code) { code } else { fallback }.into())
 }
 
 fn rejection(op: &str, status: u16, code: &str) -> Failure {
     if !(1..=128).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_graphic()) {
         return Failure::Unknown("rejected_without_code".into());
     }
-    let certain_refusal = match op {
-        "create" => CREATE_REFUSALS.contains(&code),
-        "close" => CLOSE_REFUSALS.contains(&code),
-        "refund" => REFUND_REFUSALS.contains(&code),
-        // A refused query moves no money.
-        _ => true,
-    };
+    let certain_refusal = REQUEST_REFUSALS.contains(&code)
+        || match op {
+            "create" => CREATE_REFUSALS.contains(&code),
+            "close" => CLOSE_REFUSALS.contains(&code),
+            "refund" => REFUND_REFUSALS.contains(&code),
+            // A refused query moves no money. Only a short code is taken as the
+            // upstream's refusal; free text may be an error page or a message.
+            _ => short_code(code),
+        };
     let code = if result::STANDARD_CODES.contains(&code)
         && !(code == result::NOT_FOUND && op == "query")
     {
@@ -240,8 +259,11 @@ pub(super) fn payment(
             }
         }
         payment.paid_at = timestamp(text(data, "/paid_at"))?;
-        // Only a paid order has a payment time; anything else contradicts itself.
-        if payment.paid_at.is_some() && !matches!(status, PaymentStatus::Paid) {
+        // A payment time belongs to a paid order. With an unknown status it is kept
+        // as evidence (standard 4.8). Any other status contradicts it.
+        if payment.paid_at.is_some()
+            && !matches!(status, PaymentStatus::Paid | PaymentStatus::Unknown)
+        {
             return Err(Failure::Unknown("response_paid_at".into()));
         }
         Ok(payment)
@@ -260,9 +282,8 @@ pub(super) fn refund(
         {
             return Err(Failure::Unknown("response_identity".into()));
         }
-        if money.amount != input.money.amount || money.currency != input.money.currency {
-            return Err(Failure::Unknown("response_amount".into()));
-        }
+        // The observed money goes to the host, which compares it with the request
+        // and reports amount_mismatch (standard 4.8).
         let status = match (failed_refund, text(data, "/status")) {
             (false, "success" | "succeeded") => RefundStatus::Succeeded,
             (false, "pending") => RefundStatus::Pending,

@@ -117,14 +117,16 @@ fn callback_requires_a_nonempty_upstream_id() {
 }
 
 #[test]
-fn only_a_paid_event_may_carry_a_payment_time() {
+fn only_a_paid_or_unknown_event_may_carry_a_payment_time() {
     let order = order();
     for status in ["pending", "closed", "failed", "unknown"] {
         let body = EVENT.replace("status=paid", &format!("status={status}"));
-        assert_eq!(
-            verify(raw(body.as_bytes()), Some(&order), None).unwrap_err(),
-            "callback_status"
-        );
+        let timed = verify(raw(body.as_bytes()), Some(&order), None);
+        if status == "unknown" {
+            assert_eq!(timed.unwrap().1.status, "unknown");
+        } else {
+            assert_eq!(timed.unwrap_err(), "callback_status");
+        }
         let body = body.replace("&paid_at=ignored", "");
         assert!(verify(raw(body.as_bytes()), Some(&order), None).is_ok());
     }
