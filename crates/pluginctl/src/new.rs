@@ -125,10 +125,7 @@ pub fn create(root: &Path, family: &str) -> Result<()> {
             .as_bytes(),
     )?;
     write("protocol/src/lib.rs", template!("protocol.rs").as_bytes())?;
-    write(
-        "record/README.md",
-        b"Recording recipes arrive with the S4a2 recorder.\n",
-    )?;
+    write("record/README.md", template!("record.md").as_bytes())?;
     write(
         "ci/check.sh",
         template!("check.sh").replace("@family@", family).as_bytes(),
@@ -177,6 +174,7 @@ pub fn create(root: &Path, family: &str) -> Result<()> {
             "credentials":{(token.clone()):"shared"},"secret_placements":[{"in":"header","name":"authorization","credential":token}],
             "config":{},"attributes":{},"payment_methods":[],"currencies":{"USD":2},"instructions":[],"resource_class":"standard","critical":[]});
         write(&format!("{role}/manifest.json"), &canonical(&m))?;
+        let mut scenarios = Vec::new();
         for case in [
             "success",
             "rejected",
@@ -184,11 +182,26 @@ pub fn create(root: &Path, family: &str) -> Result<()> {
             "signature_error",
             "amount_mismatch",
         ] {
+            let fixture = sample(case, &token);
+            let shape = fixture["exchanges"][0].get("response");
+            let mut run = json!({"run":"query_payment","input":fixture["input"],"expect":fixture["expected"]});
+            if let Some(shape) = shape {
+                run["response_shape"] = shape.clone();
+            }
+            scenarios.push(
+                json!({"name":fixture["name"],"clock":fixture["time"],"actions":[
+                {"control":{"method":"PUT","path":format!("/__test/scenarios/{family}/order-id"),
+                "json":{"case":case}}},run]}),
+            );
             write(
                 &format!("{role}/fixtures/query_payment_{case}.json"),
                 &canonical(&sample(case, &token)),
             )?;
         }
+        let recipe = json!({"version":1,"role":role,"account":family,"endpoints":{"api":"sim"},
+            "credentials":{(token):{"sim":if role=="verify" {"read_token"} else {"trade_token"}}},
+            "scenarios":scenarios});
+        write(&format!("record/{role}.json"), &canonical(&recipe))?;
     }
     for parent in stage.ancestors().skip(1) {
         for name in [".cargo/config", ".cargo/config.toml"] {

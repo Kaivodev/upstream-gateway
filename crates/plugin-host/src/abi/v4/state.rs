@@ -152,10 +152,16 @@ impl State {
                     for step in steps {
                         self.active()?;
                         let raw = super::crypto::hash(&step.digest, &value, None)?;
+                        if let Some(observer) = &self.replay {
+                            observer.protect(&raw)?;
+                        }
                         if raw.len() >= 16 {
                             self.scan.add(&raw);
                         }
                         value = super::crypto::encode(raw, &step.encoding)?;
+                        if let Some(observer) = &self.replay {
+                            observer.protect(&value)?;
+                        }
                         if value.len() >= 16 {
                             self.scan.add(&value);
                         }

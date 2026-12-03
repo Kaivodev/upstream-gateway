@@ -68,7 +68,26 @@ Pass the checkout containing that commit to the verifier. The generated
 Verification uses local Git objects and the pinned toolchain. An uncommitted
 package supports development replay only. Each family owns its Cargo lock,
 dependency allowlist, deny policy and vet store. Run `make deny vet` after
-changing dependencies. The S4a2 recorder will supply recording recipes.
+changing dependencies.
+
+### Recording v4 fixtures
+
+Build the role into `dist/build/<manifest code>`. The recorder reads its built manifest and component and compares the declaration with the source role. The family owns the recipe and any referenced JSON shapes under `record/`.
+
+```sh
+role=plugins/demo-pay/trade
+recipe=plugins/demo-pay/record/trade.json
+"$ctl" record --plugin "$role" --recipe "$recipe" --check-recipe
+"$ctl" build --plugin "$role" --out dist/build/demo_pay --allow-uncommitted
+"$ctl" record --plugin "$role" --recipe "$recipe" --sim http://127.0.0.1:9080 \
+    --out dist/recorded-demo-pay --allow-uncommitted
+```
+
+Select each credential with `{"env":"KAIVO_RECORD_TRADE_TOKEN"}` or `{"sim":"field"}`. Environment sources must match `^KAIVO_RECORD_[A-Z0-9_]{1,64}$`. The simulator selector reads a field for the selected account. The caller's `UPSTREAM_SIM_CONTROL_TOKEN` is reserved for authenticated control requests. The generated lookup recipes target the synthetic lookup peer. Adapt the control actions and public wire shapes to the chosen test peer. A successful command publishes the role's fixture files to a new directory in an existing parent after the whole-set scan and fresh-key replay. Install those files under the role's `fixtures/` to use the regular build and replay commands.
+
+Each `public_identities` entry requires a public `expected` literal of 1–64 ASCII letters, digits, underscores or hyphens. For example, `{"pid":{"expected":"merchant-207","config":"merchant"}}` binds the merchant ID to config only after the selected account returns that exact string and the protected-value overlap checks pass. A mismatch stops recording before the first scenario, including for known identity and serial names.
+
+Declare required synthetic buyer attributes in `buyer_inputs`. Signed responses and callbacks use a reviewed wire template, independent byte selectors and zero-based replay slots. The recorder verifies the original signature or opens the original ciphertext in memory, substitutes declared buyer fields and checks the complete outcome with fresh replay credentials. The recipe reference includes signed-response and encrypted-callback examples. [Recipe v1](crates/pluginctl/templates/payment/record.md)
 
 ## Frozen ABI v3 plugins
 

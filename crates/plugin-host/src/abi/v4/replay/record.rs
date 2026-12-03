@@ -14,189 +14,26 @@ use crate::{
 use std::{io::Cursor, sync::Mutex, time::Instant};
 use zeroize::Zeroizing;
 
-#[derive(Default)]
-struct Signatures {
-    // Longest first, with the number assigned at its first observation.
-    values: Vec<(usize, Zeroizing<Vec<u8>>)>,
-    raw: Vec<Zeroizing<Vec<u8>>>,
-    mismatch: bool,
-    signed_create_result: bool,
-}
-impl Signatures {
-    fn observe(&mut self, value: &[u8]) {
-        if value.is_empty() || self.values.iter().any(|(_, s)| **s == value) {
-            return;
-        }
-        let id = self.values.len() + 1;
-        let i = self.values.partition_point(|(_, s)| s.len() >= value.len());
-        self.values.insert(i, (id, Zeroizing::new(value.to_vec())));
-    }
-    fn contains(&self, data: &[u8]) -> bool {
-        self.values
-            .iter()
-            .any(|(_, s)| memchr::memmem::find(data, s).is_some())
-    }
-    // Reserve longer values first, even if a shorter one starts at an earlier offset.
-    fn spans(&self, bytes: &[u8], percent: bool) -> BTreeMap<usize, (usize, usize)> {
-        let mut spans: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-        for (index, (_, value)) in self.values.iter().enumerate() {
-            let mut offset = 0;
-            while offset < bytes.len() {
-                if !percent {
-                    let Some(skip) = memchr::memmem::find(&bytes[offset..], value) else {
-                        break;
-                    };
-                    offset += skip;
-                }
-                if let Some((_, &(end, _))) = spans.range(..=offset).next_back()
-                    && offset < end
-                {
-                    offset = end;
-                    continue;
-                }
-                let tail = &bytes[offset..];
-                let len = if percent {
-                    spelling(tail, value)
-                } else {
-                    Some(value.len())
-                };
-                if let Some(n) = len
-                    && spans.range(offset..offset + n).next().is_none()
-                {
-                    spans.insert(offset, (offset + n, index));
-                    offset += n;
-                } else {
-                    offset += 1;
-                }
-            }
-        }
-        spans
-    }
-    fn data_part(&self, bytes: &[u8]) -> Part {
-        let mut chunks = Vec::new();
-        let mut offset = 0;
-        for (start, (end, index)) in self.spans(bytes, false) {
-            if offset < start {
-                chunks.push(Atom::Sha256(digest(&bytes[offset..start])));
-            }
-            chunks.push(Atom::Value(self.values[index].0));
-            offset = end;
-        }
-        if offset < bytes.len() || chunks.is_empty() {
-            chunks.push(Atom::Sha256(digest(&bytes[offset..])));
-        }
-        if chunks.len() == 1 {
-            Part::Atom(chunks.pop().unwrap())
-        } else {
-            Part::Fragments(chunks)
-        }
-    }
-    fn matches(&self, actual: &[u8], mut expected: &[u8], percent: bool) -> bool {
-        if contains_signature_marker(actual) {
-            return false;
-        }
-        let mut offset = 0;
-        for (start, (end, index)) in self.spans(actual, percent) {
-            let Some((number, style, tail)) = expected
-                .strip_prefix(&actual[offset..start])
-                .and_then(marker)
-            else {
-                return false;
-            };
-            let (id, value) = &self.values[index];
-            if number != *id || style != suffix(&actual[start..end], value).as_slice() {
-                return false;
-            }
-            expected = tail;
-            offset = end;
-        }
-        &actual[offset..] == expected
-    }
-    fn project_field(&mut self, text: &str, query: bool) -> Result<Option<String>> {
-        let bytes = text.as_bytes();
-        ensure!(
-            !contains_signature_marker(bytes),
-            "literal signature marker in instruction"
-        );
-        let spans = self.spans(bytes, query);
-        if spans.is_empty() {
-            return Ok(None);
-        }
-        ensure!(
-            !self.mismatch,
-            "secret_leak: unmatched signature descriptor"
-        );
-        let mut out = Vec::new();
-        let mut pos = 0;
-        for (start, (end, index)) in spans {
-            let (id, value) = &self.values[index];
-            out.extend_from_slice(&bytes[pos..start]);
-            out.extend_from_slice(spelling::MARK);
-            out.push(b'_');
-            out.extend_from_slice(id.to_string().as_bytes());
-            out.extend(suffix(&bytes[start..end], value));
-            pos = end;
-        }
-        out.extend_from_slice(&bytes[pos..]);
-        // A literal suffix immediately following a signature must not masquerade as its spelling.
-        self.mismatch |= !self.matches(bytes, &out, query);
-        Ok(Some(String::from_utf8(out).map_err(|_| {
-            anyhow::anyhow!("invalid instruction projection")
-        })?))
-    }
-    fn headers(&self, a: &types::Headers, b: &types::Headers) -> bool {
-        if a.len() != b.len() {
-            return false;
-        }
-        let mut seen = BTreeSet::new();
-        a.iter().all(|(k, vs)| {
-            let Some((name, want)) = b
-                .iter()
-                .find(|(n, _)| self.matches(k.as_bytes(), n.as_bytes(), false))
-            else {
-                return false;
-            };
-            !contains_signature_marker(
-                &super::super::scan::decoded(k.as_bytes()).to_ascii_uppercase(),
-            ) && seen.insert(name)
-                && vs.len() == want.len()
-                && vs
-                    .iter()
-                    .zip(want)
-                    .all(|(x, y)| self.matches(x.as_bytes(), y.as_bytes(), false))
-        })
-    }
-    fn matches_request(&self, a: &HttpRequest, b: &HttpRequest) -> bool {
-        let (path, query) = a
-            .url
-            .split_once('?')
-            .map_or((a.url.as_str(), None), |(p, q)| (p, Some(q)));
-        let (want_path, want_query) = b
-            .url
-            .split_once('?')
-            .map_or((b.url.as_str(), None), |(p, q)| (p, Some(q)));
-        self.matches(a.method.as_bytes(), b.method.as_bytes(), false)
-            && self.matches(path.as_bytes(), want_path.as_bytes(), false)
-            && match (query, want_query) {
-                (Some(q), Some(w)) => self.matches(q.as_bytes(), w.as_bytes(), true),
-                (None, None) => true,
-                _ => false,
-            }
-            && self.headers(&a.headers, &b.headers)
-            && self.matches(&a.body, &b.body, spelling::form(a))
-    }
-}
+#[path = "observation.rs"]
+mod observation;
+use observation::Signatures;
 #[derive(Default)]
 struct Position {
     next: usize,
     mismatch: bool,
     returned_transport_error: bool,
 }
+type Sighting = (&'static str, Zeroizing<Vec<u8>>);
 pub(in crate::abi::v4) struct Recorder {
     signatures: Mutex<Signatures>,
+    inventory: Option<Arc<capture::Inventory>>,
+    inbound: Mutex<Vec<Sighting>>,
     expected: Vec<Descriptor>,
     pos: Mutex<Position>,
     exchanges: Vec<Exchange>,
+    services: Option<ReplayServices>,
+}
+struct ReplayServices {
     keys: Keys,
     config: Config,
     time: crate::time::Timestamp,
@@ -206,30 +43,35 @@ impl Recorder {
     pub(super) fn new(f: &sample::Sample, exchanges: Vec<Exchange>, keys: Keys) -> Self {
         Self {
             signatures: Mutex::default(),
+            inventory: None,
+            inbound: Default::default(),
             expected: f.signatures.clone(),
             pos: Mutex::default(),
             exchanges,
-            keys,
-            config: f.config.clone(),
-            time: crate::time::parse(&f.time).unwrap(),
-            random: Mutex::new(crate::replay::SeedStream::new(
-                BASE64_STANDARD
-                    .decode(&f.random_seed)
-                    .unwrap()
-                    .try_into()
-                    .unwrap(),
-            )),
+            services: Some(ReplayServices {
+                keys,
+                config: f.config.clone(),
+                time: crate::time::parse(&f.time).unwrap(),
+                random: Mutex::new(crate::replay::SeedStream::new(
+                    BASE64_STANDARD
+                        .decode(&f.random_seed)
+                        .unwrap()
+                        .try_into()
+                        .unwrap(),
+                )),
+            }),
         }
     }
     pub(super) fn scan(&self, scanner: &mut Scanner) -> Result<()> {
+        let keys = &self.services.as_ref().context("missing replay keys")?.keys;
         use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
-        for value in self.keys.secrets.values().chain(self.keys.decoded.values()) {
+        for value in keys.secrets.values().chain(keys.decoded.values()) {
             scanner.add(value);
         }
-        for pem in self.keys.public.values() {
+        for pem in keys.public.values() {
             scanner.add(pem.as_bytes());
         }
-        for key in self.keys.private.values().chain(self.keys.signers.values()) {
+        for key in keys.private.values().chain(keys.signers.values()) {
             scanner.add(key.to_pkcs8_pem(LineEnding::LF)?.as_bytes());
             scanner.add(key.to_pkcs8_der()?.as_bytes());
             scanner.add(
@@ -317,63 +159,55 @@ impl Recorder {
     }
     pub(in crate::abi::v4) fn observe_compute(&self, nodes: &[Node], secret: bool, value: &[u8]) {
         let mut signatures = self.signatures.lock().unwrap();
-        if secret
-            || nodes
-                .iter()
-                .flat_map(|n| n.operands.iter().chain(&n.key))
-                .any(|op| matches!(op, Operand::Data(data) if signatures.contains(data)))
-        {
-            if value.is_empty() {
-                return;
-            }
-            let index = signatures
-                .values
-                .iter()
-                .find(|(_, v)| **v == value)
-                .map_or(signatures.values.len(), |(id, _)| id - 1);
-            if !self
-                .expected
-                .get(index)
-                .is_some_and(|d| d.matches(nodes, |data| signatures.data_part(data)))
-            {
-                signatures.mismatch = true;
-            }
-            signatures.observe(value);
-            if let Some(raw) =
-                super::super::crypto::unencoded_result(value, &nodes.last().unwrap().encoding)
-                && !signatures.raw.contains(&raw)
-            {
-                signatures.raw.push(raw);
-            }
-        }
+        let expected = self.inventory.is_none().then_some(self.expected.as_slice());
+        signatures.compute(expected, nodes, secret, value);
     }
 }
 impl Environment for Recorder {
     fn config(&self, _: &Cancellation) -> Config {
-        self.config.clone()
+        self.services
+            .as_ref()
+            .map(|s| s.config.clone())
+            .unwrap_or_default()
     }
     fn secret(&self, n: &str, _: &Cancellation) -> Result<Zeroizing<Vec<u8>>> {
-        self.keys
+        self.services
+            .as_ref()
+            .context("missing replay service")?
+            .keys
             .secrets
             .get(n)
             .cloned()
             .context("missing shared credential")
     }
     fn private_key(&self, n: &str, _: &Cancellation) -> Option<Arc<rsa::PrivateKey>> {
-        self.keys.private.get(n).cloned()
+        self.services.as_ref()?.keys.private.get(n).cloned()
     }
     fn public_key_pem(&self, n: &str, _: Instant, _: &Cancellation) -> Result<String> {
-        self.keys
+        self.services
+            .as_ref()
+            .context("missing replay service")?
+            .keys
             .public
             .get(n)
             .cloned()
             .context("missing public credential")
     }
     fn now(&self, _: Instant, _: &Cancellation) -> Result<crate::time::Timestamp> {
-        Ok(self.time)
+        Ok(self
+            .services
+            .as_ref()
+            .context("missing replay service")?
+            .time)
     }
     fn random(&self, b: &mut [u8], _: Instant, _: &Cancellation) -> Result<()> {
-        self.random.lock().unwrap().fill(b);
+        self.services
+            .as_ref()
+            .context("missing replay service")?
+            .random
+            .lock()
+            .unwrap()
+            .fill(b);
         Ok(())
     }
     fn transport(&self) -> Option<&dyn Transport> {
@@ -451,6 +285,9 @@ fn has_placeholder(request: &HttpRequest) -> bool {
             field(name.as_bytes()) || values.iter().any(|s| field(s.as_bytes()))
         })
 }
+
+#[path = "capture.rs"]
+mod capture;
 
 #[cfg(test)]
 mod tests {
@@ -683,4 +520,49 @@ mod tests {
             crate::time::parse(super::super::tests::TIME).unwrap()
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn capture_emits_the_descriptor_and_spelling_that_replay_checks() {
+    let inventory = Replay::recording_inventory();
+    let op = inventory.operation();
+    let nodes = [
+        Node {
+            op: "digest".into(),
+            algorithm: "sha256".into(),
+            encoding: "raw".into(),
+            key: None,
+            operands: vec![Operand::Data(b"public".to_vec())],
+        },
+        Node {
+            op: "hmac".into(),
+            algorithm: "sha256".into(),
+            encoding: "base64".into(),
+            key: Some(Operand::Secret("shared".into())),
+            operands: vec![Operand::Node(0)],
+        },
+    ];
+    op.inner.observe_compute(&nodes, true, b"a/b+");
+    let request = HttpRequest {
+        method: "POST".into(),
+        url: "https://api.example.com/x?q=a%2Fb%2B".into(),
+        headers: vec![],
+        body: vec![],
+    };
+    let projected = op.template(&request).unwrap();
+    assert_eq!(
+        projected["url"],
+        "https://api.example.com/x?q=TEST_SIGNATURE_REGENERATED_AT_REPLAY_1_PCT"
+    );
+    let sig = op.inner.signatures.lock().unwrap();
+    assert_eq!(
+        sig.descriptors[0].write()["prefix"][0]["parts"],
+        json!([{"sha256":digest(b"public")}])
+    );
+    assert_eq!(
+        sig.descriptors[0].write()["key"],
+        json!({"secret":"shared"})
+    );
+    assert_eq!(sig.descriptors[0].write()["parts"], json!([{"node":0}]));
 }

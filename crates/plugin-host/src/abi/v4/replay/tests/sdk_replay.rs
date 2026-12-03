@@ -382,3 +382,37 @@ fn credential_spellings_in_offline_instructions_are_secret_leak_live_and_in_repl
         }
     }
 }
+
+fn literal_instruction_marker(form: bool) {
+    let mode = if form { "form" } else { "redirect" };
+    let mut fixture = create(mode);
+    // The guest computes the normal HMAC, then joins two public config fragments.
+    fixture["config"]["mode"] =
+        format!("echo-{mode}:TEST_SIGNATURE_:REGENERATED_AT_REPLAY_1").into();
+    let instruction = &mut fixture["expected"]["result"]["payment"]["instruction"];
+    if form {
+        instruction["fields"][0]["name"] = "anything".into();
+    } else {
+        instruction["value"] = format!("https://api.example.com/pay?value={MARK}_1").into();
+    }
+    match single(create_manifest(true, form), CREATE, &fixture) {
+        Ok(report) => assert!(
+            !report.passed(),
+            "fresh-key replay accepted the guest's literal marker"
+        ),
+        Err(error) => assert!(
+            format!("{error:#}").contains("literal signature marker in instruction"),
+            "{error:#}"
+        ),
+    }
+}
+
+#[test]
+fn literal_marker_in_redirect_query_fails_replay() {
+    literal_instruction_marker(false);
+}
+
+#[test]
+fn literal_marker_in_form_post_field_fails_replay() {
+    literal_instruction_marker(true);
+}

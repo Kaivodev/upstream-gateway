@@ -1,9 +1,9 @@
 //! Stable descriptions of successful host compute calls. Only public fragments are hashed.
 use super::super::common::kaivo::crypto::crypto::{Node, Operand};
 use super::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Atom {
     Secret(String),
@@ -12,7 +12,7 @@ pub(super) enum Atom {
     Sha256(String),
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(untagged)]
 pub(super) enum Part {
     Atom(Atom),
@@ -20,12 +20,13 @@ pub(super) enum Part {
     Fragments(Vec<Atom>),
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Compute {
     op: String,
     algorithm: String,
     encoding: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     key: Option<Atom>,
     parts: Vec<Part>,
 }
@@ -55,30 +56,40 @@ impl Descriptor {
     }
 
     pub fn matches(&self, nodes: &[Node], data: impl Fn(&[u8]) -> Part) -> bool {
-        if nodes.len() != self.0.len() {
-            return false;
-        }
+        Self::observe(nodes, data).as_ref() == Some(self)
+    }
+
+    pub fn observe(nodes: &[Node], data: impl Fn(&[u8]) -> Part) -> Option<Self> {
         let operand = |op: &Operand| match op {
             Operand::Secret(s) => Part::Atom(Atom::Secret(s.clone())),
             Operand::Node(i) => Part::Atom(Atom::Node(*i as usize)),
             Operand::Data(d) => data(d),
         };
-        self.0.iter().zip(nodes).all(|(expected, node)| {
-            expected.op == node.op
-                && expected.algorithm == node.algorithm
-                && expected.encoding == node.encoding
-                && match (&expected.key, &node.key) {
-                    (None, None) => true,
-                    (Some(key), Some(op)) => operand(op) == Part::Atom(key.clone()),
-                    _ => false,
-                }
-                && expected.parts.len() == node.operands.len()
-                && expected
-                    .parts
-                    .iter()
-                    .zip(&node.operands)
-                    .all(|(part, op)| *part == operand(op))
-        })
+        let mut graph = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let key = match node.key.as_ref().map(operand) {
+                Some(Part::Fragments(_)) => return None,
+                Some(Part::Atom(atom)) => Some(atom),
+                None => None,
+            };
+            graph.push(Compute {
+                op: node.op.clone(),
+                algorithm: node.algorithm.clone(),
+                encoding: node.encoding.clone(),
+                key,
+                parts: node.operands.iter().map(operand).collect(),
+            });
+        }
+        Some(Self(graph))
+    }
+
+    pub fn write(&self) -> Value {
+        let (last, prefix) = self.0.split_last().expect("validated compute graph");
+        let mut value = json!(last);
+        if !prefix.is_empty() {
+            value["prefix"] = json!(prefix);
+        }
+        value
     }
 }
 

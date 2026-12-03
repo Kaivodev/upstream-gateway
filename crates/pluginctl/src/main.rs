@@ -1,6 +1,7 @@
 mod build;
 mod new;
 mod record;
+mod record_v4;
 mod v4;
 use anyhow::{Context, Result, bail, ensure};
 use plugin_host::{
@@ -28,12 +29,24 @@ fn main() {
     }
 }
 fn run() -> Result<()> {
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("record")) {
+        ensure!(
+            env::args_os().skip(2).all(|v| v.to_str().is_some()),
+            "record: invalid option"
+        );
+    }
     let mut args = env::args().skip(1);
     let cmd = args.next().context("expected a subcommand")?;
     let mut opts = BTreeMap::new();
     let mut allow = false;
+    let mut check_recipe = false;
     while let Some(k) = args.next() {
-        if cmd == "build" && k == "--allow-uncommitted" {
+        if cmd == "record" && k == "--check-recipe" {
+            ensure!(!check_recipe, "duplicate option");
+            check_recipe = true;
+            continue;
+        }
+        if matches!(cmd.as_str(), "build" | "record") && k == "--allow-uncommitted" {
             ensure!(!allow, "duplicate option");
             allow = true;
             continue;
@@ -61,11 +74,11 @@ fn run() -> Result<()> {
     };
     if cmd == "record" {
         let plugin = path("--plugin")?;
-        let out = path("--out")?;
-        let sim = opts.remove("--sim").context("missing --sim")?;
+        let recipe = opts.remove("--recipe");
+        let out = opts.remove("--out");
+        let sim = opts.remove("--sim");
         ensure!(opts.is_empty(), "unknown option");
-        ensure!(v4::generation(&plugin)? == 3, "v4 recorder arrives in S4a2");
-        return record::run(&plugin, &sim, &out);
+        return record_v4::dispatch(&plugin, recipe, sim, out, check_recipe, allow);
     }
     if cmd == "build" {
         let plugin = path("--plugin")?;

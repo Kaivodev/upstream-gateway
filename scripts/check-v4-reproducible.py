@@ -53,7 +53,7 @@ def acceptance(tmp):
         run(repo, CTL, "new", "--family", name, "--type", "payment",
             error="collision" if name.endswith("verify") else "family")
     assert tree(family) == original
-    assert set(tree(family / "record")) == {"README.md"}
+    assert set(tree(family / "record")) == {"README.md", "trade.json", "verify.json"}
     deny = tomllib.loads((family / "deny.toml").read_text())
     assert set(deny["licenses"]["allow"]) == {"MIT", "Apache-2.0"}
     assert deny["sources"]["unknown-registry"] == deny["sources"]["unknown-git"] == "deny"

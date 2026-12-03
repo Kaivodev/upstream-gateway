@@ -170,7 +170,16 @@ impl State {
         }
         let mut budget = Budget::default();
         let mut values: Vec<Value> = Vec::with_capacity(nodes.len());
-        for n in nodes {
+        let observer = self.replay.as_ref().filter(|r| r.recording());
+        let mut derived = [false; 16];
+        for (index, n) in nodes.iter().enumerate() {
+            if let Some(observer) = observer {
+                derived[index] = n.operands.iter().chain(&n.key).any(|op| match op {
+                    Operand::Secret(_) => true,
+                    Operand::Data(b) => observer.derived(b),
+                    Operand::Node(i) => derived.get(*i as usize).copied().unwrap_or(false),
+                });
+            }
             self.step_active()?;
             let op = n.op.as_str();
             let alg = n.algorithm.as_str();
@@ -185,10 +194,11 @@ impl State {
                         return Err("crypto_graph");
                     };
                     let (text, flow) = budget.operand(operand, self, &values)?;
-                    values.push(Value {
-                        bytes: primitives::decode(text, &n.encoding)?,
-                        flow,
-                    });
+                    let bytes = primitives::decode(text, &n.encoding)?;
+                    if let Some(observer) = observer {
+                        observer.protect(&bytes)?;
+                    }
+                    values.push(Value { bytes, flow });
                     continue;
                 }
                 _ => return Err("crypto_graph"),
@@ -226,7 +236,14 @@ impl State {
                     )
                 }
             };
+            let protected = observer.filter(|_| derived[index]);
+            if let Some(r) = protected {
+                r.protect(&raw)?;
+            }
             let bytes = encode(raw, &n.encoding)?;
+            if let Some(r) = protected {
+                r.protect(&bytes)?;
+            }
             // PKCS#1 v1.5 verification recovers the signed digest. Signing alone
             // cannot declassify a constant derived only from credentials.
             if matches!(op, "digest" | "hmac" | "sign") && input.flow.has_data {
@@ -279,6 +296,9 @@ impl Host for State {
         signature: Vec<u8>,
     ) -> wasmtime::Result<bool> {
         self.crypto_call(|s| {
+            if let Some(r) = &s.replay {
+                r.inbound("rsa-sign", &signature)?;
+            }
             for field in [&alg, &key].into_iter().chain(&id) {
                 scan(&s.scan, field.as_bytes())?;
             }
@@ -305,6 +325,13 @@ impl Host for State {
 
     fn equal(&mut self, a: Vec<u8>, b: Vec<u8>) -> wasmtime::Result<bool> {
         self.crypto_call(|s| {
+            if let Some(r) = s.replay.as_ref().filter(|r| r.recording()) {
+                if r.derived(&a) {
+                    r.inbound("equal", &b)?;
+                } else if r.derived(&b) {
+                    r.inbound("equal", &a)?;
+                }
+            }
             scan(&s.scan, &a)?;
             scan(&s.scan, &b)?;
             Ok(bool::from(a.ct_eq(&b)))
@@ -322,6 +349,9 @@ impl Host for State {
     ) -> wasmtime::Result<Result<Vec<u8>, String>> {
         let mut buffer = Zeroizing::new(sealed);
         let result = self.crypto_call(|s| {
+            if let Some(r) = &s.replay {
+                r.inbound("aead-seal", &buffer)?;
+            }
             for field in [alg.as_bytes(), &nonce, &aad, &buffer] {
                 scan(&s.scan, field)?;
             }
