@@ -10,9 +10,11 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 | --- | --- |
 | `crates/upstream-gateway` | The service: gRPC, journal, credentials, KMS, egress and migrations |
 | `crates/plugin-host` | Component host: engine, admission, validation and replay. `src/abi/v3` is the frozen ABI v3 host |
-| `crates/plugin-package` | Manifest v4 (release candidate), capability registry and admission. Not used by the gateway yet |
+| `crates/plugin-package` | ABI v4 release-candidate manifest, capability registry and admission |
 | `crates/pluginctl` | Build, package, verify, replay, record, calibrate and stress plugins |
 | `wit` | Frozen ABI v3 interfaces and ABI v4 release-candidate worlds in `wit/v4` |
+| `sdk/rust`, `third_party/cargo` | Independent Rust SDK for v4 and reviewed offline crate sources |
+| `plugins/<family>` | Generated v4 family workspace with trade, verify and shared protocol crates |
 | `guest` | ABI v3 SDK, plugins and vendored crates, a separate Cargo workspace |
 | `proto` | Copies of the gRPC contracts with their source version, and the gRPC health contract |
 | `testdata` | Released packages and original replay reports in `corpus`, and a standalone WASM guest in `v4-probe` for sandbox tests |
@@ -22,6 +24,8 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 
 Install the Rust toolchain in `rust-toolchain.toml`, wasm-tools 1.263.0 and wit-bindgen-cli 0.63.0. The builder also uses Python 3.14.7, Git and tar. Run `cargo fetch --locked` for the host. Guest sources and generated bindings are included. Run `make check plugins replay repro` to test, package, replay and compare two independent builds. Reports are under `dist/reports/`. Run `make bench calibrate stress` for measurements and `make deny vet` for admission checks.
 
+### Frozen ABI v3 commands
+
 `scripts/build-plugins.sh [CODE...]` builds, packages and replays the named plugins, or all of them, into `dist/packages/CODE` and `dist/reports/CODE.json`. Other repositories should call it rather than depend on plugin paths.
 
 `make corpus` replays every released package in [testdata/corpus](testdata/corpus/README.md) and requires the report its release produced, byte for byte. Use `target/debug/pluginctl verify --dir PACKAGE --repo CHECKOUT` to verify a committed package. Host callers provide a role, credentials and a deadline-aware transport. See [PILOT_NOTES.md](PILOT_NOTES.md) for measured limits, audit status and remaining work.
@@ -30,7 +34,43 @@ ABI v3 is frozen. `frozen.lock` holds digests of `crates/plugin-host/src/abi/v3`
 
 To refresh the vendored contract, set `PROTOBUF_DIR` to a protobuf checkout and run `PROTOBUF_VERSION=v0.18.0 make proto-sync`. Run `make proto-check` to verify the digests in `proto/source.json`. With `PROTOBUF_DIR` set, it also compares both files with the recorded tag.
 
-## Plugins
+## ABI v4 family authoring
+
+Run these commands from the checkout root with the pinned development tools installed.
+
+```sh
+make ctl
+ctl=target/debug/pluginctl
+"$ctl" new --family demo-pay --type payment
+for role in trade verify; do
+    "$ctl" build --plugin "plugins/demo-pay/$role" --allow-uncommitted --out "dist/v4/build/$role"
+    "$ctl" package --dir "dist/v4/build/$role" --out "dist/v4/packages/$role"
+    "$ctl" replay --dir "dist/v4/packages/$role" --out "dist/v4/$role-report.json"
+done
+```
+
+Each generated role queries the synthetic HTTPS lookup endpoint using its own named
+bearer credential. The POST body contains the wire order ID. A successful
+response contains `wire-id|minor-units|currency|transaction-id`. The five
+synthetic fixtures per role include HTTP 401 for `signature_error`. Replace the
+synthetic protocol and fixtures together as you implement your upstream.
+
+For release verification, build and package again from clean committed source.
+Pass the checkout containing that commit to the verifier. The generated
+`ci/check.sh` runs this sequence for both roles.
+
+```sh
+"$ctl" build --plugin plugins/demo-pay/trade --out dist/v4/build/trade
+"$ctl" package --dir dist/v4/build/trade --out dist/v4/packages/trade
+"$ctl" verify --dir dist/v4/packages/trade --repo .
+```
+
+Verification uses local Git objects and the pinned toolchain. An uncommitted
+package supports development replay only. Each family owns its Cargo lock,
+dependency allowlist, deny policy and vet store. Run `make deny vet` after
+changing dependencies. The S4a2 recorder will supply recording recipes.
+
+## Frozen ABI v3 plugins
 
 To record EPay V1 fixtures, start upstream-sim in its test environment and export its control token as `UPSTREAM_SIM_CONTROL_TOKEN` (at least 16 bytes). Run `target/debug/pluginctl record --plugin guest/plugins/epay_v1 --sim http://127.0.0.1:9080 --out TRADE_FIXTURES` with the simulator's actual loopback port. Repeat with `guest/plugins/epay_v1_verify` and a separate output directory. Each directory must be empty or new. The recorder captures four creates, six queries and five callback cases for trading, and six queries with the verification host. Query cases cover paid, missing order, invalid key, transport timeout, amount mismatch and timeout-inferred closure. Both plugins require `unpaid_timeout_seconds` as a decimal string from 1 to 2592000. Each component HTTP exchange has a two-second deadline and can reach only the selected simulator socket. Before publishing, the recorder scans the fixtures for credentials and signatures and replays them with fresh keys. The recorded query URL retains the merchant key placeholder. After installing both fixture sets, run `make check plugins replay repro deny vet` and `make bench calibrate stress`.
 

@@ -969,7 +969,7 @@ The sandbox that wrote this branch could not start PostgreSQL. Against a tempora
 
 ### Review
 
-State reads and writer lock acquisition retry transient storage errors before dispatch. A failed open, invalid length or digest, or unsuccessful read produces a replayable NOT_SENT `state_unavailable`. This includes a read that still fails when the ten-second storage retry window ends, and a KMS failure, as a KMS failure on credentials produces `credential_unavailable`. The result belongs to the idempotency key, so a retry needs a new key. Payment derives a callback key from the complete request, so an identical callback redelivery replays it. Credential failures retain `credential_unavailable`. A writer retries its pre-dispatch read with a fresh transaction and the order lock. A terminal transaction error still goes through fencing and recovery. PostgreSQL releases the transaction-scoped advisory lock on rollback or disconnect, and a lost commit acknowledgement leaves the commit outcome uncertain. Reacquiring the lock cannot prove uninterrupted ownership: another writer could have dispatched without appending a version. Retrying the old guest result in that interval would violate order serialization.
+State reads and writer lock acquisition retry transient storage errors before dispatch. A failed open, invalid length or digest, or unsuccessful read produces a replayable NOT_SENT `state_unavailable`. This includes a read that still fails when the ten-second storage retry window ends, and a KMS failure, as a KMS failure on credentials produces `credential_unavailable`. The result belongs to the idempotency key, so a retry needs a new key. Payment uses `op:GrantID` for create and close. Each `order.dispatch_control`, `retry_claimed` and `close_claimed` receives a fresh audit UUIDv7 as its GrantID (payment `internal/orders/postgres.go`, around line 554), so every retry changes the key. Query keys carry a round. Only a byte-identical callback redelivery replays `state_unavailable`, and active query covers it. Credential failures retain `credential_unavailable`. A writer retries its pre-dispatch read with a fresh transaction and the order lock. A terminal transaction error still goes through fencing and recovery. PostgreSQL releases the transaction-scoped advisory lock on rollback or disconnect, and a lost commit acknowledgement leaves the commit outcome uncertain. Reacquiring the lock cannot prove uninterrupted ownership: another writer could have dispatched without appending a version. Retrying the old guest result in that interval would violate order serialization.
 
 A hot order can occupy half the connection pool until the RPC deadline. A lock timeout records NOT_SENT `cancelled` for that idempotency key, and a same-key retry replays it. Startup and `check` require the trade role, migration 003 and effective SELECT and INSERT privileges. Before promotion, the stable runner and 003 must agree on one insertion of the history row with `min_reader = 2`. Stable migration prints the draft notice only below version 3.
 
@@ -996,3 +996,164 @@ The original reviewer re-reviewed the fixes and A164 on `5013681`. Every finding
 - R23: the lease-generation check in `protect_callback`. A stale owner could rewrite a callback commitment, but only with a commitment of the same callback bytes.
 
 The reviewer's outage test reached no state row, so it never evaluated the failing projection. The ported test first stores a row. It pins the replayable result described in the Review section.
+
+## S4a1 SDK, packaging and replay fixes
+
+Part 1 delivers the independent Rust SDK and its offline crate source. Part 2 adds development build, package, replay and verify commands for v4, the source closure, family scaffolding with `pluginctl new`, and CI family discovery. S4a2 owns recording.
+
+A validated zero-request `create_payment` with `create.offline@1` can carry an observed signature in the redirect query (request-query spelling rules) or any `form_post` field value (raw bytes). HTTP secret placements authorize expansion of credentials into transport requests. The instruction projection uses the operation's original signature descriptors and numbering, preserves all surrounding bytes and counts placed values when checking `unplaced_signatures`. A signed create result discarded by host validation cannot produce a report.
+
+Slot keys and ordered parts accept `{"secret":"webhook_key","decode":"hex"}` or standard padded `base64`. The sample supplies only a format and original byte count. Parse checks require a matching explicit spec, reject unsupported operands and validate sizes for fixed-size primitives. Fresh replay credential material is decoded once per named operand, checked against the spec's length, zeroized and included in outcome scanning. Input, encoded output and expanded wire bytes each have their own 1 MiB limit across the sample. Input charges every use of a part and HMAC or AEAD key at its resolved byte length, including repeated slot references. AEAD nonce and AAD charge their decoded lengths. An RSA selector contributes no private-key bytes.
+
+The SDK has a separate lock, offline directory source and no default exports. Its sole registry dependency is the ordinary, checksum-preserving copy of `wit-bindgen 0.63.0` from the frozen guest vendor. Cargo requires no additional lock-only packages for this graph. SDK cargo-deny accepts MIT and Apache-2.0 and denies unknown registries and Git sources. SDK cargo-vet uses the guest audit evidence. Shared host/SDK vectors cover money, UTC, form/query, strict and canonical JSON, and credential placeholder spelling. The SDK retains JSON source spans for signed values.
+
+### Part 1 verification
+
+Before the replay fixes, an offline redirect fixture failed admission with `signature placement disagrees with descriptors`. Marking the same value unplaced was accepted, and a signed result discarded during host validation still produced a report. The integration tests now replay redirect, percent-spelled redirect and named form placements with fresh keys. They check descriptor changes, missing occurrences, changed spelling and surrounding bytes. Signatures in the redirect path or host, another result field, a form field name or target URL, a percent-spelled form value, or a non-offline create abort the run.
+
+The original parser rejected the whole-credential decoder with `invalid sample members`. The parser tests cover missing or mismatched specs, unknown decoders, slicing, unnamed members and an AES key of the wrong decoded length. Malformed actual text and length mismatches are also tested at the material decoder. A real guest verifies the independently computed HMAC. Substituting credential text for the decoded key broke that round-trip. Removing decoded bytes from the scan allowed an echo through and failed its test.
+
+The original budget check accepted two slots at the combined limit plus one byte. Restoring a per-slot counter after the fix reproduced that failure. Additional boundary coverage charges both keys, a 12-byte nonce and the AAD against the same remaining budget.
+
+Offline SDK resolution first failed at the missing directory source. Before implementation the native contract tests failed to resolve the new APIs, and the empty example had no query export. An extra generated file failed the complete binding comparison. A query value ending in a question mark initially swallowed the separator before a credential placeholder. The test retains the original target bytes. The first full query example measured 36,705 bytes. The smaller example posts the wire ID directly and parses its response without collecting fields into a vector.
+
+On `aarch64-apple-darwin` with Rust 1.99.1, the release examples were wrapped with the pinned wasm-tools and stripped with `wasm-tools strip --all` before loading. Standalone create-refund exports the requested world. Admission rejects it for the missing query-refund operation, and admits the paired trade component.
+
+| SDK example | Stripped bytes |
+| --- | ---: |
+| Query payment | 27,514 |
+| Create payment | 27,090 |
+| Close payment | 22,440 |
+| Create refund | 22,878 |
+| Query refund | 22,427 |
+| Callback | 25,679 |
+| Verification with both queries | 33,215 |
+| Trade with both refund operations | 28,275 |
+| Query with raw JSON spans and host crypto | 60,830 |
+| Signed create used by replay tests | 40,108 |
+
+Query payment is 5,254 bytes below 32 KiB and imports no crypto. With the host toolchain already built, SDK formatting, clippy, native tests, drift, and the component matrix took 21.08 seconds on this Mac. The six SDK-backed replay tests took another 14.85 seconds in a separate invocation. An empty SDK Cargo home and target successfully ran the native suite offline in 2.95 seconds. Hosted Linux and macOS times and Linux component sizes await CI.
+
+The final offline `make bindings` and complete SDK drift check passed. All frozen guest and independent probe bindings matched the checkout. `make check` passed in 440 seconds, including 285 host unit tests, the separately invoked SDK component matrix, and all 53 archived report comparisons. A subsequent focused projection test also passed. Permitting one request in the offline projection made that test miss the protected value. The same test checks a signature simultaneously placed in an allowed query and another result field. Isolated native SDK mutations of the registry constant, JSON depth bound, raw span, graph node limit and money grammar each failed its named test.
+
+Frozen `make deny` passed advisories, bans, licenses and sources for the host, historical guest and SDK against cached RustSec revision `c9f6c91a44dbad9d71742329e9df061279f9c4be`. Frozen `make vet` reported 12 fully audited historical guest dependencies and one fully audited SDK dependency. Verification used writable local cache copies. The sandbox refused the scheduling adjustment on `nice -n 10`. Cargo and Make commands were issued serially.
+
+All six legacy packages built, passed 101 replay cases, reproduced byte for byte across two paths and passed bench and calibration. Each stress run produced 16 reports identical to its serial replay. Every archived report blob also matched the base commit and its recorded digest. The existing EPay signing, transport, callback and evidence tests passed, and the CLI retained its record command. Live EPay recording against the external simulator and hosted CI were outside the offline run.
+
+### Part 2 source closure
+
+Before the first family build, the v4 closure is defined as SHA-256 over unsigned
+64-bit big-endian length-prefixed byte strings. Feed the domain
+`kaivo.plugin.source-closure.v4`, the canonical JSON descriptor and, in sorted
+checkout-relative UTF-8 path order, the three strings `file`, path and contents.
+The descriptor binds the family, role, operation features, resolved compilation
+units and features, target, host triple, release profile, remaps, componentization
+arguments and builder, SDK, Rust, Python, wit-bindgen and wasm-tools versions.
+
+The file records cover the family's Cargo.toml, Cargo.lock, .cargo/config.toml,
+dependencies.json, the selected role and protocol Cargo.toml and complete src/
+trees, sdk/rust/Cargo.toml and complete src/ (including checked-in bindings),
+scripts/generate-v4-sdk.sh, all WIT inputs under wit/v4, rust-toolchain.toml,
+build-config.json, scripts/build-v4.py and every regular file (including
+.cargo-checksum.json) in each compiled registry package under third_party/cargo.
+The source role manifest supplies operations and package metadata. Its exact
+packaged bytes have their own package digest. Fixtures have their own digest.
+The sibling role sources, other families, SDK examples, recipes, CI and audit
+records do not enter the component closure.
+
+### Dispatch, family review and verification
+
+The strict generation reader checks a regular manifest of at most 65,536 bytes.
+Only generation 3 enters the historical guest builder or EPay recorder. Generation
+4 builds `plugins/<family>/trade` or `verify` and checks the type, derived code,
+SDK features and component interfaces. Unknown generations, duplicate members
+and malformed selectors fail before compilation. A dirty v4 build requires
+`--allow-uncommitted`. Only a full local commit ID can be verified.
+
+Each family maintains its own lock and registry pins (version, package and index
+checksums, exact features), deny policy and vet imports of the SDK and guest
+audits. Native compiler extensions need separate review by the builder. The one
+reviewed registry build script is the pinned wit-bindgen script. The builder
+takes fresh source and target directories, checks both host and target metadata,
+and checks each compiler unit's dep-info. The compiler wrapper replaces Cargo's
+path-dependent symbol metadata with the first 16 hex digits of SHA-256 over the
+canonical JSON array of package name, package version, crate name, crate type,
+target (or `host`) and sorted `--cfg` arguments. Its version and the actual unit
+features are in the closure descriptor. Cargo still selects and links the
+artifacts. The family workspace, SDK and historical guest retain independent locks.
+
+`make repro` generates a family in a temporary Git repository, checks the
+generated CI script, builds and replays both roles, and verifies the committed
+packages from another checkout. It exercises the negative admission, dependency,
+fixture and path boundaries and changes an unrelated family, the sibling role
+features and a used SDK source. The CI matrix also discovers checked-in
+`plugins/*/ci/check.sh` scripts. The zero-family case and deny/vet discovery
+across two families run in `make check`.
+
+The obsolete undeclared-form-field rejection and declaration-list validation
+(empty, duplicate, invalid, oversized, and missing form/offline prerequisites)
+were removed. The raw-only marker test remains. Live and replay execution
+exercise raw, hex and base64 credentials in both instruction placements. A
+form field name, form target, redirect host or path, another result field, or a
+create with dispatch cannot carry a signature marker.
+
+S4a2 adds recording recipes, loopback capture, in-memory sanitization and
+fresh-key replay before fixture publication. The starter includes only a
+recording README and synthetic queries. Release tooling must produce
+`release.json` beside the package, with per-file sizes and hashes, all three
+digests, source commit and build run. This remains **required before the freeze gate**.
+
+### Part 2 regression evidence
+
+| Check | Observed failure before correction |
+| --- | --- |
+| Offline instruction markers | Removing the form declaration from the test manifest caused `signature placement disagrees with descriptors`. A changed HMAC descriptor still returned a report. The location tests also caught a rejected create without the `secret_leak` classification. |
+| CLI dispatch and material | The old CLI required `--dir` for `new`, required a guest member for `build`, and rejected `abi_rc` in package, replay and verify. The passing workflow compares the exact manifest, component, fixture paths, bytes and passing reports. |
+| Closure and compile units | Workspace metadata included an optional registry dependency selected only by verify. The trade build failed with `metadata and compilation disagree`. The role-specific Cargo tree now reconciles metadata with the actual compiler messages. An edit to uncompiled vendor source also used to fail checksum validation for trade. Only resolution metadata is staged for a lock-only crate. The role that compiles it still checks its complete file set and bytes. |
+| Canonical manifest and protocol | A legal enum value containing a newline caused `noncanonical packaged manifest`. The host canonical encoder now supplies the build output. The native protocol test initially accepted the noncanonical amount `073`; the template now uses the SDK money validator. |
+| Two-path verification | Fresh builds with identical closures had different core module function orders. Cargo's SDK fingerprint included the external path dependency's absolute path. Adding a constant target rustflag still produced two digests in eight builds. Normalizing the compiler unit metadata fixed the independent builds. |
+| Dependency review and discovery | The SDK check rejected a legitimate family-only vendor directory, then accepted a linked family lock in the negative test. The Make discovery test initially failed with no `family-check` target. The first generated vet store failed cargo-vet's locked formatting check. The generated policy now passes the real tools offline. |
+
+### Part 2 verification results
+
+On `aarch64-apple-darwin` with Rust 1.99.1, the final two-checkout acceptance
+run took **107.78 seconds** with the generated family's deny and vet checks
+enabled. Both roles replayed their five synthetic cases. The verifier reproduced
+the following bytes from temporary commit
+`f2bd0afbd5e07effb32d3cc868a4c5bf89632208` while the second checkout had a
+deliberately unbuildable working copy of the selected crate.
+
+| Role | Wasm SHA-256 | Canonical manifest SHA-256 |
+| --- | --- | --- |
+| trade | `a6e4db113450c1f49ae1f4099e3c2594c30419ee5c3a551e488e4cf7fa415b62` | `0d99bb9c2b6b02ab61b236b8f5a76dd255287a8b28e7e6eec41c101ea18cca8f` |
+| verify | `cad65342a020779c2fbbca39ad99d4992a9fc5a1f060e753950346cad502965f` | `13d34e7a8e05aa60a1b9665c35a3d5e7a3bd52fd4d6561f7416a5e6123032596` |
+
+`make check` passed in 558.95 seconds. The host unit suite had 288 passes and
+the separately invoked SDK component matrix passed. All 53 released reports
+matched their archived bytes. Legacy EPay recorder tests passed.
+`make bindings` regenerated 2 frozen guest, 7 probe and 7 SDK files in an
+isolated copy. All 16 files matched byte for byte. Frozen deny passed against
+the local advisory database with the same 13 host duplicate-version warnings
+as part 1. Frozen vet reported 12 audited dependencies for the legacy guest
+and one each for the SDK and generated family.
+
+The acceptance restricts Git to the file protocol. With `FAMILY_AUDITS=1`, as on the Linux CI job,
+the generated family runs `cargo deny --offline` against the advisory database that `make deny`
+fetched earlier in the job. The first CI run failed because that audit tried to fetch the database
+over HTTPS.
+
+`make replay repro` passed in 267.16 seconds including all 101 legacy cases
+and byte-identical rebuilds of all six legacy packages. Bench, calibration and
+stress passed in 111.99 seconds, with 16 identical stress reports per package.
+All Cargo invocations ran serially under the nice wrapper. The sandbox refused
+the priority adjustment and the measured inherited process niceness was 10.
+
+Discovery and vendor-policy tests took 0.51 and 0.11 seconds respectively.
+The focused replay suite took 19.50 seconds, compared with 14.85 seconds
+recorded in part 1. Together with acceptance these measurements imply about
+113 seconds of additional local execution for the CI job that runs all checks.
+Hosted matrix timing and Linux reproduction await a CI run.
+
+### Part 3 mutation results
+
+The reviewer's run killed mutants that dropped the zero-request condition, projected the entire redirect value, allowed a signed rejected create, accepted percent spellings in form values, projected form field names, exempted instruction values and fields from credential scanning, or accepted a descriptor-less value (dropping the `create.offline@1` check was equivalent because admission requires it whenever `offline_operations` is present). The new redirect regression killed the spelling-check mutant when a raw signature followed by literal `_PCT` incorrectly passed replay, and the restored code passed the ABI v4 suite, `make check`, binding drift, plugin replay and reproducibility, dependency audits, benchmarks, calibration and stress.

@@ -1,16 +1,20 @@
 PLUGINS := $(sort $(notdir $(patsubst %/manifest.json,%,$(wildcard guest/plugins/*/manifest.json))))
+FAMILIES := $(sort $(patsubst %/,%,$(wildcard plugins/*/)))
 PROTOCOLS := $(sort $(notdir $(wildcard guest/*-protocol)))
 CTL = target/debug/pluginctl
 RELEASE_CTL = target/release/pluginctl
 VET_FLAGS ?= --locked
 DENY_CHECKS ?= advisories bans licenses sources
 DENY_FLAGS ?= --locked
-.PHONY: fmt check corpus bindings ctl release-ctl plugins package replay repro bench calibrate stress deny vet vendor
+.PHONY: sdk-check sdk-components fmt check corpus bindings ctl release-ctl plugins package replay repro bench calibrate stress deny vet vendor
 fmt:
 	cargo fmt --all
 	cd guest && cargo fmt --all
 	cd testdata/v4-probe && cargo fmt
-check: proto-check
+	cd sdk/rust && cargo fmt --all
+check: proto-check sdk-check sdk-components
+	python3 -B scripts/test_family_discovery.py
+	python3 -B scripts/test_v4_inputs.py
 	python3 -B scripts/check-frozen.py
 	python3 -B scripts/test_check_frozen.py
 	python3 -B scripts/test_corpus.py
@@ -25,12 +29,22 @@ check: proto-check
 	cd guest && set -e; for p in $(PLUGINS); do cargo clippy --locked --target wasm32-unknown-unknown -p $$p -p kaivo-upstream-sdk -- -D warnings; done
 	cd guest && cargo clippy --locked --target wasm32-unknown-unknown -p abi_probe -- -D warnings
 	cd guest && set -e; for p in $(PROTOCOLS); do for w in trade verification; do cargo clippy --locked --target wasm32-unknown-unknown -p $$p --features $$w -- -D warnings; cargo test --locked -p $$p --features $$w; done; done
+sdk-check:
+	sh scripts/generate-v4-sdk.sh --check
+	python3 -B scripts/check-sdk-inputs.py
+	cd sdk/rust && cargo fmt --all -- --check
+	cd sdk/rust && cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
+	cd sdk/rust && cargo clippy --locked --offline --workspace --all-features --target wasm32-unknown-unknown -- -D warnings
+	cd sdk/rust && cargo test --locked --offline --workspace --all-features
+sdk-components:
+	cargo test --locked -p plugin-host --lib tests::sdk::sdk_component_worlds -- --ignored --nocapture
 corpus:
 	python3 scripts/corpus.py check
 	cargo test --locked -p plugin-host --test corpus
 bindings:
 	sh scripts/bindings.sh
 	sh scripts/generate-v4-probe.sh
+	sh scripts/generate-v4-sdk.sh
 ctl:
 	cargo build --locked -p pluginctl
 release-ctl:
@@ -42,15 +56,23 @@ package: plugins
 replay: package
 	@mkdir -p dist/reports
 	@set -e; for p in $(PLUGINS); do $(CTL) replay --dir dist/packages/$$p --out dist/reports/$$p.json; done
+.PHONY: family-check
+family-check: ctl
+	@set -e; for script in $(wildcard plugins/*/ci/check.sh); do sh "$$script"; done
 repro: ctl
 	python3 scripts/check-reproducible.py
+	python3 -B scripts/check-v4-reproducible.py
 bench calibrate stress: package release-ctl
 	@set -e; for p in $(PLUGINS); do $(RELEASE_CTL) $@ --dir dist/packages/$$p; done
 deny:
 	cargo deny $(DENY_FLAGS) check $(DENY_CHECKS)
 	cd guest && cargo deny $(DENY_FLAGS) check $(DENY_CHECKS)
+	cd sdk/rust && cargo deny --workspace $(DENY_FLAGS) check $(DENY_CHECKS)
+	@set -e; for family in $(FAMILIES); do (cd "$$family" && cargo deny --workspace $(DENY_FLAGS) check $(DENY_CHECKS)); done
 vet:
 	cd guest && cargo vet $(VET_FLAGS)
+	cd sdk/rust && cargo vet $(VET_FLAGS)
+	@set -e; for family in $(FAMILIES); do (cd "$$family" && cargo vet $(VET_FLAGS)); done
 vendor:
 	cd guest && cargo vendor --locked --versioned-dirs vendor
 

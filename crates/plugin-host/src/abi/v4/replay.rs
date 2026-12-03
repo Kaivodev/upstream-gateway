@@ -142,11 +142,12 @@ impl Replay {
     }
     fn case(&self, f: &sample::Sample, run: &mut keys::RunKeys) -> Result<(Value, bool)> {
         let m = self.loaded.manifest();
-        let keys = run.case(m, &f.credentials)?;
+        let mut keys = run.case(m, &f.credentials)?;
         let mut slots = Vec::new();
         let mut protected = Scanner::default();
         let mut fixed = Vec::new();
         for slot in &f.slots {
+            slot.prepare_keys(&f.credentials, &mut keys)?;
             let value = slot.compute(&keys, &slots)?;
             fixed.push(slot.fixed(&fixed));
             if !fixed[slots.len()] {
@@ -162,16 +163,57 @@ impl Replay {
         if let Some(configure) = self.configure_state {
             configure(&mut state);
         }
-        let exec = self
+        let mut exec = self
             .host
             .run_operation(&self.loaded, input, state, self.loaded.class());
         recorder.check_transport(&exec.result)?;
+        recorder.project_instruction(m, &f.operation, &mut exec)?;
         let actual = project(exec)?;
         recorder.scan(&mut protected)?;
-        ensure!(!protected.value(&actual), "regenerated value in actual");
+        ensure!(
+            !protected.value(&actual),
+            "secret_leak: regenerated value in actual"
+        );
         Ok((actual, recorder.matched()))
     }
 }
+fn offline_create(m: &Manifest, op: &str, requests: usize) -> bool {
+    op == "create_payment"
+        && requests == 0
+        && m.offline_operations
+            .as_ref()
+            .is_some_and(|ops| ops.iter().any(|s| s == op))
+        && m.requires.iter().any(|cap| cap == "create.offline@1")
+}
+
+// Both fixture admission and outcome projection use precisely these ranges.
+fn instruction_fields(
+    i: &mut types::Instruction,
+    mut field: impl FnMut(&str, bool) -> Result<Option<String>>,
+) -> Result<()> {
+    match i.kind.as_str() {
+        "redirect" => {
+            // A validated redirect has no fragment. Never treat one in an expectation as query.
+            let before_fragment = i.value.split('#').next().unwrap();
+            if let Some((path, query)) = before_fragment.split_once('?')
+                && let Some(value) = field(query, true)?
+            {
+                i.value
+                    .replace_range(path.len() + 1..before_fragment.len(), &value);
+            }
+        }
+        "form_post" => {
+            for f in &mut i.fields {
+                if let Some(value) = field(&f.value, false)? {
+                    f.value = value;
+                }
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
 fn project(e: Execution) -> Result<Value> {
     let mut actual = sample::Expected {
         category: String::new(),

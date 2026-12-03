@@ -24,6 +24,7 @@ mod concurrency;
 mod crypto;
 mod execution;
 mod generations;
+pub(super) mod sdk;
 
 const ALL: &[&str] = &[
     "create_payment",

@@ -1,0 +1,23 @@
+[package]
+name = "sdk-component"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+default = []
+create-payment = ["kaivo-upstream-sdk/create-payment"]
+query-payment = ["kaivo-upstream-sdk/query-payment"]
+close-payment = ["kaivo-upstream-sdk/close-payment"]
+create-refund = ["kaivo-upstream-sdk/create-refund"]
+query-refund = ["kaivo-upstream-sdk/query-refund"]
+callback = ["kaivo-upstream-sdk/callback"]
+host-crypto = []
+
+[dependencies]
+kaivo-upstream-sdk = { path = "../..", default-features = false }

@@ -21,6 +21,23 @@ pub(super) enum Format {
 }
 
 impl Format {
+    pub(super) fn decode(self, text: &[u8], size: usize) -> Result<Bytes> {
+        let mut bytes = Zeroizing::new(Vec::new());
+        match self {
+            Self::Hex => {
+                let (pairs, tail) = text.as_chunks::<2>();
+                ensure!(tail.is_empty(), "invalid slot hex");
+                for &[a, b] in pairs {
+                    let digit = |c: u8| char::from(c).to_digit(16).context("invalid slot hex");
+                    bytes.push((16 * digit(a)? + digit(b)?) as u8);
+                }
+            }
+            Self::Base64 => BASE64_STANDARD.decode_vec(text, &mut bytes)?,
+            Self::Alnum => bail!("invalid slot decode"),
+        }
+        ensure!(bytes.len() == size, "decoded credential length mismatch");
+        Ok(bytes)
+    }
     pub(super) fn size(self, bytes: usize) -> usize {
         match self {
             Self::Alnum => bytes,
@@ -76,6 +93,7 @@ pub(super) struct RunKeys {
 #[derive(Default)]
 pub(super) struct Keys {
     pub secrets: BTreeMap<String, Bytes>,
+    pub decoded: BTreeMap<String, Bytes>,
     pub private: BTreeMap<String, Arc<PrivateKey>>,
     pub public: BTreeMap<String, String>,
     pub signers: BTreeMap<(String, String), Arc<PrivateKey>>,

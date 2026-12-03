@@ -1,0 +1,29 @@
+[package]
+name = "kaivo-upstream-sdk"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+members = ["examples/component"]
+resolver = "3"
+
+[features]
+default = []
+create-payment = []
+query-payment = []
+close-payment = []
+create-refund = []
+query-refund = []
+callback = []
+
+[dependencies]
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["realloc"] }
+
+[profile.release]
+codegen-units = 1
+panic = "abort"
+opt-level = "z"
+strip = "symbols"
+lto = "fat"
+incremental = false

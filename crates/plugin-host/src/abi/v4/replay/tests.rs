@@ -1443,8 +1443,10 @@ fn slot_admission_bounds_and_binary_text() {
     let parts = vec![json!({"secret":"other"}); 65];
     v["slots"][0] = json!({"op":"aead-seal","algorithm":"aes-256-gcm","nonce":b64([0;12]),"aad":"","encoding":"raw","key":{"secret":"shared"},"parts":parts});
     bad(&v, "slot input limit");
-    v["slots"][0]["parts"].as_array_mut().unwrap().pop();
+    v["slots"][0]["parts"].as_array_mut().unwrap().truncate(32);
+    v["slots"][0]["encoding"] = "hex".into();
     bad(&v, "slot output limit");
+    v["slots"][0]["encoding"] = "raw".into();
     v["slots"][0]["parts"].as_array_mut().unwrap().truncate(20);
     v["input"]["raw"]["body"] = b64("{{slot:0}}{{slot:0}}{{slot:0}}{{slot:0}}").into();
     bad(&v, "slot expansion limit");
@@ -1782,4 +1784,115 @@ fn materialization_charges_each_field_to_the_sample_budget() {
     assert!(f.materialize(std::slice::from_ref(&slot)).is_ok());
     slot.push(b'x');
     assert!(f.materialize(&[slot]).is_err());
+}
+
+#[test]
+fn sample_slot_input_budget_counts_repeated_operands_across_slots() {
+    let m = config_manifest();
+    let mut f = fixture("verify_callback", "success");
+    f["credentials"]["shared"] = json!({"format":"alnum","bytes":16384});
+    let slot = json!({"op":"hmac","algorithm":"sha256","encoding":"hex","key":{"secret":"shared"},
+        "parts":vec![json!({"secret":"shared"});31]});
+    f["slots"] = json!([slot, slot]);
+    f["input"]["raw"]["headers"]["X-Signature"] = json!(["{{slot:0}}{{slot:1}}"]);
+    assert!(sample::Sample::parse(&canonical(&f), &m).is_ok());
+    f["slots"][1]["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"data":b64("x")}));
+    assert_eq!(
+        sample::Sample::parse(&canonical(&f), &m)
+            .err()
+            .map(|e| e.to_string())
+            .as_deref(),
+        Some("slot input limit")
+    );
+}
+
+#[test]
+fn decoded_slot_credentials_require_an_exact_spec() {
+    let m = config_manifest();
+    let mut f = fixture("verify_callback", "success");
+    for format in ["hex", "base64"] {
+        f["credentials"]["shared"] = json!({"format":format,"bytes":32});
+        f["slots"][0]["key"] = json!({"secret":"shared","decode":format});
+        sample::Sample::parse(&canonical(&f), &m).unwrap();
+        for invalid in [
+            json!({"secret":"shared","decode":"rot13"}),
+            json!({"secret":"other","decode":format}),
+            json!({"secret":"shared","decode":format,"start":1}),
+        ] {
+            f["slots"][0]["key"] = invalid;
+            assert!(sample::Sample::parse(&canonical(&f), &m).is_err());
+        }
+    }
+}
+
+#[test]
+fn decoded_slot_material_rejects_invalid_encoding_or_length() {
+    use keys::Format::{Base64, Hex};
+    for (format, encoded, n) in [
+        (Hex, "0z", 1),
+        (Hex, "f", 1),
+        (Hex, "00", 2),
+        (Base64, "Zg", 1),
+        (Base64, "__8=", 2),
+        (Base64, "Zg==", 2),
+    ] {
+        assert!(format.decode(encoded.as_bytes(), n).is_err());
+    }
+    let m = config_manifest();
+    let mut f = fixture("verify_callback", "sealed");
+    f["credentials"]["shared"] = json!({"format":"hex","bytes":31});
+    f["slots"][0]["key"] = json!({"secret":"shared","decode":"hex"});
+    assert_eq!(
+        sample::Sample::parse(&canonical(&f), &m)
+            .err()
+            .unwrap()
+            .to_string(),
+        "invalid AES key or nonce length"
+    );
+}
+
+mod sdk_replay;
+
+#[test]
+fn slot_operands_have_named_members_and_matching_decoders() {
+    let mut f = fixture("verify_callback", "success");
+    f["credentials"]["shared"] = json!({"format":"hex","bytes":32});
+    let m = config_manifest();
+    for key in [
+        json!([b64("fixed")]),
+        json!(["shared", "hex"]),
+        json!({"secret":"shared","decode":"base64"}),
+        json!({"data":"%%%","decode":"hex"}),
+        json!({"secret":"shared","decode":"alnum"}),
+    ] {
+        f["slots"][0]["key"] = key;
+        assert!(sample::Sample::parse(&canonical(&f), &m).is_err());
+    }
+}
+
+#[test]
+fn aead_nonce_aad_and_key_share_the_message_budget() {
+    let mut f = fixture("verify_callback", "success");
+    let m = config_manifest();
+    f["credentials"]["other"] = json!({"format":"alnum","bytes":16384});
+    let fill = vec![json!({"secret":"other"}); 63];
+    // Remaining input after these parts, the two 32-byte keys and a 12-byte nonce.
+    let aad = vec![0; 16384 - 64 - 12];
+    f["slots"] = json!([
+        {"op":"hmac","algorithm":"sha256","encoding":"hex","key":{"secret":"shared"},"parts":fill},
+        {"op":"aead-seal","algorithm":"aes-256-gcm","encoding":"hex","key":{"secret":"shared"},"nonce":b64([7;12]),"aad":b64(&aad),"parts":[]}
+    ]);
+    f["input"]["raw"]["headers"]["X-Signature"] = json!(["{{slot:0}}{{slot:1}}"]);
+    sample::Sample::parse(&canonical(&f), &m).unwrap();
+    f["slots"][1]["aad"] = b64(vec![0; aad.len() + 1]).into();
+    assert_eq!(
+        sample::Sample::parse(&canonical(&f), &m)
+            .err()
+            .unwrap()
+            .to_string(),
+        "slot input limit"
+    );
 }

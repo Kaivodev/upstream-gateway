@@ -1,5 +1,7 @@
 mod build;
+mod new;
 mod record;
+mod v4;
 use anyhow::{Context, Result, bail, ensure};
 use plugin_host::{
     json,
@@ -29,7 +31,13 @@ fn run() -> Result<()> {
     let mut args = env::args().skip(1);
     let cmd = args.next().context("expected a subcommand")?;
     let mut opts = BTreeMap::new();
+    let mut allow = false;
     while let Some(k) = args.next() {
+        if cmd == "build" && k == "--allow-uncommitted" {
+            ensure!(!allow, "duplicate option");
+            allow = true;
+            continue;
+        }
         ensure!(
             k.starts_with("--")
                 && opts
@@ -37,6 +45,14 @@ fn run() -> Result<()> {
                     .is_none(),
             "invalid or duplicate option"
         )
+    }
+    if cmd == "new" {
+        let family = opts.remove("--family").context("missing --family")?;
+        ensure!(
+            opts.remove("--type").as_deref() == Some("payment") && opts.is_empty(),
+            "expected --type payment"
+        );
+        return new::create(&env::current_dir()?, &family);
     }
     let mut path = |k: &str| -> Result<PathBuf> {
         Ok(PathBuf::from(
@@ -48,15 +64,41 @@ fn run() -> Result<()> {
         let out = path("--out")?;
         let sim = opts.remove("--sim").context("missing --sim")?;
         ensure!(opts.is_empty(), "unknown option");
+        ensure!(v4::generation(&plugin)? == 3, "v4 recorder arrives in S4a2");
         return record::run(&plugin, &sim, &out);
     }
     if cmd == "build" {
         let plugin = path("--plugin")?;
         let out = path("--out")?;
         ensure!(opts.is_empty(), "unknown option");
+        if v4::generation(&plugin)? == 4 {
+            return v4::build(&plugin, &out, allow);
+        }
+        ensure!(!allow, "unknown v3 option");
         return build::build(&plugin, &out);
     }
     let dir = path("--dir")?;
+    if v4::generation(&dir)? == 4 {
+        let p = v4::Package::read(&dir)?;
+        let result = match cmd.as_str() {
+            "package" | "replay" => {
+                let out = path("--out")?;
+                ensure!(opts.is_empty(), "unknown option");
+                if cmd == "package" {
+                    p.package(&dir, &out)
+                } else {
+                    p.replay(&out)
+                }
+            }
+            "verify" => {
+                let repo = opts.remove("--repo").unwrap_or_else(|| ".".into());
+                ensure!(opts.is_empty(), "unknown option");
+                p.verify(Path::new(&repo))
+            }
+            _ => bail!("unsupported v4 command"),
+        };
+        return result;
+    }
     let p = Package::read(&dir)?;
     if matches!(cmd.as_str(), "verify" | "package") {
         p.manifest.validate_toolchain()?;

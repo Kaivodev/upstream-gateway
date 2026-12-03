@@ -1,0 +1,15 @@
+[package]
+name = "@family@-@role@"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+protocol = { package = "@family@-protocol", path = "../protocol" }
+kaivo-upstream-sdk = { path = "../../../sdk/rust", default-features = false, features = ["query-payment"] }
+
+[lints]
+workspace = true

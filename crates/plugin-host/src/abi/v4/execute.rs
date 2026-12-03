@@ -398,6 +398,9 @@ impl Host {
                     Ok(s) => s,
                     Err(e) => break Err(e),
                 };
+                if let Some(recorder) = &state.replay {
+                    recorder.observe_create_result(&step);
+                }
                 if step.leaks(&state.scan) {
                     break Err("secret_leak");
                 }

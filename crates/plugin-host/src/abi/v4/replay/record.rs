@@ -20,6 +20,7 @@ struct Signatures {
     values: Vec<(usize, Zeroizing<Vec<u8>>)>,
     raw: Vec<Zeroizing<Vec<u8>>>,
     mismatch: bool,
+    signed_create_result: bool,
 }
 impl Signatures {
     fn observe(&mut self, value: &[u8]) {
@@ -111,6 +112,38 @@ impl Signatures {
         }
         &actual[offset..] == expected
     }
+    fn project_field(&mut self, text: &str, query: bool) -> Result<Option<String>> {
+        let bytes = text.as_bytes();
+        ensure!(
+            !contains_signature_marker(bytes),
+            "literal signature marker in instruction"
+        );
+        let spans = self.spans(bytes, query);
+        if spans.is_empty() {
+            return Ok(None);
+        }
+        ensure!(
+            !self.mismatch,
+            "secret_leak: unmatched signature descriptor"
+        );
+        let mut out = Vec::new();
+        let mut pos = 0;
+        for (start, (end, index)) in spans {
+            let (id, value) = &self.values[index];
+            out.extend_from_slice(&bytes[pos..start]);
+            out.extend_from_slice(spelling::MARK);
+            out.push(b'_');
+            out.extend_from_slice(id.to_string().as_bytes());
+            out.extend(suffix(&bytes[start..end], value));
+            pos = end;
+        }
+        out.extend_from_slice(&bytes[pos..]);
+        // A literal suffix immediately following a signature must not masquerade as its spelling.
+        self.mismatch |= !self.matches(bytes, &out, query);
+        Ok(Some(String::from_utf8(out).map_err(|_| {
+            anyhow::anyhow!("invalid instruction projection")
+        })?))
+    }
     fn headers(&self, a: &types::Headers, b: &types::Headers) -> bool {
         if a.len() != b.len() {
             return false;
@@ -190,7 +223,7 @@ impl Recorder {
     }
     pub(super) fn scan(&self, scanner: &mut Scanner) -> Result<()> {
         use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
-        for value in self.keys.secrets.values() {
+        for value in self.keys.secrets.values().chain(self.keys.decoded.values()) {
             scanner.add(value);
         }
         for pem in self.keys.public.values() {
@@ -216,6 +249,41 @@ impl Recorder {
             .chain(&signatures.raw)
         {
             scanner.add(value);
+        }
+        Ok(())
+    }
+    // Remember a signed terminal create even if the host drops its invalid result.
+    // Only a validated, completed offline instruction may carry a signature.
+    pub(in crate::abi::v4) fn observe_create_result(&self, step: &super::super::step::Step) {
+        use super::super::{measure::Measure, ops::create_payment, step::Step};
+        if !matches!(
+            step,
+            Step::CreatePayment(create_payment::Step::Done(_) | create_payment::Step::Fail(_))
+        ) {
+            return;
+        }
+        let mut sig = self.signatures.lock().unwrap();
+        let mut scan = Scanner::default();
+        for s in sig.values.iter().map(|(_, v)| v).chain(&sig.raw) {
+            scan.add(s);
+        }
+        sig.signed_create_result = step.leaks(&scan);
+    }
+    pub(super) fn project_instruction(
+        &self,
+        m: &Manifest,
+        op: &str,
+        exec: &mut Execution,
+    ) -> Result<()> {
+        let mut sig = self.signatures.lock().unwrap();
+        if let Outcome::Completed(Completed::Payment(p)) = &mut exec.result {
+            if offline_create(m, op, exec.requests)
+                && let Some(i) = &mut p.payment.instruction
+            {
+                instruction_fields(i, |s, q| sig.project_field(s, q))?;
+            }
+        } else if sig.signed_create_result {
+            bail!("secret_leak: regenerated value in rejected create result");
         }
         Ok(())
     }

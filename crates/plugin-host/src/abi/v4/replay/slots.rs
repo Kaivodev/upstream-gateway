@@ -10,11 +10,18 @@ use sha2::{Digest, Sha256, Sha384, Sha512};
 use zeroize::Zeroizing;
 
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(untagged, deny_unknown_fields)]
 pub(super) enum Part {
-    Data(String),
-    Secret(String),
-    Slot(usize),
+    Data {
+        data: String,
+    },
+    Secret {
+        secret: String,
+        decode: Option<keys::Format>,
+    },
+    Slot {
+        slot: usize,
+    },
 }
 #[derive(Clone, Deserialize)]
 #[serde(tag = "op", deny_unknown_fields, rename_all = "kebab-case")]
@@ -89,9 +96,9 @@ impl Slot {
     }
     pub fn fixed(&self, earlier: &[bool]) -> bool {
         let public = |p: &Part| match p {
-            Part::Data(_) => true,
-            Part::Secret(_) => false,
-            Part::Slot(i) => earlier[*i],
+            Part::Data { .. } => true,
+            Part::Secret { .. } => false,
+            Part::Slot { slot: i } => earlier[*i],
         };
         let key_known = match self {
             Self::RsaSign { .. } => false,
@@ -106,6 +113,7 @@ impl Slot {
         specs: &Specs,
         prev: &[usize],
         used: &mut [bool],
+        remaining_input: &mut usize,
     ) -> Result<usize> {
         let (kind, alg, parts, encoding) = self.fields();
         ensure!(
@@ -115,27 +123,40 @@ impl Slot {
             "invalid slot algorithm"
         );
         let mut len = |part: &Part| -> Result<usize> {
-            match part {
-                Part::Slot(i) => {
+            let size = match part {
+                Part::Slot { slot: i } => {
                     let n = prev.get(*i).context("slot reference must precede use")?;
                     used[*i] = true;
-                    Ok(*n)
+                    *n
                 }
-                Part::Secret(name) => {
+                Part::Secret {
+                    secret: name,
+                    decode,
+                } => {
                     ensure!(
                         m.credentials.get(name).is_some_and(|k| k == "shared"),
                         "unknown slot secret"
                     );
                     let (format, n) = keys::shared(specs.get(name));
-                    Ok(format.size(n))
+                    if let Some(decode) = decode {
+                        ensure!(
+                            matches!(decode, keys::Format::Hex | keys::Format::Base64)
+                                && *decode == format,
+                            "slot decode disagrees with credential format"
+                        );
+                        n
+                    } else {
+                        format.size(n)
+                    }
                 }
-                Part::Data(s) => Ok(BASE64_STANDARD.decode(s)?.len()),
-            }
+                Part::Data { data: s } => BASE64_STANDARD.decode(s)?.len(),
+            };
+            charge(remaining_input, size)?;
+            Ok(size)
         };
         let mut total = 0;
         for p in parts {
             total += len(p)?;
-            ensure!(total <= super::SLOT_BYTES, "slot input limit");
         }
         let n = match self {
             Self::RsaSign {
@@ -159,7 +180,7 @@ impl Slot {
                     len(key)? == 32 && BASE64_STANDARD.decode(nonce)?.len() == 12,
                     "invalid AES key or nonce length"
                 );
-                BASE64_STANDARD.decode(aad)?;
+                charge(remaining_input, 12 + BASE64_STANDARD.decode(aad)?.len())?;
                 total + 16
             }
             _ => {
@@ -182,12 +203,42 @@ impl Slot {
             Encoding::Base64url => (n * 4).div_ceil(3),
         })
     }
+    pub fn prepare_keys(&self, specs: &Specs, keys: &mut Keys) -> Result<()> {
+        let key = match self {
+            Self::Hmac { key, .. } | Self::AeadSeal { key, .. } => Some(key),
+            _ => None,
+        };
+        for operand in self.fields().2.iter().chain(key) {
+            if let Part::Secret {
+                secret,
+                decode: Some(format),
+            } = operand
+                && !keys.decoded.contains_key(secret)
+            {
+                let (_, len) = keys::shared(specs.get(secret));
+                keys.decoded
+                    .insert(secret.clone(), format.decode(&keys.secrets[secret], len)?);
+            }
+        }
+        Ok(())
+    }
     pub fn compute(&self, keys: &Keys, prev: &[Zeroizing<Vec<u8>>]) -> Result<Zeroizing<Vec<u8>>> {
         let resolve = |p: &Part| -> Result<Zeroizing<Vec<u8>>> {
             Ok(match p {
-                Part::Data(s) => Zeroizing::new(BASE64_STANDARD.decode(s)?),
-                Part::Slot(i) => prev[*i].clone(),
-                Part::Secret(n) => keys.secrets[n].clone(),
+                Part::Data { data: s } => Zeroizing::new(BASE64_STANDARD.decode(s)?),
+                Part::Slot { slot: i } => prev[*i].clone(),
+                Part::Secret {
+                    secret,
+                    decode: None,
+                } => keys.secrets[secret].clone(),
+                Part::Secret {
+                    secret,
+                    decode: Some(_),
+                } => keys
+                    .decoded
+                    .get(secret)
+                    .context("missing decoded credential")?
+                    .clone(),
             })
         };
         let (_, alg, parts, encoding) = self.fields();
@@ -257,4 +308,11 @@ impl Slot {
             Encoding::Base64url => Zeroizing::new(BASE64_URL_SAFE_NO_PAD.encode(&raw).into_bytes()),
         })
     }
+}
+
+// Charge each occurrence at the byte length presented to the primitive. RSA handles
+// select a replay key and contribute no message bytes. AEAD nonce and AAD count too.
+fn charge(remaining: &mut usize, size: usize) -> Result<()> {
+    *remaining = remaining.checked_sub(size).context("slot input limit")?;
+    Ok(())
 }

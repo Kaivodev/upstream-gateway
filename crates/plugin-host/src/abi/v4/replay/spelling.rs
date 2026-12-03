@@ -117,11 +117,16 @@ pub(super) fn validate_recording(
     exchanges: &[sample::Exchange],
     count: usize,
     unplaced: &[usize],
+    instruction: Option<types::Instruction>,
 ) -> Result<()> {
     let mut placed = vec![false; count];
-    let mut field = |mut bytes: &[u8]| -> Result<()> {
+    let mut field = |mut bytes: &[u8], allow_style: bool| -> Result<()> {
         while let Some(i) = memchr::memmem::find(bytes, MARK) {
-            let (id, _, tail) = marker(&bytes[i..]).context("invalid signature marker")?;
+            let (id, style, tail) = marker(&bytes[i..]).context("invalid signature marker")?;
+            ensure!(
+                allow_style || style.is_empty(),
+                "encoded marker in form instruction"
+            );
             *placed
                 .get_mut(id - 1)
                 .context("missing signature descriptor")? = true;
@@ -131,15 +136,21 @@ pub(super) fn validate_recording(
     };
     for x in exchanges {
         let r = &x.request;
-        field(r.method.as_bytes())?;
-        field(r.url.as_bytes())?;
-        field(&r.body)?;
+        field(r.method.as_bytes(), true)?;
+        field(r.url.as_bytes(), true)?;
+        field(&r.body, true)?;
         for (k, vs) in &r.headers {
-            field(k.as_bytes())?;
+            field(k.as_bytes(), true)?;
             for v in vs {
-                field(v.as_bytes())?;
+                field(v.as_bytes(), true)?;
             }
         }
+    }
+    if let Some(mut i) = instruction {
+        instruction_fields(&mut i, |text, query| {
+            field(text.as_bytes(), query)?;
+            Ok(None)
+        })?;
     }
     let absent = placed
         .iter()

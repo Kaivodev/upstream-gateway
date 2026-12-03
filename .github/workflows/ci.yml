@@ -29,12 +29,18 @@ jobs:
         run: |
           cargo install --locked cargo-deny@0.22.0
           cargo install --locked cargo-vet@0.10.3
-      - run: make bindings && git diff --exit-code -- guest/sdk/src testdata/v4-probe/src/bindings
+      - name: Check complete generated bindings
+        run: |
+          sh scripts/generate-v4-sdk.sh --check
+          make bindings
+          git diff --exit-code -- guest/sdk/src testdata/v4-probe/src/bindings sdk/rust/src/bindings
       - if: runner.os == 'Linux'
         run: make check deny vet
       - if: runner.os == 'macOS'
-        run: make corpus
-      - run: make replay repro release-ctl
+        run: make corpus sdk-components
+      - run: make replay repro family-check release-ctl
+        env:
+          FAMILY_AUDITS: ${{ runner.os == 'Linux' && '1' || '0' }}
       - name: Inspect Cargo metadata for the form payment component
         working-directory: guest
         shell: bash

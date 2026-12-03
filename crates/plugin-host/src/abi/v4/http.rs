@@ -396,3 +396,22 @@ impl<'a> Template<'a> {
         Ok(wire)
     }
 }
+
+#[cfg(test)]
+mod sdk_vectors {
+    use crate::{form, time, valid_money};
+    fn strict_canonical(bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(plugin_package::json::canonical(
+            &plugin_package::json::object(bytes).ok()?,
+        ))
+    }
+    fn placeholder(name: &str) -> Option<String> {
+        use crate::abi::v4::tests::manifest;
+        let mut m = manifest("payment", &["query_payment"], "standard");
+        m.credentials.insert(name.into(), "shared".into());
+        plugin_package::Manifest::parse(&plugin_package::json::canonical(&serde_json::json!(m)))
+            .ok()?;
+        Some(super::placeholder(&name.into()))
+    }
+    include!("../../../../../testdata/v4-sdk-vectors.rs");
+}

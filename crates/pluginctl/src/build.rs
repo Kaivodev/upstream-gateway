@@ -14,7 +14,7 @@ use std::{
     process::{Command, Output},
 };
 use tempfile::{TempDir, tempdir_in};
-fn checked(c: &mut Command) -> Result<Output> {
+pub(super) fn checked(c: &mut Command) -> Result<Output> {
     let o = c
         .output()
         .with_context(|| format!("starting {:?}", c.get_program()))?;
@@ -32,7 +32,7 @@ fn output(c: &mut Command) -> Result<String> {
 fn git(root: &Path, args: &[&str]) -> Result<String> {
     output(Command::new("git").arg("-C").arg(root).args(args))
 }
-fn source_commit(root: &Path) -> Result<String> {
+pub(super) fn source_commit(root: &Path) -> Result<String> {
     ensure!(
         git(root, &["rev-parse", "--show-toplevel"])? == root.to_str().context("checkout path")?,
         "repository root mismatch"
@@ -684,6 +684,28 @@ pub fn build(plugin: &Path, out: &Path) -> Result<()> {
     write(&p, out, &b.plugin)
 }
 pub fn write(p: &Package, out: &Path, src: &Path) -> Result<()> {
+    write_bytes(
+        &wire::canonical(&serde_json::to_value(&p.manifest)?),
+        &p.wasm,
+        &p.fixtures,
+        out,
+        src,
+    )?;
+    crate::component_identity(p);
+    println!(
+        "package_sha256 {}\nfixtures_sha256 {}",
+        p.hash(),
+        p.fixture_hash()
+    );
+    Ok(())
+}
+pub(super) fn write_bytes(
+    manifest: &[u8],
+    wasm: &[u8],
+    samples: &Fixtures,
+    out: &Path,
+    src: &Path,
+) -> Result<()> {
     let abs = entry_path(out)?;
     let out = abs.as_path();
     let src = src.canonicalize()?;
@@ -713,12 +735,9 @@ pub fn write(p: &Package, out: &Path, src: &Path) -> Result<()> {
     let temp = tempfile::tempdir_in(parent)?;
     let next = temp.path().join("next");
     fs::create_dir(&next)?;
-    fs::write(
-        next.join("manifest.json"),
-        wire::canonical(&serde_json::to_value(&p.manifest)?),
-    )?;
-    fs::write(next.join("plugin.wasm"), &p.wasm)?;
-    for (k, b) in &p.fixtures {
+    fs::write(next.join("manifest.json"), manifest)?;
+    fs::write(next.join("plugin.wasm"), wasm)?;
+    for (k, b) in samples {
         let path = next.join(k);
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, b)?
@@ -733,12 +752,6 @@ pub fn write(p: &Package, out: &Path, src: &Path) -> Result<()> {
         }
         return Err(e.into());
     }
-    crate::component_identity(p);
-    println!(
-        "package_sha256 {}\nfixtures_sha256 {}",
-        p.hash(),
-        p.fixture_hash()
-    );
     Ok(())
 }
 pub fn verify(p: &Package, repo: &Path) -> Result<()> {

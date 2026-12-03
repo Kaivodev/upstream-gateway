@@ -1,2 +1,3 @@
 testdata/corpus/blobs/** -text -diff linguist-generated
 testdata/corpus/packages/** -text linguist-generated
+third_party/cargo/** linguist-vendored

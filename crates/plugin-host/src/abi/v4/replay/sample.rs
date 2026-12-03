@@ -129,7 +129,6 @@ impl Sample {
             f.signatures
                 .push(signature::Descriptor::read(entry, m, index)?);
         }
-        spelling::validate_recording(&f.exchanges, f.signatures.len(), &f.unplaced_signatures)?;
         ensure!(
             operations(m).contains_key(f.operation.as_str()),
             "undeclared operation"
@@ -145,10 +144,11 @@ impl Sample {
         let mut used = vec![false; f.slots.len()];
         let mut sizes = Vec::new();
         let mut total = 0;
+        let mut remaining_input = SLOT_BYTES;
         let mut fixed = Vec::new();
         let mut preview = Vec::new();
         for slot in &f.slots {
-            let size = slot.validate(m, &f.credentials, &sizes, &mut used)?;
+            let size = slot.validate(m, &f.credentials, &sizes, &mut used, &mut remaining_input)?;
             total += size;
             ensure!(total <= SLOT_BYTES, "slot output limit");
             sizes.push(size);
@@ -247,6 +247,20 @@ impl Sample {
             },
             "inconsistent scenario expectation"
         );
+        spelling::validate_recording(
+            &f.exchanges,
+            f.signatures.len(),
+            &f.unplaced_signatures,
+            if offline_create(m, op, e.requests) && f.exchanges.is_empty() {
+                e.result
+                    .as_ref()
+                    .and_then(|r| r.pointer("/payment/instruction"))
+                    .map(types::Instruction::read)
+                    .transpose()?
+            } else {
+                None
+            },
+        )?;
         Ok(f)
     }
     pub fn materialize(&self, slots: &[Zeroizing<Vec<u8>>]) -> Result<(Input, Vec<Exchange>)> {
