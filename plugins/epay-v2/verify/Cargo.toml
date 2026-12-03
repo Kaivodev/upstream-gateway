@@ -1,0 +1,15 @@
+[package]
+name = "epay-v2-verify"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+protocol = { package = "epay-v2-protocol", path = "../protocol" }
+kaivo-upstream-sdk = { path = "../../../sdk/rust", default-features = false, features = ["query-payment", "query-refund"] }
+
+[lints]
+workspace = true
