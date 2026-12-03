@@ -35,7 +35,7 @@ impl Upstream {
     fn credentials(&self) -> Result<Value> {
         Ok(
             json!({"demo-pay":{"resource":plugin_host::package::hex(&self.resource),"platform":{
-                "old":self.keys[0].to_public_key().to_public_key_pem(LineEnding::LF)?,
+                "retired-key":self.keys[0].to_public_key().to_public_key_pem(LineEnding::LF)?,
                 "current":self.keys[1].to_public_key().to_public_key_pem(LineEnding::LF)?
             }}}),
         )
@@ -47,6 +47,18 @@ impl Upstream {
             .unwrap()
             .parse::<SocketAddr>()?;
         ensure!(addr == allowed && addr.ip().is_loopback());
+        if case == "unwaited" {
+            let mut conn = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+            conn.set_read_timeout(Some(Duration::from_secs(3)))?;
+            write!(
+                conn,
+                "POST /callback/buyer-request HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 0\r\n\r\n"
+            )?;
+            let mut ack = Vec::new();
+            conn.read_to_end(&mut ack)?;
+            ensure!(ack.is_empty());
+            return Ok(());
+        }
         if case == "form" {
             let key = plugin_host::package::hex(&self.resource);
             let signed = [FORM_PAIRS.as_bytes(), b"&key=", key.as_bytes()].concat();
@@ -66,8 +78,8 @@ impl Upstream {
         }
         let (nonce, id) = match case {
             "success" => ("test-nonce-A", "current"),
-            "signature_error" => ("test-nonce-B", "old"),
-            "rotated" => ("test-nonce-C", "old"),
+            "signature_error" => ("test-nonce-B", "retired-key"),
+            "rotated" => ("test-nonce-C", "retired-key"),
             _ => anyhow::bail!("unknown callback case"),
         };
         let extra = if fault == "decrypted" {
@@ -147,8 +159,8 @@ fn recipe() -> Value {
     let mut scenarios = vec![json!({"name":"create_payment/success","actions":[create]})];
     for (case, id, nonce) in [
         ("success", "current", "test-nonce-A"),
-        ("signature_error", "old", "test-nonce-B"),
-        ("rotated", "old", "test-nonce-C"),
+        ("signature_error", "retired-key", "test-nonce-B"),
+        ("rotated", "retired-key", "test-nonce-C"),
     ] {
         let shape = json!({"method":"POST","path_suffix":"test","raw_query":BASE64_STANDARD.encode("sign={{slot:1:query}}"),
             "headers":{"content-type":["application/json"],"x-key-id":[id],"x-buyer":["test-buyer"],"x-condition":["normal"]},
@@ -171,17 +183,14 @@ fn recipe() -> Value {
             {"verify":{"order":order,"subject":{"kind":"order"}},"expect":expect}]}));
     }
     let mut buyer_request = create;
-    buyer_request["input"]
-        .as_object_mut()
-        .unwrap()
-        .remove("callback_url");
+    buyer_request["input"]["callback_url"] = "{{callback}}/callback/buyer-request".into();
     buyer_request["input"]["order"]["order_id"] = "wire-buyer".into();
     buyer_request["expect"] =
         json!({"category":"rejected","code":"declined","requests":1,"responses":1});
     buyer_request["response_shape"] = json!({"status":403,"headers":{},"body":""});
     scenarios.push(json!({"name":"create_payment/buyer_request","actions":[buyer_request]}));
     json!({"version":1,"account":"demo-pay","role":"trade","endpoints":{"api":"sim"},"credentials":{"platform":{"sim":"platform"},"resource":{"sim":"resource"}},
-        "credential_specs":{"platform":{"ids":["old","current"]}},"scenarios":scenarios})
+        "credential_specs":{"platform":{"ids":["retired-key","current"]}},"scenarios":scenarios})
 }
 
 fn setup_callback_role(repo: &Path) -> Result<()> {
@@ -262,12 +271,18 @@ fn encrypted_callback_records_and_replays_both_rotated_keys() -> Result<()> {
         "valid-defect",
         "outcome",
         "unauthorized",
+        "unwaited",
         "short-state",
         "public-reference",
         "",
     ] {
         getrandom::fill(&mut upstream.resource).unwrap();
         let mut run_recipe = recipe.clone();
+        if fault == "unwaited" {
+            run_recipe["scenarios"][4]["actions"].as_array_mut().unwrap().push(json!({"control":{
+                "method":"POST","path":"/__test/deliver","json":{"origin":"{{callback}}","case":"unwaited"}
+            }}));
+        }
         if fault == "short-state" {
             let state = json!(BASE64_STANDARD.encode("~Q!"));
             let setup = &mut run_recipe["scenarios"][0];
@@ -311,6 +326,12 @@ fn encrypted_callback_records_and_replays_both_rotated_keys() -> Result<()> {
                 "{fault} passed or wrote"
             );
         }
+        if fault == "unwaited" {
+            ensure!(
+                result.stderr == b"pluginctl: record: capture failed\n",
+                "unconsumed delivery should fail finish"
+            );
+        }
         if matches!(fault, "short-state" | "public-reference") {
             ensure!(
                 String::from_utf8_lossy(&result.stderr).contains("scan failed"),
@@ -329,8 +350,8 @@ fn encrypted_callback_records_and_replays_both_rotated_keys() -> Result<()> {
     }
     for (file, id) in [
         ("success", "current"),
-        ("signature_error", "old"),
-        ("rotated", "old"),
+        ("signature_error", "retired-key"),
+        ("rotated", "retired-key"),
     ] {
         let bytes = fs::read(repo.join(format!("published/set/verify_callback_{file}.json")))?;
         let f: Value = serde_json::from_slice(&bytes)?;
@@ -341,7 +362,7 @@ fn encrypted_callback_records_and_replays_both_rotated_keys() -> Result<()> {
                     .unwrap()
                     .contains(&json!({"slot":0}))
         );
-        ensure!(f["credentials"]["platform"]["ids"] == json!(["old", "current"]));
+        ensure!(f["credentials"]["platform"]["ids"] == json!(["retired-key", "current"]));
     }
     Ok(())
 }
@@ -378,7 +399,15 @@ fn record_callback(repo: &Path, upstream: &Upstream, trap: &str, fault: &str) ->
                     headers.get("authorization") == Some(&format!("Bearer {}", upstream.token))
                 );
                 let (status, response) = if path == "/__test/credentials" {
-                    (200, upstream.credentials()?.to_string())
+                    let mut reply = upstream.credentials()?;
+                    if fault == "sim_set" {
+                        let account = &mut reply["demo-pay"];
+                        let set = account.as_object_mut().unwrap().remove("platform").unwrap();
+                        account["upstream_public_key_pem"] = set["retired-key"].clone();
+                        account["upstream_secondary_public_key_pem"] = set["current"].clone();
+                        account["upstream_serial_no"] = "current".into();
+                    }
+                    (200, reply.to_string())
                 } else {
                     ensure!(path == "/__test/deliver");
                     let v: Value = serde_json::from_slice(&body)?;
@@ -386,7 +415,9 @@ fn record_callback(repo: &Path, upstream: &Upstream, trap: &str, fault: &str) ->
                     let allowed = bound.strip_prefix("http://").unwrap().parse()?;
                     let addr = if fault == "unauthorized" { trap } else { bound };
                     let sent = upstream.send(allowed, addr, v["case"].as_str().unwrap(), fault);
-                    if fault == "unauthorized" {
+                    if v["case"] == "unwaited" {
+                        sent?;
+                    } else if fault == "unauthorized" {
                         ensure!(sent.is_err());
                     }
                     // Delivery errors are surfaced by wait_callback with trusted indices.
@@ -473,9 +504,13 @@ fn form_md5_callback_records_encoded_pairs_and_replays_with_a_fresh_key() -> Res
             == json!([{"data":BASE64_STANDARD.encode(FORM_PAIRS)},
         {"data":BASE64_STANDARD.encode("&key=")},{"secret":"resource"}])
     );
+    replay_published(repo, &encoded.stdout)
+}
+
+fn replay_published(repo: &Path, recorded_digests: &[u8]) -> Result<()> {
     let fixtures = repo.join("dist/build/demo_pay/fixtures");
     fs::remove_dir_all(&fixtures)?;
-    fs::rename(parent.join("set"), fixtures)?;
+    fs::rename(repo.join("published/set"), fixtures)?;
     let replay = ctl(
         repo,
         &[
@@ -489,6 +524,41 @@ fn form_md5_callback_records_encoded_pairs_and_replays_with_a_fresh_key() -> Res
     )?;
     ensure!(replay.status.success());
     let report = fs::read(repo.join("replay.json"))?;
-    ensure!(String::from_utf8(encoded.stdout)?.contains(&plugin_host::package::digest(&report)));
+    ensure!(
+        std::str::from_utf8(recorded_digests)?.contains(&plugin_host::package::digest(&report))
+    );
     Ok(())
+}
+
+#[test]
+fn sim_set_replays_guest_verification_with_each_id_and_without_a_selector() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_callback_role(repo)?;
+    let upstream = Upstream::new()?;
+    let mut recipe = recipe();
+    recipe["credentials"]["platform"] = json!({"sim_set":{
+        "retired-key":"upstream_public_key_pem",
+        "{{identity:upstream_serial_no}}":"upstream_secondary_public_key_pem"
+    }});
+    recipe["public_identities"] = json!({"upstream_serial_no":{"expected":"current"}});
+    fs::write(repo.join(RECIPE), serde_json::to_vec(&recipe)?)?;
+    fs::create_dir(repo.join("published"))?;
+    let o = record_callback(repo, &upstream, "http://127.0.0.1:1", "sim_set")?;
+    ensure!(
+        o.status.success(),
+        "record and replay: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    for (case, id) in [("success", "current"), ("rotated", "retired-key")] {
+        let fixture: Value = serde_json::from_slice(&fs::read(
+            repo.join(format!("published/set/verify_callback_{case}.json")),
+        )?)?;
+        ensure!(
+            fixture["slots"][1]["key_id"] == id
+                && fixture["credentials"]["platform"]["ids"] == json!(["retired-key", "current"])
+                && fixture["expected"]["category"] == "completed"
+        );
+    }
+    replay_published(repo, &o.stdout)
 }

@@ -13,7 +13,6 @@ use std::{
 
 pub struct Listener {
     pub origin: String,
-    paths: Vec<String>,
     registered: Arc<Mutex<BTreeMap<String, Vec<Binding>>>>,
     rx: mpsc::Receiver<Result<(String, Received)>>,
     stop: Arc<AtomicBool>,
@@ -98,17 +97,23 @@ impl Listener {
         server.set_nonblocking(true)?;
         let authority = server.local_addr()?.to_string();
         let origin = format!("http://{authority}");
-        let paths = routes.keys().cloned().collect();
         let stop = Arc::new(AtomicBool::default());
         let done = stop.clone();
         let (tx, rx) = mpsc::sync_channel(16);
         let registered = Arc::new(Mutex::new(BTreeMap::<String, Vec<Binding>>::new()));
         let bindings = registered.clone();
         let worker = thread::spawn(move || {
-            while !done.load(Ordering::Acquire) {
+            loop {
+                let stopping = done.load(Ordering::Acquire);
                 let (mut s, addr) = match server.accept() {
-                    Ok(p) => p,
+                    Ok(p) => {
+                        ensure!(!stopping, "unexpected callback");
+                        p
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if stopping {
+                            break;
+                        }
                         thread::sleep(Duration::from_millis(3));
                         continue;
                     }
@@ -137,20 +142,42 @@ impl Listener {
                     let shape = inbound::template(&spec);
                     let expected = shape["headers"].as_object().context("callback headers")?;
                     let mut headers = m.headers;
-                    ensure!(
-                        expected.contains_key("host")
-                            || headers.remove("host") == Some(vec![authority.clone()]),
-                        UnresolvedSlot
-                    );
-                    framing(&mut headers, m.body.len(), expected)?;
+                    if !expected.contains_key("host") {
+                        if !headers
+                            .get("host")
+                            .is_some_and(|v| v.as_slice() == std::slice::from_ref(&authority))
+                        {
+                            let mut d = Diagnosis::at(index, action, "shape");
+                            d.detail = undeclared_header(&headers, "host");
+                            return Err(anyhow!(UnresolvedSlot).context(d));
+                        }
+                        headers.remove("host");
+                    }
+                    framing(&mut headers, m.body.len(), expected).map_err(|e| {
+                        let mut d = Diagnosis::at(index, action, "shape");
+                        d.observe(&e);
+                        e.context(d)
+                    })?;
                     let raw = json!({"method":fields[0],"path_suffix":suffix,"raw_query":query,"headers":headers,"body":body});
                     let projected = if spec.get("wire").is_some() {
                         let (matched, p) = project(&raw, &spec, negative)
-                            .map_err(|e| located(e, index, action, None))?;
-                        ensure!(matched, located(anyhow!("shape"), index, action, None));
+                            .map_err(|e| located(e, index, action, ShapeSite::Callback))?;
+                        ensure!(
+                            matched,
+                            located(
+                                anyhow!("shape").context(diagnosis::difference(&p.wire, shape)),
+                                index,
+                                action,
+                                ShapeSite::Callback
+                            )
+                        );
                         p
                     } else {
-                        ensure!(raw == *shape, UnresolvedSlot);
+                        if raw != *shape {
+                            let mut diag = Diagnosis::at(index, action, "shape");
+                            diag.detail = diagnosis::difference(&raw, shape);
+                            return Err(anyhow!(UnresolvedSlot).context(diag));
+                        }
                         inbound::Projection::literal(raw.clone())
                     };
                     s.set_write_timeout(Some(http::TIMEOUT))?;
@@ -165,13 +192,12 @@ impl Listener {
                     ))
                 })();
                 tx.try_send(event)
-                    .map_err(|_| anyhow!("callback queue full"))?;
+                    .map_err(|_| anyhow!("unexpected callback"))?;
             }
             Ok(())
         });
         Ok(Self {
             origin,
-            paths,
             registered,
             rx,
             stop,
@@ -205,7 +231,7 @@ impl Listener {
         let path = s.strip_prefix("{{callback}}").context("callback url")?;
         http::business_path(path)?;
         let (route, _) = split_target(path);
-        ensure!(self.paths.iter().any(|p| p == route));
+        ensure!(route == "/callback" || route.starts_with("/callback/"));
         let mut registrations = self.registered.lock().unwrap();
         let ids = registrations.entry(route.to_owned()).or_default();
         let binding = (order.to_owned(), refund.map(str::to_owned));

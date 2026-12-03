@@ -1319,6 +1319,10 @@ The remaining gateway tests, workspace doctests and guest SDK and protocol check
 
 ### S4a2 residuals
 
+A secret shorter than eight bytes embedded in a longer declared value escapes the disjointness check, but every supported credential kind has a minimum length above that threshold.
+
+Sibling registration misses a non-key secret shorter than 16 bytes, but the host's minimum lengths exclude such a secret for every supported credential kind, and the selected account still protects short undeclared values.
+
 A credential split across different JSON members or header names of a request can escape the scanner. Responses have independent reviewed shapes. A guest deliberately splitting a credential across request members performs an arbitrary transformation outside the scanner's guarantee, as in S3i F4.
 
 Fixtures publish public-set key IDs and the format and length of shared secrets so replay can generate fresh keys. Key IDs must be public selectors such as serial numbers.
@@ -1328,3 +1332,56 @@ A crash after stage creation can leave a `.record-*` directory. By construction 
 The recorder refuses `--out` under a symlinked parent, including `/tmp` on macOS. Use the physical parent path.
 
 The Linux CI job exercises `renameat2(RENAME_NOREPLACE)` through real publications and destination races. Local macOS execution exercises the platform's exclusive rename.
+
+Scenario `config` overrides apply to every guest operation, configured endpoint origin and fixture in that scenario. Three new regressions passed for six-fixture offline replay, credential-free validation and rejection of protected values before any action. Both the focused suite and `make check` passed 28 of 29 recorder tests. The managed macOS sandbox denied the Seatbelt probe before recorder startup. The remaining workspace and guest checks passed separately. All 16 regenerated bindings matched, all 101 packaged replay cases passed, and the reproducibility and offline dependency checks passed.
+
+Capture checks both levels of config for embedded credential spellings before any scenario action. Stored and simulator-assembled RSA sets publish their checked IDs and protect each key's PEM, DER and base64 material. A `sim_set` selector can use a declared identity's expected value and reads its PEM from the selected account. Callback replay exercises both rotated keys with explicit and omitted selectors. Fixed signature algorithm labels such as `sign_type=RSA` must match the reviewed wire value. Both requested commands passed 37 of 38 recorder tests, including all nine new regressions. The managed macOS sandbox denied the nested Seatbelt probe before recorder startup. The remaining workspace and guest checks passed separately. All 16 bindings matched, both documentation examples passed offline recipe checking, and packaged replay, reproducibility, offline deny and frozen vet passed.
+
+### S4a2 WeChat v3 recording and failure diagnostics
+
+A reviewed signature algorithm label may end in an underscore or hyphen followed by `type`, `method`, `alg` or `algorithm`, case-insensitively. Its literal is 1–32 visible ASCII characters and must match the wire exactly. WeChat's `wechatpay-signature-type` qualifies and `wechatpay-signature` requires a slot. The header regression initially failed at the first hyphenated suffix.
+
+An input's `callback_url` registers its path when the action runs. A create can therefore supply the WeChat notification URL and finish without a wait. URL routing binds one order per path. Content routing can select among orders sharing `/callback`. An unconsumed delivery, including one already queued on the listening socket at shutdown, fails capture. Before the fix the listener refused the registration and the encrypted callback integration stopped at the no-wait create in scenario 4.
+
+The diagnostic format records the failed check and its zero-based recipe coordinates. Shape failures can identify a reviewed header, a wire-only header ordinal or a body byte offset. Selector failures identify the field in the resolved recipe shape. A dash marks a stage outside a scenario or action. The subprocess tests compare both output streams byte for byte with a fixed allowlist and use generated credentials, signatures and buyer values on the loopback wire. On the original binary every default-output case passed and every `--diagnose` case stopped in argument parsing before credential acquisition. The shared CLI parser is outside the patch's file allowlist, so exposing the recorder's diagnostic option is pending.
+
+Both requested commands reached all 41 recorder integration tests. Each passed 38. The two CLI diagnostic tests failed because the parser rejected the switch, and the managed macOS sandbox refused the nested Seatbelt probe before recorder startup. A temporary test build enabled the recorder option directly and passed all 15 failure cases, successful offline validation, and ambiguous selectors in a callback and a response array. The normal build passed the original byte-for-byte output assertions in all 15 cases. All 35 pluginctl unit tests passed, including the no-wait delivery and shared content-route tests. Workspace Clippy passed, and regenerating bindings in an isolated directory reproduced all 16 files. Cargo and Make ran offline and serially through `nice -n 10`. The sandbox denied the priority adjustment.
+
+The remaining gateway tests, workspace doctests and guest checks passed separately. All six legacy packages passed replay and reproduced byte for byte. The v4 two-checkout acceptance, frozen offline deny and frozen vet checks also passed.
+
+### S4a2 focused review after the simulator fixture rebase
+
+Before the fix, `--check-recipe` accepted a 32-hex literal in both `sign_type` and `signature_method` and a 24-character Base64 literal in `encrypted_alg`. The rule now rejects a run containing 16 or more characters from `[A-Za-z0-9+/=]`. Only a hyphen, underscore, period or space starts a new run. The regression covers the 15/16 boundary and accepts RSA, RSA2, MD5, HMAC-SHA256, SHA256withRSA and WECHATPAY2-SHA256-RSA2048.
+
+| Focused-review mutant | Result |
+| --- | --- |
+| P2, omit public DER | Killed. A one-byte prefix shifts the Base64 encoding of the fixture body. With P2 applied, the scan missed the raw DER reflected inside that body for both a single public key and a set member. |
+| P5, omit the unwrapped public Base64 body | Killed. A set ID uses a substring spanning both a PEM line break and a 20-character inventory block boundary. With P5 applied, the ID passed acquisition and reached scenario actions. |
+| P4, route private PEM through the public-key path | Killed. Only an unselected account supplies the generated private key. With P4 applied, the scan missed a hex reflection of its derived public DER in the response. |
+| D1, D5, D6, remove diagnostic header-name guards | Equivalent on this path. Printed header names come only from the reviewed recipe or shape files, which the recorder already scans against the inventory. Wire-only names contribute an ordinal. |
+
+The focused recorder suite passed 42 of 43 tests on Rust 1.99.1. The macOS sandbox denied the nested Seatbelt profile before recorder startup. An isolated `make bindings` reproduced all 16 binding files byte for byte.
+
+`make family-check` in the edited worktree stopped at the first Alipay build because it requires committed source. The same family target passed with the patched CLI and a clean local copy of rebased commit `e74568c`. All six families passed their 209 protocol tests. Both simulator families packaged, replayed and verified all 44 trade and 11 verification fixtures apiece. Their CI scripts also passed package and replay directly in the edited worktree with `--allow-uncommitted`. All four fixture digests matched across runs, and the fixture files matched main `8f75f1c` byte for byte.
+
+`make check` reached the same Seatbelt denial after formatting, Clippy, the SDK component matrix, 301 host unit tests, 35 pluginctl unit tests and 11 CLI tests passed. The gateway, workspace doctests and remaining guest checks passed separately. The six legacy packages replayed all 101 cases and reproduced byte for byte. The v4 two-checkout reproducibility check, offline deny and frozen vet passed. Cargo commands ran serially and offline under `nice -n 10`. The sandbox denied the priority adjustment.
+
+### S4a2 short sibling values
+
+The multi-account regression reproduced the EPay failure at `check=config` before the first scenario. The original code also accepted a config or form label that was a fragment of an eight-byte protected value. Capture now calls `Recipe::check_declared_values` for both config levels and reviewed label literals, using the existing `Inventory::disjoint_identity` comparison shared by set IDs and public identities. Only the capture session calls the new method. The fixture and report gates call `Replay::check_recording_document` directly.
+
+The pre-capture whole-recipe check still uses the any-length scanner. Its inventory and the existing eight-byte cutoff are private to the host implementation outside the recorder file scope. The required simulator argument also contains `http`, and a fixture that preserves the HTTPS gateway contains it again.
+
+The focused recorder run passed 42 of 45 tests. In the final workspace run, the additional direct argument and fixture scanner test passed, giving 43 of 46. The two failing regressions still find the HTTPS config and seven-byte substrings at declaration time. The third failure is the managed sandbox denying the nested Seatbelt profile. Seven-byte equality, eight-byte containment in both directions and the existing long-credential spelling tests pass. All 16 regenerated bindings matched. Legacy package replay, byte-for-byte reproduction, v4 two-checkout acceptance, offline deny and frozen vet passed.
+
+The gateway, doctests and remaining guest checks passed separately after the recorder failures stopped `make check`. Plain `make family-check` stopped at its committed-source guard. All 209 family tests passed with the edited CLI, both in this worktree with explicit `--allow-uncommitted` builds and against a clean local copy of `e74568c`. The four simulator fixture digests matched between the two runs. Cargo and make ran serially and offline under `nice -n 10`. The sandbox denied the priority adjustment.
+
+### S4a2 sibling account registration
+
+During credential acquisition, the recorder registers a sibling string when its UTF-8 encoding is at least 16 bytes, it has a PEM header or its bytes parse as a DER key. The decision applies at each leaf of a nested account object. Registered values use the existing credential spelling and scanning paths.
+
+Before this change, the loopback fake with sibling `http` failed at the argument scan with an empty config. Exact `http` and the HTTPS gateway both failed at the config check. Across recipe config, scenario config, labels, set IDs and identities, all 25 expected publications with seven-, eight- or fifteen-byte sibling metadata failed. The new fixture-reflection assertions already passed on the original implementation, including a 16-byte UTF-8 value, a short selected-account value, a short DER public key and the private and public PEM spelling cases.
+
+After fixing registration, the publication tests reached a mismatch in their synthetic final request. The fake used a different order ID in its amount-mismatch response. Using the signature-error scenario for the final-request marker let all three URL cases publish. All 35 declaration cases passed, including both directions of containment at 16 bytes in every declaration context.
+
+On Rust 1.99.1, the standalone recorder suite passed all 47 runnable tests. The managed macOS sandbox denied the nested Seatbelt probe before recorder startup. The final recorder run and `make check` excluded only that probe, and both passed. `make family-check` passed with explicit `--allow-uncommitted` on each family build. All 209 family protocol tests passed, and both simulator families replayed 44 trade and 11 verification fixtures each. Isolated `make bindings` reproduced all 16 files. Legacy plugin builds, package replay, two-path reproduction, v4 two-checkout acceptance, frozen deny and frozen vet passed. The offline advisory check used a temporary writable copy of the cached database. Cargo and Make ran serially and offline through `nice -n 10`. The sandbox denied the priority adjustment.

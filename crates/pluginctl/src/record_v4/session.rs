@@ -7,6 +7,7 @@ pub(super) fn record(
     package: &RolePackage,
     peer: SocketAddr,
     dest: gate::Destination,
+    diag: &mut Diagnosis,
 ) -> Result<()> {
     let RolePackage {
         admitted,
@@ -16,10 +17,7 @@ pub(super) fn record(
     } = package;
     let inventory = Replay::recording_inventory();
     let mut capture = || -> Result<_> {
-        let needs_control = !r.public_identities.is_empty()
-            || r.credentials
-                .values()
-                .any(|s| matches!(s, Source::Sim { .. }))
+        let needs_control = r.needs_credential_reply()
             || r.scenarios.iter().any(|s| {
                 s.actions
                     .iter()
@@ -37,7 +35,15 @@ pub(super) fn record(
         let control_guard = Arc::new(plugin_host::abi::v4::OrderStateScan::new(
             token.map(str::as_bytes),
         ));
-        let protect = |s: &str| inventory.credential(s);
+        let protect = |s: &str| {
+            if s.trim_ascii().starts_with("-----BEGIN PUBLIC KEY-----") {
+                credentials::protect_public_key(s, &|bytes| inventory.protect(bytes))
+            } else {
+                inventory.credential(s)
+            }
+        };
+        let disjoint = |value: &[u8]| inventory.disjoint_identity(value);
+        diag.check = "credentials";
         let (keys, specs) = credentials::acquire(
             &mut r,
             &mut shapes,
@@ -45,16 +51,35 @@ pub(super) fn record(
             peer,
             token,
             &protect,
-            &|id| inventory.disjoint_identity(id),
-        )?;
+            &disjoint,
+        )
+        .inspect_err(|e| diag.observe(e))?;
+        r.check_declared_values(&disjoint, diag)?;
         for bytes in &r.documents {
-            inventory.check("recipe", bytes)?;
+            inventory.check("recipe", bytes).inspect_err(|_| {
+                // Attribute a protected config value after the existing whole-document check.
+                let unsafe_config = |config: &BTreeMap<String, String>| {
+                    !config.is_empty()
+                        && inventory
+                            .check("recipe", &canonical(&json!(config)))
+                            .is_err()
+                };
+                if unsafe_config(&r.config) {
+                    *diag = Diagnosis::global("config");
+                } else if let Some(i) = r.scenarios.iter().position(|s| unsafe_config(&s.config)) {
+                    *diag = Diagnosis {
+                        scenario: Some(i),
+                        ..Diagnosis::global("config")
+                    };
+                }
+            })?;
         }
         let args = canonical(&json!({"arguments":std::env::args().skip(1).collect::<Vec<_>>()}));
         inventory.check("arguments", &args)?;
         let keys = Arc::new(keys);
         let callback_keys = keys.clone();
         let callback_inventory = inventory.clone();
+        *diag = Diagnosis::global("callback");
         let listener = callbacks::Listener::bind(&r, &shapes, move |raw, spec, negative| {
             inbound::project(
                 raw,
@@ -65,26 +90,9 @@ pub(super) fn record(
                 negative,
             )
         })?;
-        let origins = r
-            .endpoints
-            .keys()
-            .map(|name| {
-                let ep = &admitted.manifest().endpoints[name];
-                let base = match ep {
-                    plugin_package::Endpoint::Fixed { fixed } => fixed,
-                    plugin_package::Endpoint::Config { config, .. } => {
-                        r.config.get(config).context("endpoint")?
-                    }
-                };
-                let (scheme, tail) = base.split_once("://").context("endpoint")?;
-                Ok(format!(
-                    "{scheme}://{}",
-                    tail.split('/').next().context("endpoint")?
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
         let mut set = Fixtures::new();
-        let mut shapes_match = true;
+        let mut first_shape_failure = None;
+        let mut positions = BTreeMap::new();
         let mut bytes_used = 0;
         let mut states = OrderStates::default();
         let mut delivery: Option<callbacks::Received> = None;
@@ -96,6 +104,29 @@ pub(super) fn record(
         let mut routed = None;
         let mut previous: Option<Value> = None;
         for (index, s) in r.scenarios.iter().enumerate() {
+            *diag = Diagnosis {
+                scenario: Some(index),
+                ..Diagnosis::global("config")
+            };
+            let config = r.scenario_config(s, admitted.manifest())?;
+            let origins = r
+                .endpoints
+                .keys()
+                .map(|name| {
+                    let ep = &admitted.manifest().endpoints[name];
+                    let base = match ep {
+                        plugin_package::Endpoint::Fixed { fixed } => fixed,
+                        plugin_package::Endpoint::Config { config: key, .. } => {
+                            config.get(key).context("endpoint")?
+                        }
+                    };
+                    let (scheme, tail) = base.split_once("://").context("endpoint")?;
+                    Ok(format!(
+                        "{scheme}://{}",
+                        tail.split('/').next().context("endpoint")?
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
             let mut capture_scenario = || -> Result<()> {
                 let terminal = s
                     .actions
@@ -108,6 +139,18 @@ pub(super) fn record(
                     })
                     .context("operation")?;
                 for (action_index, action) in s.actions.iter().enumerate() {
+                    *diag = Diagnosis::at(
+                        index,
+                        action_index,
+                        match action {
+                            Action::Control { .. } => "control",
+                            Action::Cashier { .. } => "cashier",
+                            Action::Wait { .. } | Action::Route { .. } | Action::Verify { .. } => {
+                                "callback"
+                            }
+                            Action::Run { .. } => "capture",
+                        },
+                    );
                     let mut slots = Vec::new();
                     let mut witnesses = Vec::new();
                     let mut hashes = BTreeMap::new();
@@ -168,6 +211,7 @@ pub(super) fn record(
                         } => (run.as_str(), input.clone(), response_shape.as_ref(), expect),
                     };
                     if let Some(url) = input["callback_url"].as_str() {
+                        diag.check = "callback";
                         input["callback_url"] = listener
                             .register(
                                 url,
@@ -177,6 +221,7 @@ pub(super) fn record(
                             )?
                             .into();
                     }
+                    diag.check = "capture";
                     let order_id = states.prepare(&mut input)?;
                     let now = match &s.clock {
                         Some(t) => plugin_host::time::parse(t).context("clock")?,
@@ -201,7 +246,7 @@ pub(super) fn record(
                         } else {
                             keys.clone()
                         },
-                        config: r.config.clone(),
+                        config: config.clone(),
                         time: now,
                         random: Mutex::new(plugin_host::replay::SeedStream::new(seed)),
                         render: Box::new(move |t| render.template(t)),
@@ -217,13 +262,18 @@ pub(super) fn record(
                         actual["code"] != "transport_error"
                             || xs.last().is_some_and(|x| x["error"] == "transport")
                     );
-                    ensure!(expect.matches(actual, &input), "classification");
+                    if let Some(check) = expect.mismatch(actual, &input) {
+                        diag.check = check;
+                        bail!("classification");
+                    }
+                    diag.check = "shape";
                     let responses = xs
                         .iter_mut()
                         .filter_map(|x| x.get_mut("response"))
                         .collect::<Vec<_>>();
                     if !responses.is_empty() {
                         let shape = recipe::resolve(shape.ok_or(UnresolvedSlot)?, &shapes)?;
+                        let response_array = shape.is_array();
                         let shapes = shape
                             .as_array()
                             .map_or_else(|| vec![shape], |v| v.iter().collect());
@@ -231,7 +281,7 @@ pub(super) fn record(
                         for (n, (resp, spec)) in responses.into_iter().zip(shapes).enumerate() {
                             let original_body = resp["body"].clone();
                             let wire = inbound::template(spec);
-                            let matched = if spec.get("wire").is_some() {
+                            let mismatch = if spec.get("wire").is_some() {
                                 // Validate transport framing against the captured body length.
                                 // An implicit recording length cannot describe a regenerated body.
                                 let original_headers = resp["headers"].clone();
@@ -256,7 +306,17 @@ pub(super) fn record(
                                     &prior,
                                     expect.category != "completed",
                                 )
-                                .map_err(|e| located(e, index, action_index, Some(n)))?;
+                                .map_err(|e| {
+                                    located(
+                                        e,
+                                        index,
+                                        action_index,
+                                        ShapeSite::Response {
+                                            index: n,
+                                            array: response_array,
+                                        },
+                                    )
+                                })?;
                                 for (old, new) in p.sanitized_hashes {
                                     ensure!(
                                         hashes.insert(old, new.clone()).is_none_or(|v| v == new)
@@ -264,6 +324,8 @@ pub(super) fn record(
                                 }
                                 slots.extend(p.slots);
                                 witnesses.extend(p.witnesses);
+                                let mismatch =
+                                    (!matched).then(|| diagnosis::difference(&p.wire, wire));
                                 *resp = p.wire;
                                 // A framing value that is still accurate belongs to the response.
                                 for name in ["connection", "content-length"] {
@@ -274,11 +336,20 @@ pub(super) fn record(
                                         resp["headers"][name] = v.clone();
                                     }
                                 }
-                                matched
+                                mismatch
                             } else {
-                                check_response(resp, wire).is_ok()
+                                response_difference(resp, wire).unwrap_or_else(|e| {
+                                    Some(e.downcast_ref::<Detail>().cloned().unwrap_or_default())
+                                })
                             };
-                            shapes_match &= matched;
+                            let matched = mismatch.is_none();
+                            if let Some(detail) = mismatch
+                                && first_shape_failure.is_none()
+                            {
+                                let mut d = Diagnosis::at(index, action_index, "shape");
+                                d.detail = detail;
+                                first_shape_failure = Some(d);
+                            }
                             // Cashier is a live driver action and uses the verified original URL.
                             previous = if matched {
                                 object(
@@ -293,6 +364,7 @@ pub(super) fn record(
                     } else {
                         ensure!(shape.is_none());
                     }
+                    diag.check = "slot";
                     ensure!(
                         obs.inbound_covered(witnesses.iter().map(|w| (
                             w.op.as_str(),
@@ -316,6 +388,7 @@ pub(super) fn record(
                             .state
                             .as_ref()
                             .is_some_and(|st| st.write.iter().any(|w| w == op));
+                    diag.check = "result";
                     states.advance(
                         order_id.as_deref(),
                         actual,
@@ -331,14 +404,17 @@ pub(super) fn record(
                         format!("{op}/driver_{index}_{action_index}")
                     };
                     let path = format!("fixtures/{}.json", name.replace('/', "_"));
+                    positions.insert(path.clone(), (index, action_index));
                     let bytes = canonical(
                         &json!({"name":name,"operation":op,"source":"loopback-recorder","time":plugin_host::time::format(now),"random_seed":BASE64_STANDARD.encode(seed),
-                        "config":r.config,"credentials":specs,"slots":slots,"signatures":signatures,"unplaced_signatures":projection["unplaced_signatures"],
+                        "config":config,"credentials":specs,"slots":slots,"signatures":signatures,"unplaced_signatures":projection["unplaced_signatures"],
                         "input":input,"expected":actual,"exchanges":xs}),
                     );
+                    diag.check = "slot";
                     if !slots.is_empty() {
                         Replay::check_recorded_fixture(admitted.manifest(), &bytes)?;
                     }
+                    diag.check = "capture";
                     bytes_used += bytes.len();
                     ensure!(
                         set.len() < 256
@@ -350,6 +426,7 @@ pub(super) fn record(
                 Ok(())
             };
             capture_scenario().map_err(|e| {
+                diag.observe(&e);
                 if e.is::<RecipeLocation>() {
                     e
                 } else if e.is::<UnresolvedSlot>() {
@@ -359,24 +436,33 @@ pub(super) fn record(
                 }
             })?;
         }
+        *diag = Diagnosis::global("callback");
         listener.finish()?;
         ensure!(!set.is_empty());
         Ok(CapturedSet {
             fixtures: set,
-            shapes_match,
+            first_shape_failure,
+            positions,
         })
     };
     let captured = capture().map_err(|e| {
+        diag.guard_header(|name| {
+            inventory
+                .check("header", &canonical(&json!({"header":name})))
+                .is_ok()
+        });
         if let Some(ScenarioFailure(index)) = e.downcast_ref() {
             anyhow!("record: scenario {index}")
         } else {
             fixed(e, "capture failed")
         }
     })?;
+    *diag = Diagnosis::global("scan");
     let scan = inventory
         .finish()
         .map_err(|_| anyhow!("record: scan failed"))?;
-    let passed = captured.scan(scan)?.replay(package)?;
+    let passed = captured.scan(scan, diag)?.replay(package, diag)?;
+    *diag = Diagnosis::global("publish");
     dest.publish(&passed)
         .map_err(|_| anyhow!("record: publication failed"))?;
     let digests = passed.digests();

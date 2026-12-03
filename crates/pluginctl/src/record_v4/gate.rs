@@ -7,7 +7,8 @@ use std::{fs::File, io::Write, os::fd::OwnedFd};
 
 pub(super) struct CapturedSet {
     pub(super) fixtures: Fixtures,
-    pub(super) shapes_match: bool,
+    pub(super) first_shape_failure: Option<Diagnosis>,
+    pub(super) positions: BTreeMap<String, (usize, usize)>,
 }
 
 // The session can construct CapturedSet. The checked types have module-private
@@ -15,28 +16,80 @@ pub(super) struct CapturedSet {
 pub(super) struct ScannedSet {
     fixtures: Fixtures,
     scan: OrderStateScan,
+    positions: BTreeMap<String, (usize, usize)>,
 }
 pub(super) struct ReplayPassedSet(Fixtures, Digests);
 
 impl CapturedSet {
-    pub(super) fn scan(self, scan: OrderStateScan) -> Result<ScannedSet> {
+    pub(super) fn scan(self, scan: OrderStateScan, diag: &mut Diagnosis) -> Result<ScannedSet> {
         for (path, bytes) in &self.fixtures {
-            Replay::check_recording_document(&scan, path, bytes)
-                .map_err(|_| anyhow!("record: scan failed"))?;
+            Replay::check_recording_document(&scan, path, bytes).map_err(|_| {
+                if let Some(&(s, a)) = self.positions.get(path) {
+                    *diag = Diagnosis::at(s, a, "scan");
+                }
+                anyhow!("record: scan failed")
+            })?;
         }
-        ensure!(self.shapes_match, "record: unresolved slot");
+        if let Some(mut failure) = self.first_shape_failure {
+            failure.guard_header(|name| {
+                Replay::check_recording_document(
+                    &scan,
+                    "header",
+                    &canonical(&json!({"header":name})),
+                )
+                .is_ok()
+            });
+            *diag = failure;
+            bail!("record: unresolved slot");
+        }
         Ok(ScannedSet {
             fixtures: self.fixtures,
+            positions: self.positions,
             scan,
         })
     }
 }
 impl ScannedSet {
-    pub(super) fn replay(self, package: &RolePackage) -> Result<ReplayPassedSet> {
-        let report = Replay::new(&package.admitted, &package.wasm, &self.fixtures)
-            .and_then(|r| r.run())
-            .map_err(|_| anyhow!("record: replay failed"))?;
-        let digests = report.digests().context("record: replay failed")?;
+    pub(super) fn replay(
+        self,
+        package: &RolePackage,
+        diag: &mut Diagnosis,
+    ) -> Result<ReplayPassedSet> {
+        *diag = Diagnosis::global("replay");
+        let locate = |diag: &mut Diagnosis, path: &str| {
+            if let Some(&(s, a)) = self.positions.get(path) {
+                *diag = Diagnosis::at(s, a, "replay");
+            }
+        };
+        // Replay attaches the fixture path as an outer String context. Only a lookup in
+        // the recorder's own index can turn that context into diagnostic coordinates.
+        let rejection = |diag: &mut Diagnosis, error: anyhow::Error, prefix: &str| {
+            if let Some(path) = error
+                .downcast_ref::<String>()
+                .and_then(|c| c.strip_prefix(prefix))
+            {
+                locate(diag, path);
+            }
+            anyhow!("record: replay failed")
+        };
+        let replay = Replay::new(&package.admitted, &package.wasm, &self.fixtures)
+            .map_err(|e| rejection(diag, e, "invalid sample "))?;
+        let report = replay
+            .run()
+            .map_err(|e| rejection(diag, e, "replay failed at "))?;
+        let digests = report.digests().ok_or_else(|| {
+            if let Ok(doc) = serde_json::from_slice::<Value>(report.bytes())
+                && let Some(cases) = doc["cases"].as_array()
+                && let Some(path) = cases
+                    .iter()
+                    .find(|c| c["passed"] == false)
+                    .and_then(|c| c["path"].as_str())
+            {
+                locate(diag, path);
+            }
+            anyhow!("record: replay failed")
+        })?;
+        *diag = Diagnosis::global("scan");
         Replay::check_recording_document(&self.scan, "report", report.bytes())
             .map_err(|_| anyhow!("record: report scan failed"))?;
         Ok(ReplayPassedSet(self.fixtures, digests))

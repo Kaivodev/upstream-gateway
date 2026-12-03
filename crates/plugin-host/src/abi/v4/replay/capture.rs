@@ -2,6 +2,9 @@
 use super::*;
 use crate::abi::v4::{Check, OrderStateScan, scan::percent_decoded};
 
+// Minimum protected length for containment checks on identities, config, labels and set IDs.
+const DISJOINT_CONTAINMENT_MIN_BYTES: usize = 8;
+
 #[derive(Default)]
 struct Protected {
     raw: Vec<Zeroizing<Vec<u8>>>,
@@ -88,7 +91,8 @@ impl Inventory {
         use memchr::memmem::find;
         self.0.lock().unwrap().raw.iter().all(|value| {
             id != value.as_slice()
-                && (value.len() < 8 || (find(value, id).is_none() && find(id, value).is_none()))
+                && (value.len() < DISJOINT_CONTAINMENT_MIN_BYTES
+                    || (find(value, id).is_none() && find(id, value).is_none()))
         })
     }
 

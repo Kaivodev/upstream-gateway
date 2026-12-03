@@ -134,9 +134,14 @@ fn scalar(v: &Value) -> Result<Vec<u8>> {
         _ => bail!("buyer type"),
     })
 }
-fn sanitize(buyers: &[Buyer], msg: &mut Value, protect: Protect) -> Result<()> {
-    for b in buyers {
-        let field = b.at.read(msg)?;
+fn sanitize(
+    buyers: &[Buyer],
+    msg: &mut Value,
+    protect: Protect,
+    field_at: fn(usize) -> SelectorField,
+) -> Result<()> {
+    for (i, b) in buyers.iter().enumerate() {
+        let field = b.at.read(msg).context(field_at(i))?;
         let old = field.value()?;
         let new = buyer::generate(&b.generator)?;
         ensure!(
@@ -390,27 +395,55 @@ pub fn validate(
                     "binary placement"
                 );
             }
-            let f = s.at.read(&mut wire)?;
+            let f = s.at.read(&mut wire).context(SelectorField::At)?;
             ensure!(f.material()? == s.at.marker(base + i)?.as_bytes());
-            let f = s.at.read(&mut cleared)?;
+            let f = s.at.read(&mut cleared).context(SelectorField::At)?;
             ensure!(f.material()? == s.at.marker(base + i)?.as_bytes());
             let clean = f.replacement(&json!("public"))?;
             s.at.replace(&mut cleared, f, &clean, false)?;
-            for selector in s.parts_from.iter().chain(&s.nonce_from).chain(&s.aad_from) {
+            for (field, selector) in s
+                .parts_from
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (SelectorField::Part(i), s))
+                .chain(s.nonce_from.iter().map(|s| (SelectorField::Nonce, s)))
+                .chain(s.aad_from.iter().map(|s| (SelectorField::Aad, s)))
+            {
                 match selector {
-                    Selector::Slot { slot } => ensure!(*slot < base + i),
+                    Selector::Slot { slot } if *slot >= base + i => {
+                        return Err(anyhow!("slot order").context(field));
+                    }
+                    Selector::Slot { .. } => (),
                     Selector::Secret(_) => (),
                     _ => {
-                        selector.bytes(&mut wire, &[])?;
+                        selector.bytes(&mut wire, &[]).context(field)?;
                     }
                 }
             }
             Ok(())
         })()
-        .map_err(|_| SlotError(i))?;
+        .context(SlotError(i))?;
     }
-    for b in &plan.buyer_fields {
-        ensure!(b.at.read(&mut wire)?.value()? == buyer::generate(&b.generator)?);
+    for (i, b) in plan.buyer_fields.iter().enumerate() {
+        // A buyer substitution would let a different wire value match a fixed label.
+        let label = match &b.at {
+            Location::Header { header, .. } => recipe::algorithm_label(header),
+            Location::Form { form, .. } if recipe::algorithm_label(form) => true,
+            Location::Form {
+                json: Some(json), ..
+            }
+            | Location::Json { json } => json.rsplit_once('/').is_some_and(|(_, key)| {
+                recipe::algorithm_label(&key.replace("~1", "/").replace("~0", "~"))
+            }),
+            _ => false,
+        };
+        ensure!(!label, UnresolvedSlot);
+        ensure!(
+            b.at.read(&mut wire)
+                .context(SelectorField::Buyer(i))?
+                .value()?
+                == buyer::generate(&b.generator)?
+        );
     }
     no_markers(&cleared)?;
     Ok(plan.slots.len())
@@ -490,7 +523,10 @@ pub fn project(
     let mut output_bytes = 0usize;
     for (i, s) in plan.slots.iter().enumerate() {
         let v = (|| -> Result<Verified> {
-            let encoded = s.at.read(&mut original)?.material()?;
+            let encoded =
+                s.at.read(&mut original)
+                    .context(SelectorField::At)?
+                    .material()?;
             let decoded = Zeroizing::new(decode(&encoded, &s.encoding)?);
             ensure!(!decoded.is_empty());
             // Replay emits one canonical spelling per encoding.
@@ -507,10 +543,13 @@ pub fn project(
             ensure!(output_bytes <= 1 << 20);
             let key = s.key.as_ref().map(|k| k.bytes(keys)).transpose()?;
             let mut msg = Zeroizing::new(Vec::new());
-            for p in &s.parts_from {
+            for (j, p) in s.parts_from.iter().enumerate() {
                 let part = match p {
                     Selector::Secret(k) => k.bytes(keys)?,
-                    _ => Zeroizing::new(p.bytes(&mut original, &earlier)?),
+                    _ => Zeroizing::new(
+                        p.bytes(&mut original, &earlier)
+                            .context(SelectorField::Part(j))?,
+                    ),
                 };
                 ensure!(!part.windows(7).any(|w| w == b"{{slot:"));
                 input_bytes += part.len();
@@ -523,8 +562,8 @@ pub fn project(
                     .transpose()
                     .map(Option::unwrap_or_default)
             };
-            let nonce = param(&s.nonce_from, &mut original)?;
-            let aad = param(&s.aad_from, &mut original)?;
+            let nonce = param(&s.nonce_from, &mut original).context(SelectorField::Nonce)?;
+            let aad = param(&s.aad_from, &mut original).context(SelectorField::Aad)?;
             input_bytes += nonce.len() + aad.len() + key.as_ref().map_or(0, |k| k.len());
             ensure!(input_bytes <= 1 << 20);
             let valid = match s.op.as_str() {
@@ -559,7 +598,12 @@ pub fn project(
                         )
                         .map_err(|_| anyhow!("authentication"))?;
                     let mut resource = json!({"body":BASE64_STANDARD.encode(&*plain)});
-                    sanitize(&s.plaintext_buyer_fields, &mut resource, protect)?;
+                    sanitize(
+                        &s.plaintext_buyer_fields,
+                        &mut resource,
+                        protect,
+                        SelectorField::PlaintextBuyer,
+                    )?;
                     ensure!(resource["body"] == BASE64_STANDARD.encode(&*msg));
                     true
                 }
@@ -577,19 +621,24 @@ pub fn project(
                 aad,
             })
         })()
-        .map_err(|_| SlotError(i))?;
+        .context(SlotError(i))?;
         earlier.push(v.encoded.clone());
         verified.push(v);
     }
     let mut projection = Projection::literal(raw.clone());
-    sanitize(&plan.buyer_fields, &mut projection.wire, protect)?;
+    sanitize(
+        &plan.buyer_fields,
+        &mut projection.wire,
+        protect,
+        SelectorField::Buyer,
+    )?;
     for (i, (s, v)) in plan.slots.iter().zip(verified).enumerate() {
         (|| -> Result<()> {
             let mut parts = Vec::new();
             if s.defect.is_some() {
                 parts.push(json!({"data":BASE64_STANDARD.encode(b"synthetic wrong message\0")}));
             }
-            for sel in &s.parts_from {
+            for (j, sel) in s.parts_from.iter().enumerate() {
                 match sel {
                     Selector::Slot { slot } => {
                         ensure!(*slot < base + i);
@@ -597,10 +646,14 @@ pub fn project(
                     }
                     Selector::Secret(k) => parts.push(json!(k)),
                     _ => {
-                        let safe = sel.bytes(&mut projection.wire, &[])?;
+                        let safe = sel
+                            .bytes(&mut projection.wire, &[])
+                            .context(SelectorField::Part(j))?;
                         let fields = public_parts(&safe, &plan.slots, base, i)?;
                         if fields.iter().all(|p| p.get("data").is_some()) {
-                            let before = sel.bytes(&mut original, &[])?;
+                            let before = sel
+                                .bytes(&mut original, &[])
+                                .context(SelectorField::Part(j))?;
                             if before != safe {
                                 let old = plugin_host::package::digest(&before);
                                 let new = plugin_host::package::digest(&safe);
@@ -632,7 +685,7 @@ pub fn project(
                 slot["nonce"] = BASE64_STANDARD.encode(&v.nonce).into();
                 slot["aad"] = BASE64_STANDARD.encode(&v.aad).into();
             }
-            let field = s.at.read(&mut projection.wire)?;
+            let field = s.at.read(&mut projection.wire).context(SelectorField::At)?;
             ensure!(field.material()? == v.encoded);
             s.at.replace(
                 &mut projection.wire,
@@ -648,7 +701,7 @@ pub fn project(
             });
             Ok(())
         })()
-        .map_err(|_| SlotError(i))?;
+        .context(SlotError(i))?;
     }
     let matches = projection.wire == plan.wire;
     Ok((matches, projection))

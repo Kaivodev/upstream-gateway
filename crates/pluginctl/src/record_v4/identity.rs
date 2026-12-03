@@ -49,16 +49,16 @@ fn public_value(value: &str) -> bool {
 }
 
 pub fn validate(r: &recipe::Recipe, m: &Manifest) -> Result<()> {
-    let mut config = r.config.clone();
     ensure!(r.public_identities.len() <= 64);
     for (field, id) in &r.public_identities {
         ensure!(
             public_name(field)
                 && !m.credentials.contains_key(field)
-                && !r
-                    .credentials
-                    .values()
-                    .any(|s| matches!(s,Source::Sim{sim} if sim==field))
+                && !r.credentials.values().any(|s| match s {
+                    Source::Env { .. } => false,
+                    Source::Sim { sim } => sim == field,
+                    Source::SimSet { sim_set } => sim_set.values().any(|pem| pem == field),
+                })
                 && public_value(&id.expected)
         );
         if let Some(name) = &id.config {
@@ -68,10 +68,9 @@ pub fn validate(r: &recipe::Recipe, m: &Manifest) -> Result<()> {
                 rule.r#type.as_str(),
                 "string" | "digits" | "integer" | "enum"
             ));
-            ensure!(config.insert(name.clone(), id.expected.clone()).is_none());
         }
     }
-    m.check_config(&config, true)
+    Ok(())
 }
 
 fn expand(bytes: &[u8], ids: &BTreeMap<String, String>) -> Result<Vec<u8>> {
@@ -143,18 +142,13 @@ fn shape(v: &mut Value, ids: &BTreeMap<String, String>) -> Result<()> {
 pub fn bind(
     r: &mut recipe::Recipe,
     shapes: &mut BTreeMap<String, Value>,
-    m: &Manifest,
     disjoint: &dyn Fn(&[u8]) -> bool,
 ) -> Result<()> {
     let mut ids = BTreeMap::new();
     for (field, id) in &r.public_identities {
         ensure!(disjoint(id.expected.as_bytes()));
-        if let Some(config) = &id.config {
-            r.config.insert(config.clone(), id.expected.clone());
-        }
         ids.insert(field.clone(), id.expected.clone());
     }
-    m.check_config(&r.config, true)?;
     for v in shapes.values_mut() {
         shape(v, &ids)?;
     }

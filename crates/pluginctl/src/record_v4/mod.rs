@@ -2,6 +2,7 @@
 mod buyer;
 mod callbacks;
 mod credentials;
+mod diagnosis;
 mod gate;
 mod http;
 mod identity;
@@ -12,6 +13,7 @@ mod transport;
 mod wire;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::prelude::*;
+use diagnosis::{Detail, Diagnosis, SelectorField, ShapeSite};
 use plugin_host::{
     abi::v4::replay::Replay,
     engine::{Host, Options},
@@ -98,8 +100,8 @@ impl std::fmt::Display for UnresolvedSlot {
 }
 impl std::error::Error for UnresolvedSlot {}
 fn fixed(e: anyhow::Error, stage: &'static str) -> anyhow::Error {
-    if e.is::<RecipeLocation>() {
-        return anyhow!("record: {e}");
+    if let Some(location) = e.downcast_ref::<RecipeLocation>() {
+        return anyhow!("record: {location}");
     }
     if e.is::<UnresolvedSlot>() {
         anyhow!("record: unresolved slot")
@@ -107,13 +109,33 @@ fn fixed(e: anyhow::Error, stage: &'static str) -> anyhow::Error {
         anyhow!("record: {stage}")
     }
 }
-pub fn dispatch(
+pub struct RecordOptions {
+    pub check_recipe: bool,
+    pub allow_uncommitted: bool,
+    pub diagnose: bool,
+}
+pub fn dispatch_options(
     plugin: &Path,
     recipe: Option<String>,
     sim: Option<String>,
     out: Option<String>,
-    check: bool,
-    allow: bool,
+    options: RecordOptions,
+) -> Result<()> {
+    let mut diag = Diagnosis::global("config");
+    let result = dispatch_inner(plugin, recipe, sim, out, &options, &mut diag);
+    if options.diagnose && result.is_err() {
+        eprintln!("{diag}");
+    }
+    result
+}
+
+fn dispatch_inner(
+    plugin: &Path,
+    recipe: Option<String>,
+    sim: Option<String>,
+    out: Option<String>,
+    options: &RecordOptions,
+    diag: &mut Diagnosis,
 ) -> Result<()> {
     let plugin = std::path::absolute(plugin).map_err(|_| anyhow!("record: invalid role"))?;
     let generation = (|| -> Result<_> {
@@ -128,7 +150,13 @@ pub fn dispatch(
     })()
     .map_err(|_| anyhow!("record: invalid role"))?;
     if generation.0 == 3 {
-        ensure!(recipe.is_none() && !allow && !check, "unknown v3 option");
+        ensure!(
+            recipe.is_none()
+                && !options.allow_uncommitted
+                && !options.check_recipe
+                && !options.diagnose,
+            "unknown v3 option"
+        );
         return super::record::run(
             &plugin,
             &sim.context("missing --sim")?,
@@ -146,9 +174,13 @@ pub fn dispatch(
         .context("record: invalid role")?;
     let recipes = family.join("record");
     let source = object(&generation.1).map_err(|_| anyhow!("record: invalid role"))?;
-    let (r, shapes, code) = declarations(family, role, &source, recipe, &recipes)
-        .map_err(|e| fixed(e, "invalid recipe"))?;
-    if check {
+    let (r, shapes, code) =
+        declarations(family, role, &source, recipe, &recipes, diag).map_err(|e| {
+            diag.observe(&e);
+            fixed(e, "invalid recipe")
+        })?;
+    *diag = Diagnosis::global("config");
+    if options.check_recipe {
         if let Some(s) = sim {
             http::peer(&s).map_err(|_| anyhow!("record: invalid simulator origin"))?;
         }
@@ -156,8 +188,10 @@ pub fn dispatch(
     }
     let peer = http::peer(&sim.context("record: missing simulator")?)
         .map_err(|_| anyhow!("record: invalid simulator origin"))?;
+    diag.check = "publish";
     let dest = gate::Destination::new(Path::new(&out.context("record: missing destination")?))
         .map_err(|_| anyhow!("record: invalid destination"))?;
+    diag.check = "config";
     let package = (|| -> Result<_> {
         let dir = root.join("dist/build").join(code);
         let bytes = read(&dir, Path::new("manifest.json"), 65536)?;
@@ -167,7 +201,10 @@ pub fn dispatch(
             .unwrap()
             .remove("build")
             .context("build")?;
-        ensure!(built == source && (allow || provenance["source_commit"] != "uncommitted"));
+        ensure!(
+            built == source
+                && (options.allow_uncommitted || provenance["source_commit"] != "uncommitted")
+        );
         let registry = Registry::host();
         let caps = registry
             .capabilities()
@@ -190,7 +227,7 @@ pub fn dispatch(
     })()
     .map_err(|_| anyhow!("record: invalid role package"))?;
 
-    session::record(r, shapes, &package, peer, dest)
+    session::record(r, shapes, &package, peer, dest, diag)
 }
 
 struct RolePackage {
@@ -205,6 +242,7 @@ fn declarations(
     source: &Value,
     recipe: Option<String>,
     recipes: &Path,
+    diag: &mut Diagnosis,
 ) -> Result<(recipe::Recipe, BTreeMap<String, Value>, String)> {
     let (trade, verify) = super::new::codes(named(family)?)?;
     let code = match role {
@@ -229,30 +267,42 @@ fn declarations(
     let manifest = plugin_package::Manifest::parse(&canonical(&declared))?;
     let path = std::path::absolute(recipe.context("recipe")?)?;
     let bytes = read(recipes, path.strip_prefix(recipes)?, 1 << 20)?;
-    let (r, s) = recipe::load(&bytes, |p| read(recipes, p, 1 << 20), &manifest, role)?;
+    let (r, s) = recipe::load(&bytes, |p| read(recipes, p, 1 << 20), &manifest, role, diag)?;
     Ok((r, s, code))
 }
 
+fn undeclared_header(headers: &BTreeMap<String, Vec<String>>, name: &str) -> Detail {
+    headers
+        .keys()
+        .position(|k| k == name)
+        .map_or(Detail::None, Detail::UndeclaredHeader)
+}
 fn framing(
     headers: &mut BTreeMap<String, Vec<String>>,
     length: usize,
     expected: &serde_json::Map<String, Value>,
 ) -> Result<()> {
-    if !expected.contains_key("content-length")
-        && let Some(v) = headers.remove("content-length")
-    {
-        ensure!(v == [length.to_string()]);
-    }
-    if !expected.contains_key("connection")
-        && let Some(v) = headers.remove("connection")
-    {
-        ensure!(v.len() == 1 && v[0].eq_ignore_ascii_case("close"));
+    for name in ["content-length", "connection"] {
+        if expected.contains_key(name) {
+            continue;
+        }
+        if let Some(values) = headers.get(name) {
+            let valid = values.len() == 1
+                && if name == "content-length" {
+                    values[0] == length.to_string()
+                } else {
+                    values[0].eq_ignore_ascii_case("close")
+                };
+            if !valid {
+                return Err(anyhow!("framing").context(undeclared_header(headers, name)));
+            }
+            headers.remove(name);
+        }
     }
     Ok(())
 }
-fn check_response(actual: &Value, shape: &Value) -> Result<()> {
-    let mut headers: BTreeMap<String, Vec<String>> =
-        serde_json::from_value(actual["headers"].clone())?;
+fn response_difference(actual: &Value, shape: &Value) -> Result<Option<Detail>> {
+    let mut headers = serde_json::from_value(actual["headers"].clone())?;
     let len = BASE64_STANDARD
         .decode(actual["body"].as_str().context("body")?)?
         .len();
@@ -261,13 +311,9 @@ fn check_response(actual: &Value, shape: &Value) -> Result<()> {
         len,
         shape["headers"].as_object().context("headers")?,
     )?;
-    ensure!(
-        actual["status"] == shape["status"]
-            && actual["body"] == shape["body"]
-            && json!(headers) == shape["headers"],
-        UnresolvedSlot
-    );
-    Ok(())
+    let mut normalized = actual.clone();
+    normalized["headers"] = json!(headers);
+    Ok((normalized != *shape).then(|| diagnosis::difference(&normalized, shape)))
 }
 #[derive(Debug)]
 struct ScenarioFailure(usize);
@@ -341,21 +387,36 @@ impl std::fmt::Display for RecipeLocation {
     }
 }
 impl std::error::Error for RecipeLocation {}
-fn located(
-    e: anyhow::Error,
-    scenario: usize,
-    action: usize,
-    response: Option<usize>,
-) -> anyhow::Error {
-    if e.is::<UnresolvedSlot>() {
-        return e;
+fn located(e: anyhow::Error, scenario: usize, action: usize, site: ShapeSite) -> anyhow::Error {
+    let slot = e.downcast_ref::<inbound::SlotError>().map(|s| s.0);
+    let selector = e.downcast_ref::<SelectorField>();
+    let check = if slot.is_some() || selector.is_some() || e.is::<UnresolvedSlot>() {
+        "slot"
+    } else {
+        "shape"
+    };
+    let mut diagnosis = Diagnosis::at(scenario, action, check);
+    if let Some(field) = selector {
+        diagnosis.detail = Detail::Selector {
+            site,
+            slot,
+            field: *field,
+        };
     }
-    anyhow!(RecipeLocation {
-        scenario,
-        action,
-        response,
-        slot: e.downcast_ref::<inbound::SlotError>().map(|s| s.0)
-    })
+    if let Some(detail) = e.downcast_ref::<Detail>() {
+        diagnosis.detail = detail.clone();
+    }
+    let legacy = if e.is::<UnresolvedSlot>() {
+        anyhow!(UnresolvedSlot)
+    } else {
+        anyhow!(RecipeLocation {
+            scenario,
+            action,
+            response: site.response_index(),
+            slot
+        })
+    };
+    legacy.context(diagnosis)
 }
 #[cfg(test)]
 #[path = "../../tests/support/record_slots.rs"]

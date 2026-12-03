@@ -47,6 +47,22 @@ fn command(repo: &Path, args: &[&str], token: &str) -> Command {
         .env("CARGO_NET_OFFLINE", "true");
     cmd
 }
+fn check_recipe(repo: &Path, recipe: &Value) -> Result<Output> {
+    fs::write(repo.join(RECIPE), serde_json::to_vec(recipe)?)?;
+    ctl(
+        repo,
+        &[
+            "record",
+            "--plugin",
+            ROLE,
+            "--recipe",
+            RECIPE,
+            "--check-recipe",
+        ],
+        "",
+    )
+}
+
 fn documented_shape(index: usize) -> Result<Value> {
     let doc = include_str!("../templates/payment/record.md");
     let block = doc
@@ -238,9 +254,11 @@ fn key() -> String {
 enum Reflection {
     Signed(Vec<u8>, String),
     Rotated(Arc<rsa::PrivateKey>, String),
+    Serial(String),
     Repeated(String, String),
     Redirect(String),
     Header(String),
+    NamedHeader(String, String),
     Body(Vec<u8>),
     Late(String),
 }
@@ -417,6 +435,9 @@ impl Peer {
                             status = 302;
                             extra = format!("Location: {url}\r\n");
                         }
+                        Some(Reflection::Serial(id)) if case == "rejected" => {
+                            extra = format!("Wechatpay-Serial: {id}\r\n");
+                        }
                         Some(Reflection::Repeated(a, b)) if case == "rejected" => {
                             extra = format!("X-Trace: {a}\r\nX-Trace: {b}\r\n");
                         }
@@ -436,6 +457,9 @@ impl Peer {
                             response = b.clone();
                             extra = format!("X-Signature: {sig}\r\n");
                         }
+                        Some(Reflection::NamedHeader(name, value)) if case == "rejected" => {
+                            extra = format!("{name}: {value}\r\n");
+                        }
                         Some(Reflection::Header(value)) => {
                             extra = format!("X-Ignored: {value}\r\n")
                         }
@@ -448,7 +472,11 @@ impl Peer {
                     if case == "signature_error"
                         && matches!(
                             &*reflect.lock().unwrap(),
-                            Some(Reflection::Signed(..) | Reflection::Rotated(..))
+                            Some(
+                                Reflection::Signed(..)
+                                    | Reflection::Rotated(..)
+                                    | Reflection::Serial(_)
+                            )
                         )
                     {
                         active.store(false, Ordering::Release);
@@ -1046,6 +1074,9 @@ fn independent_signed_response_and_public_identity_gate() -> Result<()> {
 #[path = "support/record_rules.rs"]
 mod rules;
 
+#[path = "support/record_key_sets.rs"]
+mod key_sets;
+
 #[path = "support/record_matrix.rs"]
 mod matrix;
 
@@ -1085,7 +1116,7 @@ fn signed_form_response_and_provenance_refusals() -> Result<()> {
     let first = PrivateKey::new(&mut getrandom::SysRng, 2048)?;
     let second = Arc::new(PrivateKey::new(&mut getrandom::SysRng, 2048)?);
     let set = plugin_package::json::canonical(
-        &json!({"old":first.to_public_key().to_public_key_pem(LineEnding::LF)?,"new":second.to_public_key().to_public_key_pem(LineEnding::LF)?}),
+        &json!({"retired-key":first.to_public_key().to_public_key_pem(LineEnding::LF)?,"active-key":second.to_public_key().to_public_key_pem(LineEnding::LF)?}),
     );
     let mut recipe: Value = serde_json::from_slice(&fs::read(repo.join(RECIPE))?)?;
     recipe["credentials"]["platform"] = json!({"env":"KAIVO_RECORD_PUBLIC_SET"});
@@ -1202,10 +1233,10 @@ fn signed_form_response_and_provenance_refusals() -> Result<()> {
         ))
         .into();
     *recipe.pointer_mut(path).unwrap() = json!({"wire":wire,"buyer_fields":[{"at":{"form":"receipt","json":"/buyer"},"generator":"text"}],
-        "slots":[{"op":"rsa-sign","encoding":"base64","algorithm":"rsa-pkcs1-sha256","credential":"platform","key_id":"new","at":{"form":"sign"},"parts_from":[{"form":"receipt","json":""}]}]});
+        "slots":[{"op":"rsa-sign","encoding":"base64","algorithm":"rsa-pkcs1-sha256","credential":"platform","key_id":"active-key","at":{"form":"sign"},"parts_from":[{"form":"receipt","json":""}]}]});
     *peer.reflection.lock().unwrap() = Some(Reflection::Rotated(second, canary.clone()));
     let mut wrong = recipe.clone();
-    wrong.pointer_mut(path).unwrap()["slots"][0]["key_id"] = "old".into();
+    wrong.pointer_mut(path).unwrap()["slots"][0]["key_id"] = "retired-key".into();
     let fail = record(&wrong)?;
     ensure!(
         String::from_utf8(fail.stderr)?.contains("response 0 slot 0")
@@ -1244,3 +1275,6 @@ fn build_trade(repo: &Path) -> Result<()> {
     );
     Ok(())
 }
+
+#[path = "support/record_diagnostics.rs"]
+mod diagnostics;

@@ -40,10 +40,16 @@ fn run() -> Result<()> {
     let mut opts = BTreeMap::new();
     let mut allow = false;
     let mut check_recipe = false;
+    let mut diagnose = false;
     while let Some(k) = args.next() {
         if cmd == "record" && k == "--check-recipe" {
             ensure!(!check_recipe, "duplicate option");
             check_recipe = true;
+            continue;
+        }
+        if cmd == "record" && k == "--diagnose" {
+            ensure!(!diagnose, "duplicate option");
+            diagnose = true;
             continue;
         }
         if matches!(cmd.as_str(), "build" | "record") && k == "--allow-uncommitted" {
@@ -78,7 +84,17 @@ fn run() -> Result<()> {
         let out = opts.remove("--out");
         let sim = opts.remove("--sim");
         ensure!(opts.is_empty(), "unknown option");
-        return record_v4::dispatch(&plugin, recipe, sim, out, check_recipe, allow);
+        return record_v4::dispatch_options(
+            &plugin,
+            recipe,
+            sim,
+            out,
+            record_v4::RecordOptions {
+                check_recipe,
+                allow_uncommitted: allow,
+                diagnose,
+            },
+        );
     }
     if cmd == "build" {
         let plugin = path("--plugin")?;

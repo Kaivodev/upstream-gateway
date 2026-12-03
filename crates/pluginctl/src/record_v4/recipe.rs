@@ -10,6 +10,8 @@ pub struct Recipe {
     version: u8,
     #[serde(skip)]
     pub documents: Vec<Vec<u8>>,
+    #[serde(skip)]
+    label_literals: BTreeSet<String>,
     pub role: String,
     pub account: String,
     pub endpoints: BTreeMap<String, String>,
@@ -26,11 +28,61 @@ pub struct Recipe {
     pub shapes: BTreeMap<String, PathBuf>,
     pub scenarios: Vec<Scenario>,
 }
+
+impl Recipe {
+    pub(super) fn check_declared_values(
+        &self,
+        disjoint: &dyn Fn(&[u8]) -> bool,
+        diag: &mut Diagnosis,
+    ) -> Result<()> {
+        *diag = Diagnosis::global("config");
+        ensure!(self.config.values().all(|v| disjoint(v.as_bytes())));
+        for (i, scenario) in self.scenarios.iter().enumerate() {
+            diag.scenario = Some(i);
+            ensure!(scenario.config.values().all(|v| disjoint(v.as_bytes())));
+        }
+        *diag = Diagnosis::global("scan");
+        ensure!(self.label_literals.iter().all(|v| disjoint(v.as_bytes())));
+        Ok(())
+    }
+
+    pub(super) fn needs_credential_reply(&self) -> bool {
+        !self.public_identities.is_empty()
+            || self
+                .credentials
+                .values()
+                .any(|s| !matches!(s, Source::Env { .. }))
+    }
+
+    pub(super) fn scenario_config(
+        &self,
+        scenario: &Scenario,
+        manifest: &Manifest,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut config = self.config.clone();
+        config.extend(scenario.config.clone());
+        // Offline validation uses the declared literals. Capture reaches this
+        // map only after verifying each literal against the credential reply.
+        for identity in self.public_identities.values() {
+            if let Some(key) = &identity.config {
+                ensure!(
+                    config
+                        .insert(key.clone(), identity.expected.clone())
+                        .is_none()
+                );
+            }
+        }
+        manifest.check_config(&config, true)?;
+        Ok(config)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Source {
     Env { env: String },
     Sim { sim: String },
+    SimSet { sim_set: BTreeMap<String, String> },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +94,8 @@ pub struct Identity {
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
     pub name: String,
+    #[serde(default)]
+    pub config: BTreeMap<String, String>,
     pub clock: Option<String>,
     pub random_seed: Option<String>,
     pub actions: Vec<Action>,
@@ -116,24 +170,31 @@ pub struct Expect {
     pub binding: Option<String>,
 }
 impl Expect {
-    pub fn matches(&self, actual: &Value, input: &Value) -> bool {
-        self.category == actual["category"]
-            && actual["requests"] == self.requests
-            && actual["responses"] == self.responses
-            && actual["code"].as_str() == self.code.as_deref()
-            && self.diagnostic.as_deref() == actual["diagnostic"].as_str()
-            && self.result.as_ref().map_or_else(
-                || classified_result(&actual["result"], input),
-                |r| r == &actual["result"],
-            )
-            && self
-                .payment_status
-                .as_ref()
-                .is_none_or(|v| actual["result"]["payment"]["status"] == *v)
+    pub fn mismatch(&self, actual: &Value, input: &Value) -> Option<&'static str> {
+        if self.category != actual["category"] {
+            return Some("category");
+        }
+        if actual["requests"] != self.requests || actual["responses"] != self.responses {
+            return Some("count");
+        }
+        if actual["code"].as_str() != self.code.as_deref() {
+            return Some("code");
+        }
+        if self.diagnostic.as_deref() != actual["diagnostic"].as_str() {
+            return Some("diagnostic");
+        }
+        let matches = self.result.as_ref().map_or_else(
+            || classified_result(&actual["result"], input),
+            |r| r == &actual["result"],
+        ) && self
+            .payment_status
+            .as_ref()
+            .is_none_or(|v| actual["result"]["payment"]["status"] == *v)
             && self.binding.as_ref().is_none_or(|v| {
                 actual["result"]["payment"]["binding"] == *v
                     || actual["result"]["refund"]["binding"] == *v
-            })
+            });
+        (!matches).then_some("result")
     }
 }
 // Counts, classifications, statuses and binding are host-validated. An abbreviated
@@ -177,7 +238,6 @@ fn named(v: &Value) -> bool {
 // A literal shape is an independent public-data declaration. Even a reviewed
 // literal cannot classify a named signature or encrypted resource as public.
 fn slot_field(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
     name.ends_with("signature")
         || name.ends_with("ciphertext")
         || name
@@ -189,53 +249,92 @@ fn slot_field(name: &str) -> bool {
                 )
             })
 }
-fn marked(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| {
-        s.strip_prefix("{{slot:")
-            .and_then(|s| s.strip_suffix("}}"))
-            .is_some_and(|tail| {
-                tail.split(':')
-                    .next()
-                    .is_some_and(|id| id.parse::<usize>().is_ok())
-            })
-    })
+fn algorithm_suffix(name: &str) -> bool {
+    name.rsplit_once(['_', '-'])
+        .is_some_and(|(_, suffix)| matches!(suffix, "type" | "method" | "alg" | "algorithm"))
 }
-fn inspect_inbound(v: &Value, dynamic: bool) -> Result<()> {
+pub(super) fn algorithm_label(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    slot_field(&name) && algorithm_suffix(&name)
+}
+
+fn check_field(
+    name: &str,
+    value: Option<&str>,
+    dynamic: bool,
+    labels: &mut BTreeSet<String>,
+) -> Result<()> {
+    let name = name.to_ascii_lowercase();
+    if !slot_field(&name) {
+        return Ok(());
+    }
+    let text = value.ok_or(UnresolvedSlot)?;
+    if algorithm_suffix(&name) {
+        ensure!(
+            text.len() <= 32
+                && !text.trim_ascii().is_empty()
+                && text.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
+                && !text.contains("{{slot:")
+                && !text.contains("{{identity:")
+                && text.split(['-', '_', '.', ' ']).all(|part| {
+                    part.bytes()
+                        .filter(|b| b.is_ascii_alphanumeric() || b"+/=".contains(b))
+                        .count()
+                        < 16
+                }),
+            UnresolvedSlot
+        );
+        labels.insert(text.to_owned());
+    } else {
+        ensure!(dynamic && marked(text), UnresolvedSlot);
+    }
+    Ok(())
+}
+
+fn marked(s: &str) -> bool {
+    s.strip_prefix("{{slot:")
+        .and_then(|s| s.strip_suffix("}}"))
+        .is_some_and(|tail| {
+            tail.split(':')
+                .next()
+                .is_some_and(|id| id.parse::<usize>().is_ok())
+        })
+}
+fn inspect_inbound(v: &Value, dynamic: bool, labels: &mut BTreeSet<String>) -> Result<()> {
     match v {
         Value::Object(o) => {
             for (k, v) in o {
-                ensure!(!slot_field(k) || dynamic && marked(v), UnresolvedSlot);
-                inspect_inbound(v, dynamic)?;
+                check_field(k, v.as_str(), dynamic, labels)?;
+                inspect_inbound(v, dynamic, labels)?;
             }
         }
         Value::Array(a) => {
             for v in a {
-                inspect_inbound(v, dynamic)?;
+                inspect_inbound(v, dynamic, labels)?;
             }
         }
         _ => (),
     }
     Ok(())
 }
-fn inbound_bytes(bytes: &[u8], dynamic: bool) -> Result<()> {
+fn inbound_bytes(bytes: &[u8], dynamic: bool, labels: &mut BTreeSet<String>) -> Result<()> {
     if serde_json::from_slice::<Value>(bytes).is_ok_and(|v| v.is_object() || v.is_array()) {
         return inspect_inbound(
             &wire::parse_json(bytes).map_err(|_| UnresolvedSlot)?,
             dynamic,
+            labels,
         );
     }
     if bytes.contains(&b'=') {
         let (fields, _) = plugin_host::form::parse_query(bytes);
         for (k, vs) in fields {
             for v in vs {
-                ensure!(
-                    !std::str::from_utf8(&k).is_ok_and(slot_field)
-                        || dynamic && marked(&json!(std::str::from_utf8(&v)?)),
-                    UnresolvedSlot
-                );
+                if let Ok(name) = std::str::from_utf8(&k) {
+                    check_field(name, std::str::from_utf8(&v).ok(), dynamic, labels)?;
+                }
                 if serde_json::from_slice::<Value>(&v).is_ok_and(|v| v.is_object() || v.is_array())
                 {
-                    inbound_bytes(&v, dynamic)?;
+                    inbound_bytes(&v, dynamic, labels)?;
                 }
             }
         }
@@ -249,6 +348,7 @@ fn check_shape(
     specs: &BTreeMap<String, Value>,
     base: usize,
     negative: bool,
+    labels: &mut BTreeSet<String>,
 ) -> Result<usize> {
     let count = inbound::validate(shape, m, specs, base, negative)?;
     let s = inbound::template(shape);
@@ -277,20 +377,21 @@ fn check_shape(
             .all(|k| plugin_host::package::token(k) && !k.bytes().any(|b| b.is_ascii_uppercase()))
     );
     for (name, values) in s["headers"].as_object().unwrap() {
-        ensure!(
-            !slot_field(name) || dynamic && values.as_array().unwrap().iter().all(marked),
-            UnresolvedSlot
-        );
+        for v in values.as_array().unwrap() {
+            check_field(name, v.as_str(), dynamic, labels)?;
+        }
     }
     inbound_bytes(
         &BASE64_STANDARD.decode(s["body"].as_str().context("shape")?)?,
         dynamic,
+        labels,
     )?;
     if callback {
         Replay::check_recording_input("route_callback", s)?;
         inbound_bytes(
             &BASE64_STANDARD.decode(s["raw_query"].as_str().context("query")?)?,
             dynamic,
+            labels,
         )?;
     } else {
         ensure!(
@@ -313,6 +414,7 @@ pub fn load(
     mut shape_file: impl FnMut(&Path) -> Result<Vec<u8>>,
     m: &Manifest,
     role: &str,
+    diag: &mut Diagnosis,
 ) -> Result<(Recipe, BTreeMap<String, Value>)> {
     let v = plugin_package::json::object(bytes)?;
     ensure!(
@@ -359,7 +461,7 @@ pub fn load(
             && r.endpoints.values().all(|v| v == "sim")
             && r.credentials.keys().eq(m.credentials.keys())
     );
-    for source in r.credentials.values() {
+    for (name, source) in &mut r.credentials {
         match source {
             Source::Env { env } => ensure!(
                 env != "UPSTREAM_SIM_CONTROL_TOKEN"
@@ -371,9 +473,38 @@ pub fn load(
                                 || b == b'_'))
             ),
             Source::Sim { sim } => ensure!(identifier(sim)),
+            Source::SimSet { sim_set } => {
+                ensure!(
+                    m.credentials[name] == "rsa-public-set" && (1..=4).contains(&sim_set.len())
+                );
+                // Resolve once so offline checks and capture use the same unique selectors.
+                for (selector, field) in std::mem::take(sim_set) {
+                    ensure!(identifier(&field));
+                    let id = if let Some(reference) = selector.strip_prefix("{{identity:") {
+                        let field = reference.strip_suffix("}}").context("identity selector")?;
+                        r.public_identities
+                            .get(field)
+                            .context("undeclared identity")?
+                            .expected
+                            .clone()
+                    } else {
+                        selector
+                    };
+                    ensure!(
+                        (1..=128).contains(&id.len())
+                            && id.bytes().all(|b| b.is_ascii_graphic())
+                            && sim_set.insert(id, field).is_none()
+                    );
+                }
+                if let Some(spec) = r.credential_specs.get(name) {
+                    credentials::check_set_ids(spec, sim_set.keys())?;
+                }
+            }
         }
     }
+    diag.check = "identity";
     identity::validate(&r, m)?;
+    diag.check = "config";
     buyer::inputs(&mut r, m)?;
     Replay::check_recording_specs(m, &json!(r.credential_specs))?;
     ensure!(r.shapes.len() <= 64);
@@ -389,6 +520,11 @@ pub fn load(
     let required = Replay::recording_cases(m);
     let mut names = BTreeSet::new();
     for (scenario_index, s) in r.scenarios.iter().enumerate() {
+        *diag = Diagnosis {
+            scenario: Some(scenario_index),
+            ..Diagnosis::global("config")
+        };
+        r.scenario_config(s, m)?;
         ensure!(s.slots.is_empty(), UnresolvedSlot);
         let (op, case) = s.name.split_once('/').context("scenario")?;
         ensure!(
@@ -417,6 +553,7 @@ pub fn load(
         }
         let mut last = None;
         for (action_index, a) in s.actions.iter().enumerate() {
+            *diag = Diagnosis::at(scenario_index, action_index, "config");
             let (operation, e) = match a {
                 Action::Control { control: c } => {
                     let route = c.path.strip_prefix("/__test/").context("control")?;
@@ -457,6 +594,7 @@ pub fn load(
                     }
                     Replay::check_recording_input(run, input)?;
                     if let Some(v) = response_shape {
+                        diag.check = "shape";
                         let shape = resolve(v, &schemas)?;
                         let list = shape
                             .as_array()
@@ -472,8 +610,19 @@ pub fn load(
                                 &r.credential_specs,
                                 base,
                                 expect.category != "completed",
+                                &mut r.label_literals,
                             )
-                            .map_err(|e| located(e, scenario_index, action_index, Some(n)))?;
+                            .map_err(|e| {
+                                located(
+                                    e,
+                                    scenario_index,
+                                    action_index,
+                                    ShapeSite::Response {
+                                        index: n,
+                                        array: shape.is_array(),
+                                    },
+                                )
+                            })?;
                         }
                     }
                     (run.as_str(), expect)
@@ -504,6 +653,7 @@ pub fn load(
                         super::http::business_path(&w.path).is_ok()
                             && (200..=299).contains(&w.ack.status)
                     );
+                    diag.check = "shape";
                     check_shape(
                         resolve(&w.shape, &schemas)?,
                         true,
@@ -511,11 +661,13 @@ pub fn load(
                         &r.credential_specs,
                         0,
                         case == "signature_error",
+                        &mut r.label_literals,
                     )
-                    .map_err(|e| located(e, scenario_index, action_index, None))?;
+                    .map_err(|e| located(e, scenario_index, action_index, ShapeSite::Callback))?;
                     continue;
                 }
             };
+            diag.check = "config";
             ensure!(
                 required.contains_key(operation)
                     && matches!(
@@ -558,6 +710,7 @@ pub fn load(
             _ => true,
         });
     }
+    *diag = Diagnosis::global("config");
     for (op, cases) in required {
         for case in cases {
             ensure!(names.contains(&format!("{op}/{case}")));

@@ -65,14 +65,16 @@ impl cb::Guest for Plugin {
             }
         } else {
             let fields = sdk::form::parse(&raw.raw_query).unwrap();
-            if !verify(
-                Rsa::Sha256,
-                SecretName::new("platform").unwrap(),
-                Some(header("x-key-id")),
-                &[data(&raw.body)],
-                &fields[b"sign".as_slice()][0],
-            ) {
-                return Err("bad_signature".into());
+            for id in [Some(header("x-key-id").as_str()), None] {
+                if !verify(
+                    Rsa::Sha256,
+                    SecretName::new("platform").unwrap(),
+                    id,
+                    &[data(&raw.body)],
+                    &fields[b"sign".as_slice()][0],
+                ) {
+                    return Err("bad_signature".into());
+                }
             }
             // The recorder authenticates the encrypted resource even when an SDK consumer
             // only checks the signed envelope. Query parsing supplies raw signature bytes.

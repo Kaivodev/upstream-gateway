@@ -1,11 +1,11 @@
 //! Regression tests for recorder admission, disclosure boundaries and output confinement.
 use super::*;
 
-fn record_command(repo: &Path, peer: &Peer) -> Command {
+pub(super) fn record_command(repo: &Path, peer: &Peer) -> Command {
     record_command_to(repo, peer, "published/set")
 }
 
-fn record_command_to(repo: &Path, peer: &Peer, out: &str) -> Command {
+pub(super) fn record_command_to(repo: &Path, peer: &Peer, out: &str) -> Command {
     command(
         repo,
         &[
@@ -30,6 +30,93 @@ fn setup_merchant(repo: &Path) -> Result<()> {
     let mut manifest: Value = serde_json::from_slice(&fs::read(&path)?)?;
     manifest["config"]["merchant"] = json!({"type":"string","max":80,"required":false});
     fs::write(path, serde_json::to_vec(&manifest)?)?;
+    Ok(())
+}
+
+// The peer watches the output directory until it receives "last-order".
+// A signature-error response has no order ID in its body to update.
+pub(super) fn mark_final_request(recipe: &mut Value) {
+    let scenarios = recipe["scenarios"].as_array_mut().unwrap();
+    let index = scenarios
+        .iter()
+        .position(|s| s["name"] == "query_payment/signature_error")
+        .unwrap();
+    let mut last = scenarios.remove(index);
+    last["actions"][1]["input"]["order_id"] = json!("last-order");
+    scenarios.push(last);
+}
+
+#[test]
+fn sibling_scheme_allows_sim_argument_and_publishes_https_fixture() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_merchant(repo)?;
+    build_trade(repo)?;
+    let path = repo.join(RECIPE);
+    let mut recipe: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    mark_final_request(&mut recipe);
+    let mut failures = Vec::new();
+    for (name, value) in [
+        ("argument", None),
+        ("exact", Some("http")),
+        ("gateway", Some("https://epay.example.com")),
+    ] {
+        let parent = repo.join(name);
+        fs::create_dir(&parent)?;
+        let mut peer = Peer::with_reply(parent.clone(), false, |reply| {
+            reply["sibling"]["code_url_scheme"] = json!("http");
+        })?;
+        recipe["config"] = value.map_or(json!({}), |v| json!({"merchant":v}));
+        fs::write(&path, serde_json::to_vec(&recipe)?)?;
+        let o = record_command_to(repo, &peer, &format!("{name}/set"))
+            .arg("--diagnose")
+            .output()?;
+        peer.close()?;
+        if !o.status.success() {
+            failures.push((name, String::from_utf8(o.stderr)?));
+            continue;
+        }
+        let fixture: Value =
+            serde_json::from_slice(&fs::read(parent.join("set/query_payment_success.json"))?)?;
+        ensure!(fixture["config"] == recipe["config"]);
+    }
+    ensure!(failures.is_empty(), "publication failed: {failures:?}");
+    Ok(())
+}
+
+#[test]
+fn registered_values_use_eight_byte_disjointness_threshold() -> Result<()> {
+    use plugin_host::abi::v4::replay::Replay;
+    for (value, short) in [("Q-X7_W9", true), ("Q-X7_W90", false)] {
+        let inventory = Replay::recording_inventory();
+        inventory.protect(value.as_bytes())?;
+        ensure!(!inventory.disjoint_identity(value.as_bytes()));
+        ensure!(inventory.disjoint_identity(format!("pre-{value}").as_bytes()) == short);
+        ensure!(inventory.disjoint_identity(b"Q-X7") == short);
+    }
+    Ok(())
+}
+
+#[test]
+fn registered_short_values_still_match_argument_and_fixture_urls() -> Result<()> {
+    use plugin_host::abi::v4::replay::Replay;
+    let inventory = Replay::recording_inventory();
+    inventory.credential("http")?;
+    let args = json!({"arguments":["record","--sim","http://127.0.0.1:12345"]});
+    ensure!(
+        inventory
+            .check("arguments", &serde_json::to_vec(&args)?)
+            .is_err()
+    );
+    let scan = inventory.finish()?;
+    ensure!(
+        Replay::check_recording_document(
+            &scan,
+            "fixture.json",
+            &serde_json::to_vec(&json!({"config":{"gateway":"https://epay.example.com"}}))?
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -74,17 +161,24 @@ fn public_identity_values_are_bounded_and_disjoint_across_accounts() -> Result<(
     build_trade(repo)?;
     let path = repo.join(RECIPE);
     let mut r: Value = serde_json::from_slice(&fs::read(&path)?)?;
-    let parent = repo.join("published");
-    fs::create_dir(&parent)?;
+    mark_final_request(&mut r);
     let serial = "0123456789ABCDEF0123456789ABCDEF01234567";
     let protected = key();
     for (id, sibling, allowed) in [
-        ("prefix-public-207", "public-207".into(), false),
+        (
+            "prefix-merchant-zone-207",
+            "merchant-zone-207".into(),
+            false,
+        ),
+        ("prefix-public-207", "public-207".into(), true),
         ("public-207", "prefix-public-207".into(), false),
-        ("123", "123".into(), false),
-        ("prefix-short6", "short6".into(), false),
+        ("ID-Q_73", "ID-Q_73".into(), true),
+        ("prefix-short6", "short6".into(), true),
+        ("merchant-zone-207", "merchant-zone-207".into(), false),
         ("1234567890", protected, true),
     ] {
+        let parent = repo.join(id);
+        fs::create_dir(&parent)?;
         r["public_identities"] = json!({
             "mchid":{"expected":id,"config":"merchant"},
             "merchant_serial_no":{"expected":serial,"config":"serial"},
@@ -92,12 +186,14 @@ fn public_identity_values_are_bounded_and_disjoint_across_accounts() -> Result<(
         });
         fs::write(&path, serde_json::to_vec(&r)?)?;
         let mut peer = Peer::with_reply(parent.clone(), false, move |v| {
+            v["demo-pay"]["pid"] = json!("independent-merchant");
             v["demo-pay"]["mchid"] = json!(id);
             v["demo-pay"]["merchant_serial_no"] = json!(serial);
             v["demo-pay"]["acquirer_ref"] = json!("REF_207");
             v["sibling"]["nested"] = json!({"other":sibling});
         })?;
-        let output = record_command(repo, &peer).output()?;
+        let output = record_command_to(repo, &peer, &format!("{id}/set")).output()?;
+        peer.close()?;
         ensure!(
             output.status.success() == allowed && parent.join("set").exists() == allowed,
             "identity decision differs, expected allowed={allowed}"
@@ -106,13 +202,12 @@ fn public_identity_values_are_bounded_and_disjoint_across_accounts() -> Result<(
             let f: Value =
                 serde_json::from_slice(&fs::read(parent.join("set/query_payment_success.json"))?)?;
             ensure!(
-                f["config"]["merchant"] == "1234567890"
+                f["config"]["merchant"] == id
                     && f["config"]["serial"] == serial
                     && f["config"]["reference"] == "REF_207"
             );
         } else {
             ensure!(output.stderr == b"pluginctl: record: capture failed\n");
-            peer.close()?;
         }
     }
     Ok(())
@@ -728,4 +823,470 @@ fn expected_identity_literal_is_enforced() -> Result<()> {
     );
     ensure!(parent.read_dir()?.next().is_none());
     Ok(())
+}
+
+#[test]
+fn scenario_config_check_recipe_validates_the_merged_map_without_credentials() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_merchant(repo)?;
+    let manifest_path = repo.join(ROLE).join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+    manifest["config"]["create_mode"] =
+        json!({"type":"enum","values":["precreate","page_pay"],"required":true});
+    fs::write(manifest_path, serde_json::to_vec(&manifest)?)?;
+    let path = repo.join(RECIPE);
+    let mut recipe: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    recipe["config"] = json!({"create_mode":"precreate"});
+    recipe["public_identities"] =
+        json!({"pid":{"expected":"merchant-public-207","config":"merchant"}});
+    let check = |r: &Value| -> Result<Output> {
+        fs::write(&path, serde_json::to_vec(r)?)?;
+        ctl(
+            repo,
+            &[
+                "record",
+                "--plugin",
+                ROLE,
+                "--recipe",
+                RECIPE,
+                "--check-recipe",
+            ],
+            "",
+        )
+    };
+    let mut failures = Vec::new();
+    for (case, overrides, accepted) in [
+        ("override", json!({"create_mode":"page_pay"}), true),
+        ("inherit required key", json!({}), true),
+        ("undeclared key", json!({"other":"page_pay"}), false),
+        (
+            "bound identity",
+            json!({"merchant":"another-merchant"}),
+            false,
+        ),
+        (
+            "same bound identity",
+            json!({"merchant":"merchant-public-207"}),
+            false,
+        ),
+        ("invalid enum", json!({"create_mode":"other"}), false),
+        ("key removal", json!({"create_mode":null}), false),
+        ("non-string value", json!({"create_mode":1}), false),
+        ("non-object config", json!([]), false),
+    ] {
+        recipe["scenarios"][1]["config"] = overrides;
+        let output = check(&recipe)?;
+        if output.status.success() != accepted
+            || (!accepted && output.stderr != b"pluginctl: record: invalid recipe\n")
+        {
+            failures.push(case);
+        }
+    }
+    recipe["scenarios"][1]["config"] = json!({"create_mode":"page_pay"});
+    recipe["config"] = json!({});
+    if check(&recipe)?.status.success() {
+        failures.push("missing required key in another scenario");
+    }
+    for scenario in recipe["scenarios"].as_array_mut().unwrap() {
+        scenario["config"] = json!({"create_mode":"page_pay"});
+    }
+    if !check(&recipe)?.status.success() {
+        failures.push("required key supplied in every scenario");
+    }
+    ensure!(
+        failures.is_empty(),
+        "unexpected recipe-check results for {failures:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn scenario_config_drives_each_operation_and_replays_offline() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_merchant(repo)?;
+    let manifest_path = repo.join(ROLE).join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+    manifest["config"]["base"] = json!({"type":"base_url","required":true});
+    manifest["config"]["region"] = json!({"type":"string","max":12,"required":true});
+    manifest["endpoints"]["api"] =
+        json!({"config":"base","hosts":["api.example.com","page.example.com"]});
+    fs::write(manifest_path, serde_json::to_vec(&manifest)?)?;
+    build_trade(repo)?;
+
+    let path = repo.join(RECIPE);
+    let mut recipe: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let default_base = "https://api.example.com";
+    let scenario_base = "https://page.example.com";
+    let merchant = "merchant-public-207";
+    recipe["config"] = json!({"base":default_base,"region":"test"});
+    recipe["public_identities"] = json!({"pid":{"expected":merchant,"config":"merchant"}});
+    let scenario = &mut recipe["scenarios"][0];
+    scenario["config"] = json!({"base":scenario_base});
+    let actions = scenario["actions"].as_array_mut().unwrap();
+    actions.push(actions[1].clone());
+    // The peer watches the output directory until it receives this last order.
+    let scenarios = recipe["scenarios"].as_array_mut().unwrap();
+    let mut rejected = scenarios.remove(1);
+    rejected["actions"][1]["input"]["order_id"] = "last-order".into();
+    scenarios.push(rejected);
+    fs::write(path, serde_json::to_vec(&recipe)?)?;
+
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let mut peer = Peer::start(parent.clone(), false)?;
+    let output = record_command(repo, &peer).output()?;
+    ensure!(
+        output.status.success(),
+        "record failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    peer.close()?;
+    let fixtures = parent.join("set");
+    for (case, base) in [
+        ("driver_0_1", scenario_base),
+        ("success", scenario_base),
+        ("rejected", default_base),
+        ("timeout", default_base),
+        ("signature_error", default_base),
+        ("amount_mismatch", default_base),
+    ] {
+        let fixture: Value = serde_json::from_slice(&fs::read(
+            fixtures.join(format!("query_payment_{case}.json")),
+        )?)?;
+        ensure!(
+            fixture["config"] == json!({"base":base,"region":"test","merchant":merchant}),
+            "fixture config for {case}"
+        );
+        ensure!(
+            fixture["exchanges"][0]["request"]["url"] == format!("{base}/lookup"),
+            "live config for {case}"
+        );
+    }
+    let package = "dist/build/demo_pay";
+    let destination = repo.join(package).join("fixtures");
+    fs::remove_dir_all(&destination)?;
+    fs::rename(fixtures, destination)?;
+    let replay = ctl(
+        repo,
+        &["replay", "--dir", package, "--out", "report.json"],
+        "",
+    )?;
+    ensure!(replay.status.success());
+    let report: Value = serde_json::from_slice(&fs::read(repo.join("report.json"))?)?;
+    ensure!(report["passed"] == true);
+    Ok(())
+}
+
+#[test]
+fn scenario_config_refuses_protected_values_before_any_action() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_merchant(repo)?;
+    build_trade(repo)?;
+    let path = repo.join(RECIPE);
+    let mut recipe: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let mut peer = Peer::start(parent.clone(), false)?;
+    let initial = parent.metadata()?.modified()?;
+    for value in [
+        peer.values[0].clone(),
+        format!("prefix-{}-suffix", peer.values[2]),
+    ] {
+        recipe["scenarios"][1]["config"] = json!({"merchant":value});
+        fs::write(&path, serde_json::to_vec(&recipe)?)?;
+        let before = peer.requests.load(Ordering::Relaxed);
+        let output = record_command(repo, &peer).output()?;
+        ensure!(!output.status.success() && output.stdout.is_empty());
+        ensure!(
+            output.stderr == b"pluginctl: record: capture failed\n",
+            "expected fixed capture error"
+        );
+        ensure!(
+            peer.requests.load(Ordering::Relaxed) == before + 1,
+            "expected only credential acquisition"
+        );
+        ensure!(parent.metadata()?.modified()? == initial && parent.read_dir()?.next().is_none());
+    }
+    peer.close()
+}
+
+#[test]
+fn config_refuses_embedded_scanner_spellings_at_both_levels() -> Result<()> {
+    use base64::prelude::*;
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_merchant(repo)?;
+    build_trade(repo)?;
+    let path = repo.join(RECIPE);
+    let original: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let protected = key()[..16].to_owned();
+    let spellings = [
+        ("hex", plugin_host::package::hex(protected.as_bytes())),
+        ("base64", BASE64_STANDARD.encode(&protected)),
+        (
+            "percent",
+            protected.bytes().map(|b| format!("%{b:02x}")).collect(),
+        ),
+    ];
+    let mut peer = Peer::with_reply(parent.clone(), false, move |reply| {
+        reply["sibling"]["read_token"] = json!(protected);
+    })?;
+    for pointer in ["/config", "/scenarios/1/config"] {
+        for (name, spelling) in &spellings {
+            let mut recipe = original.clone();
+            let config = json!({"merchant":format!("before-{spelling}-after")});
+            if pointer == "/config" {
+                recipe["config"] = config;
+            } else {
+                recipe["scenarios"][1]["config"] = config;
+            }
+            fs::write(&path, serde_json::to_vec(&recipe)?)?;
+            let before = peer.requests.load(Ordering::Relaxed);
+            let o = record_command(repo, &peer).output()?;
+            ensure!(
+                !o.status.success()
+                    && o.stderr == b"pluginctl: record: capture failed\n"
+                    && o.stdout.is_empty()
+                    && peer.requests.load(Ordering::Relaxed) == before + 1
+                    && parent.read_dir()?.next().is_none(),
+                "{pointer} accepted {name} or failed at the wrong stage"
+            );
+        }
+    }
+    peer.close()
+}
+
+#[test]
+fn algorithm_labels_must_be_fixed_literals_in_form_query_and_json() -> Result<()> {
+    use base64::prelude::*;
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup(repo)?;
+    let path = repo.join(RECIPE);
+    let original: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let mut failures = Vec::new();
+    for location in ["form", "query", "json"] {
+        for (name, value, slot, accepted) in [
+            ("sign_type", "RSA", false, true),
+            ("SIGN_METHOD", "RSA2", false, true),
+            ("SIGN-METHOD", "RSA2", false, true),
+            ("sign_alg", "RSA", false, true),
+            (
+                "sign_algorithm",
+                "123456789012345-12345678901234-X",
+                false,
+                true,
+            ),
+            (
+                "sign_type",
+                "123456789012345-12345678901234-XY",
+                false,
+                false,
+            ),
+            ("sign_type", "", false, false),
+            ("sign_type", "RSA\n", false, false),
+            ("sign_type", "{{identity:pid}}", false, false),
+            ("sign_type", "marker", true, false),
+            ("sign", "RSA", false, false),
+            ("signature", "RSA", false, false),
+            ("sign", "marker", true, true),
+            ("sign_type", "test-buyer", false, false),
+        ] {
+            let mut recipe = original.clone();
+            let query = location == "query";
+            let json_body = location == "json";
+            let literal = if slot {
+                if json_body {
+                    "{{slot:0:json}}"
+                } else {
+                    "{{slot:0:query}}"
+                }
+            } else {
+                value
+            };
+            let (bytes, at) = if json_body {
+                (
+                    serde_json::to_vec(&json!({name:literal}))?,
+                    json!({"json":format!("/{name}")}),
+                )
+            } else {
+                (
+                    format!("{name}={literal}").into_bytes(),
+                    json!({"form":name,"query":query}),
+                )
+            };
+            let mut wire = if query {
+                json!({"method":"GET","path_suffix":"test","raw_query":"","headers":{},"body":""})
+            } else {
+                json!({"status":403,"headers":{},"body":""})
+            };
+            wire[if query { "raw_query" } else { "body" }] = json!(BASE64_STANDARD.encode(bytes));
+            let shape = if slot {
+                json!({"wire":wire,"slots":[{"at":at,"op":"digest","encoding":"hex","algorithm":"sha256","parts_from":[{"literal":"eA=="}]}]})
+            } else if value == "test-buyer" {
+                json!({"wire":wire,"buyer_fields":[{"at":at,"generator":"text"}]})
+            } else {
+                wire
+            };
+            if query {
+                recipe["scenarios"][1]["actions"].as_array_mut().unwrap().insert(0,
+                    json!({"wait_callback":{"path":"/callback/test","shape":shape,"ack":{"status":200,"body":"ok"}}}));
+            } else {
+                recipe["scenarios"][1]["actions"][1]["response_shape"] = shape;
+            }
+            let o = check_recipe(repo, &recipe)?;
+            if o.status.success() != accepted {
+                failures.push(format!("{location}/{name}/{value}"));
+            }
+        }
+    }
+    let mut nested = original;
+    nested["scenarios"][1]["actions"][1]["response_shape"] = json!({
+        "wire":{"status":403,"headers":{},"body":BASE64_STANDARD.encode(r#"sign_type={"v":"test-buyer"}"#)},
+        "buyer_fields":[{"at":{"form":"sign_type","json":"/v"},"generator":"text"}]
+    });
+    if check_recipe(repo, &nested)?.status.success() {
+        failures.push("buyer substitution inside a form label".into());
+    }
+    ensure!(
+        failures.is_empty(),
+        "unexpected label decisions: {failures:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn algorithm_labels_refuse_signature_sized_runs() -> Result<()> {
+    use base64::prelude::*;
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup(repo)?;
+    let mut recipe: Value = serde_json::from_slice(&fs::read(repo.join(RECIPE))?)?;
+    let mut failures = Vec::new();
+    for (name, literal, accepted) in [
+        ("sign_type", "RSA", true),
+        ("sign_type", "RSA2", true),
+        ("sign_type", "MD5", true),
+        ("sign_type", "HMAC-SHA256", true),
+        ("sign_type", "SHA256withRSA", true),
+        ("signature_method", "WECHATPAY2-SHA256-RSA2048", true),
+        ("sign_type", "123456789012345", true),
+        ("sign_type", "12345678_12345678.1234 5678", true),
+        ("sign_type", "RSA-1234567890123456", false),
+        ("sign_type", "0123456789abcdef0123456789abcdef", false),
+        (
+            "signature_method",
+            "0123456789abcdef0123456789abcdef",
+            false,
+        ),
+        ("encrypted_alg", "QUJD+EVG/0hJSktMTU5PUA==", false),
+        ("sign_type", "1234567+89/0123=", false),
+        ("sign_type", "12345678:12345678", false),
+    ] {
+        recipe["scenarios"][1]["actions"][1]["response_shape"]["body"] =
+            json!(BASE64_STANDARD.encode(serde_json::to_vec(&json!({name:literal}))?));
+        let o = check_recipe(repo, &recipe)?;
+        if o.status.success() != accepted
+            || (!accepted && o.stderr != b"pluginctl: record: unresolved slot\n")
+        {
+            failures.push((name, literal));
+        }
+    }
+    ensure!(
+        failures.is_empty(),
+        "unexpected label decisions: {failures:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn algorithm_label_wire_drift_and_protected_literals_refuse_publication() -> Result<()> {
+    use base64::prelude::*;
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup(repo)?;
+    build_trade(repo)?;
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let protected = format!("{}-{}", &key()[..7], &key()[..8]);
+    let secret = protected.clone();
+    let mut peer = Peer::with_reply(parent.clone(), false, move |reply| {
+        reply["sibling"]["secret"] = json!(secret);
+    })?;
+    let path = repo.join(RECIPE);
+    let mut recipe: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    for (label, error) in [
+        ("RSA", "unresolved slot"),
+        (protected.as_str(), "capture failed"),
+    ] {
+        recipe["scenarios"][1]["actions"][1]["response_shape"]["body"] =
+            json!(BASE64_STANDARD.encode(format!("sign_type={label}")));
+        let check = check_recipe(repo, &recipe)?;
+        ensure!(check.status.success(), "reviewed literal refused offline");
+        *peer.reflection.lock().unwrap() = Some(Reflection::Body(b"sign_type=RSA2".to_vec()));
+        let o = record_command(repo, &peer).output()?;
+        ensure!(
+            !o.status.success()
+                && o.stderr == format!("pluginctl: record: {error}\n").as_bytes()
+                && o.stdout.is_empty()
+                && parent.read_dir()?.next().is_none(),
+            "wrong rejection stage"
+        );
+    }
+    peer.close()
+}
+
+#[test]
+fn wechat_signature_type_requires_an_exact_reviewed_header() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup(repo)?;
+    let mut recipe: Value = serde_json::from_slice(&fs::read(repo.join(RECIPE))?)?;
+    let literal = "WECHATPAY2-SHA256-RSA2048";
+    for (name, accepted) in [
+        ("wechatpay-signature", false),
+        ("wechatpay-signature-method", true),
+        ("wechatpay-signature-alg", true),
+        ("wechatpay-signature-algorithm", true),
+        ("wechatpay-signature-type", true),
+    ] {
+        recipe["scenarios"][1]["actions"][1]["response_shape"]["headers"] = json!({name:[literal]});
+        ensure!(
+            check_recipe(repo, &recipe)?.status.success() == accepted,
+            "header rule for {name}"
+        );
+    }
+    build_trade(repo)?;
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let mut peer = Peer::start(parent, false)?;
+    *peer.reflection.lock().unwrap() = Some(Reflection::NamedHeader(
+        "Wechatpay-Signature-Type".into(),
+        "OTHER".into(),
+    ));
+    let o = record_command(repo, &peer).output()?;
+    ensure!(!o.status.success() && o.stderr == b"pluginctl: record: unresolved slot\n");
+    *peer.reflection.lock().unwrap() = Some(Reflection::NamedHeader(
+        "Wechatpay-Signature-Type".into(),
+        literal.into(),
+    ));
+    ensure!(
+        record_command_to(repo, &peer, "verified")
+            .output()?
+            .status
+            .success()
+    );
+    let recorded: Value = serde_json::from_slice(&fs::read(
+        repo.join("verified/query_payment_rejected.json"),
+    )?)?;
+    ensure!(
+        recorded["exchanges"][0]["response"]["headers"]["wechatpay-signature-type"]
+            == json!([literal])
+    );
+    peer.close()
 }
