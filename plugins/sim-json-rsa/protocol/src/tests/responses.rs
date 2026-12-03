@@ -108,8 +108,11 @@ fn rejection_requires_a_definitive_http_status_and_a_visible_code() {
             unknown(value(status, code), "rejected_without_code");
         }
     }
-    let max = "x".repeat(128);
+    let max = "x".repeat(64);
     rejected(value(400, &max), &max);
+    for long in ["x".repeat(65), "x".repeat(128)] {
+        unknown(value(400, &long), "upstream_rejection_uncertain");
+    }
     unknown(
         pay(PaymentOp::Query, &order(), 200, br#"{"result":"rejected"}"#).unwrap_err(),
         "rejected_without_code",
@@ -153,19 +156,31 @@ fn standard_rejection_codes_are_scoped_to_the_operation() {
 #[test]
 fn create_close_and_refund_reject_only_certain_refusals() {
     for (code, create_refused, close_refused, refund_refused) in [
-        ("not_found", false, true, true),
+        ("query_parameters_not_allowed", true, true, true),
+        ("invalid_or_oversized_body", true, true, true),
+        ("invalid_content_type", true, true, true),
+        ("expected_json", true, true, true),
+        ("invalid_json", true, true, true),
+        ("duplicate_or_invalid_json_field", true, true, true),
+        ("invalid_json_fields", true, true, true),
         ("invalid_signature", true, true, true),
         ("invalid_identity_or_operation", true, true, true),
-        ("unexpected_field", true, true, true),
+        ("channel_rejected", true, false, false),
+        ("unsupported_method", true, false, false),
+        ("bank_mode_required", true, false, false),
+        ("unsupported_bank_mode", true, false, false),
+        ("bank_mode_only_for_bank", true, false, false),
+        ("invalid_instruction", true, false, false),
+        ("absolute_http_callback_url_required", true, false, false),
+        ("unexpected_refund_id", true, false, false),
         (
             "positive_integer_amount_and_CNY_required",
             true,
             false,
             true,
         ),
-        ("channel_rejected", true, false, false),
-        ("unsupported_method", true, false, false),
-        ("absolute_http_callback_url_required", true, false, false),
+        ("unexpected_field", false, true, true),
+        ("not_found", false, true, true),
         ("close_unsupported", false, true, false),
         ("already_paid", false, true, false),
         ("not_paid", false, false, true),
@@ -224,15 +239,26 @@ fn create_close_and_refund_reject_only_certain_refusals() {
             "invalid_signature",
         );
     }
-    // A refused query moves no money, so any visible code stays a rejection.
-    let body = br#"{"result":"rejected","code":"fake-decline"}"#;
-    for op in [PaymentOp::Query, PaymentOp::VerifyQuery] {
-        rejected(pay(op, &order(), 200, body).unwrap_err(), "fake-decline");
+    // A refused query moves no money, but only a short code counts as a refusal.
+    for (code, refused) in [
+        ("fake_decline", true),
+        ("fake-decline", false),
+        ("Fake_Decline", false),
+        ("positive_integer_amount_and_CNY_required", false),
+    ] {
+        let body = format!(r#"{{"result":"rejected","code":"{code}"}}"#);
+        let check = |failure: Failure| {
+            if refused {
+                rejected(failure, code);
+            } else {
+                unknown(failure, "upstream_rejection_uncertain");
+            }
+        };
+        for op in [PaymentOp::Query, PaymentOp::VerifyQuery] {
+            check(pay(op, &order(), 200, body.as_bytes()).unwrap_err());
+        }
+        check(observe(RefundOp::Query, 200, body.as_bytes()).unwrap_err());
     }
-    rejected(
-        observe(RefundOp::Query, 200, body).unwrap_err(),
-        "fake-decline",
-    );
 }
 
 #[test]
@@ -430,9 +456,16 @@ fn pending_instructions_and_create_expiry_follow_the_manifest() {
 }
 
 #[test]
-fn only_a_paid_order_may_carry_a_payment_time() {
+fn only_a_paid_or_unknown_order_may_carry_a_payment_time() {
     let paid_at = r#""paid_at":"2026-01-01T00:00:00Z""#;
-    for status in ["pending", "closed", "failed", "unknown"] {
+    let unknown_paid =
+        with_fields(paid_at).replace(r#""status":"pending""#, r#""status":"unknown""#);
+    for op in [PaymentOp::Query, PaymentOp::VerifyQuery, PaymentOp::Close] {
+        let p = pay(op, &order(), 200, unknown_paid.as_bytes()).unwrap();
+        assert_eq!(p.status, "unknown");
+        assert!(p.paid_at.is_some());
+    }
+    for status in ["pending", "closed", "failed"] {
         let body = with_fields(paid_at)
             .replace(r#""status":"pending""#, &format!(r#""status":"{status}""#));
         for op in [PaymentOp::Query, PaymentOp::VerifyQuery, PaymentOp::Close] {
@@ -510,7 +543,7 @@ fn refund_checks_both_wire_ids_and_reports_platform_ids_and_observed_money() {
 }
 
 #[test]
-fn accepted_refund_requires_matching_money_and_status() {
+fn accepted_refund_requires_a_matching_status_and_reports_observed_money() {
     for op in [RefundOp::Create, RefundOp::Query] {
         for status in ["failed", "unknown", "fake-status", ""] {
             unknown(
@@ -518,15 +551,21 @@ fn accepted_refund_requires_matching_money_and_status() {
                 "response_status",
             );
         }
-        unknown(
-            observe(op, 200, REFUND.replace("25", "26").as_bytes()).unwrap_err(),
-            "response_amount",
+        // The host, not the plugin, compares refund money with the request.
+        let r = observe(op, 200, REFUND.replace("25", "26").as_bytes()).unwrap();
+        assert_eq!(
+            (
+                r.money.amount.as_str(),
+                r.money.currency.as_str(),
+                r.total.amount.as_str()
+            ),
+            ("26", "CNY", "375")
         );
         let other_currency = Money {
             amount: "25".into(),
             currency: "USD".into(),
         };
-        let failure = refund(
+        let Step::Done(r) = refund(
             op,
             refund_input(&order(), &other_currency),
             &[reply(200, REFUND.as_bytes())],
@@ -534,8 +573,13 @@ fn accepted_refund_requires_matching_money_and_status() {
             TRADE_KEY,
             |_, _| panic!("signed a response"),
         )
-        .unwrap_err();
-        unknown(failure, "response_amount");
+        .unwrap() else {
+            panic!("expected completion")
+        };
+        assert_eq!(
+            (r.money.amount.as_str(), r.money.currency.as_str()),
+            ("25", "CNY")
+        );
     }
 }
 
@@ -556,6 +600,11 @@ fn failed_refund_requires_a_matching_record_over_http_200() {
                 "refund_failed",
             );
         }
+        let r = observe(op, 200, FAILED_REFUND.replace("25", "26").as_bytes()).unwrap();
+        assert_eq!(
+            (r.status.as_str(), r.money.amount.as_str()),
+            ("failed", "26")
+        );
         for (body, code) in [
             (
                 r#"{"result":"rejected","code":"refund_failed"}"#.into(),
@@ -590,7 +639,6 @@ fn failed_refund_requires_a_matching_record_over_http_200() {
                 FAILED_REFUND.replace("fake-wire+refund", "fake-other"),
                 "response_identity",
             ),
-            (FAILED_REFUND.replace("25", "26"), "response_amount"),
             (
                 FAILED_REFUND.replace(r#","status":"failed""#, ""),
                 "response_status",

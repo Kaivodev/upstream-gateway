@@ -1,0 +1,716 @@
+{
+ "version": 1,
+ "role": "verify",
+ "account": "rsa-demo",
+ "endpoints": {
+  "api": "sim"
+ },
+ "credentials": {
+  "query_private_key": {
+   "sim": "generated_query_private_key_pem"
+  }
+ },
+ "public_identities": {
+  "style": {
+   "expected": "json-rsa"
+  }
+ },
+ "config": {
+  "account_id": "rsa-demo",
+  "gateway": "https://sim.beta.kaivoo.ai"
+ },
+ "scenarios": [
+  {
+   "name": "query_payment/success",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "POST",
+      "path": "/__test/reset"
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/record-mode",
+      "json": {
+       "enabled": true
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/clock",
+      "json": {
+       "now": "2026-12-01T08:00:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-query-ok",
+      "json": {
+       "upstream_id": "sim_6c0ce9e7665e49cb90d5fc278cba5190",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-ok",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "completed",
+      "requests": 1,
+      "responses": 1,
+      "result": {
+       "payment": {
+        "order_id": "s7a-query-ok",
+        "upstream_id": "sim_6c0ce9e7665e49cb90d5fc278cba5190",
+        "references": [],
+        "money": {
+         "amount": "100",
+         "currency": "CNY"
+        },
+        "status": "paid",
+        "binding": "order-id",
+        "movements": [],
+        "facts": [],
+        "paid_at": "2026-12-01T07:30:00Z"
+       }
+      }
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJvayIsIm9yZGVyIjp7ImFjY291bnRfaWQiOiJyc2EtZGVtbyIsIm9yZGVyX2lkIjoiczdhLXF1ZXJ5LW9rIiwidXBzdHJlYW1faWQiOiJzaW1fNmMwY2U5ZTc2NjVlNDljYjkwZDVmYzI3OGNiYTUxOTAiLCJhbW91bnQiOjEwMCwiY3VycmVuY3kiOiJDTlkiLCJtZXRob2QiOiJhbGlwYXkiLCJzdGF0dXMiOiJwYWlkIiwicGFpZF9hdCI6IjIwMjYtMTItMDFUMDc6MzA6MDBaIn19Cg=="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/rejected",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-missing",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "rejected",
+      "requests": 1,
+      "responses": 1,
+      "code": "not_found"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJyZWplY3RlZCIsImNvZGUiOiJub3RfZm91bmQifQo="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/timeout",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-query-timeout",
+      "json": {
+       "upstream_id": "sim_3903376580878cc0416a7c91f44188ed",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/rsa-demo/s7a-query-timeout",
+      "json": {
+       "api_fault": "disconnect"
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-timeout",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 0,
+      "code": "transport_response"
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/signature_error",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-query-signature",
+      "json": {
+       "upstream_id": "sim_22ce5f074d2d34b847c148a5d9862e4c",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/rsa-demo/s7a-query-signature",
+      "json": {
+       "reject_request_signature": true
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-signature",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "rejected",
+      "requests": 1,
+      "responses": 1,
+      "code": "invalid_signature"
+     },
+     "response_shape": {
+      "status": 400,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJyZWplY3RlZCIsImNvZGUiOiJpbnZhbGlkX3NpZ25hdHVyZSJ9Cg=="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/amount_mismatch",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-query-amount",
+      "json": {
+       "upstream_id": "sim_fbafb640fd46b7a4f07a7ec4a7c77ce2",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-amount",
+      "money": {
+       "amount": "200",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 1,
+      "code": "amount_mismatch"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJvayIsIm9yZGVyIjp7ImFjY291bnRfaWQiOiJyc2EtZGVtbyIsIm9yZGVyX2lkIjoiczdhLXF1ZXJ5LWFtb3VudCIsInVwc3RyZWFtX2lkIjoic2ltX2ZiYWZiNjQwZmQ0NmI3YTRmMDdhN2VjNGE3Yzc3Y2UyIiwiYW1vdW50IjoxMDAsImN1cnJlbmN5IjoiQ05ZIiwibWV0aG9kIjoiYWxpcGF5Iiwic3RhdHVzIjoicGFpZCIsInBhaWRfYXQiOiIyMDI2LTEyLTAxVDA3OjMwOjAwWiJ9fQo="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_refund/success",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-qrefund-ok",
+      "json": {
+       "upstream_id": "sim_955b9622dad056b5bb6a99c80f96f80c",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z",
+       "refund": {
+        "refund_id": "s7a-qrefund-ok-1",
+        "amount": 100,
+        "status": "success"
+       }
+      }
+     }
+    },
+    {
+     "run": "query_refund",
+     "input": {
+      "order": {
+       "order_id": "s7a-qrefund-ok",
+       "money": {
+        "amount": "100",
+        "currency": "CNY"
+       },
+       "created_at": "2026-12-01T08:00:00Z",
+       "references": [],
+       "facts": []
+      },
+      "refund_id": "s7a-qrefund-ok-1",
+      "total": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      }
+     },
+     "expect": {
+      "category": "completed",
+      "requests": 1,
+      "responses": 1
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJyZWZ1bmRfc3VjY2VzcyIsInJlZnVuZCI6eyJhY2NvdW50X2lkIjoicnNhLWRlbW8iLCJvcmRlcl9pZCI6InM3YS1xcmVmdW5kLW9rIiwicmVmdW5kX2lkIjoiczdhLXFyZWZ1bmQtb2stMSIsImFtb3VudCI6MTAwLCJjdXJyZW5jeSI6IkNOWSIsInN0YXR1cyI6InN1Y2Nlc3MifX0K"
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_refund/rejected",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "run": "query_refund",
+     "input": {
+      "order": {
+       "order_id": "s7a-qrefund-ok",
+       "money": {
+        "amount": "100",
+        "currency": "CNY"
+       },
+       "created_at": "2026-12-01T08:00:00Z",
+       "references": [],
+       "facts": []
+      },
+      "refund_id": "s7a-refund-missing",
+      "total": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      }
+     },
+     "expect": {
+      "category": "rejected",
+      "requests": 1,
+      "responses": 1,
+      "code": "upstream_not_found"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJyZWplY3RlZCIsImNvZGUiOiJub3RfZm91bmQifQo="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_refund/timeout",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-qrefund-timeout-verify",
+      "json": {
+       "upstream_id": "sim_75664861d7f18e9b0c54af852cc4733f",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z",
+       "refund": {
+        "refund_id": "s7a-qrefund-timeout-verify-1",
+        "amount": 100,
+        "status": "success"
+       }
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/rsa-demo/s7a-qrefund-timeout-verify",
+      "json": {
+       "api_fault": "disconnect"
+      }
+     }
+    },
+    {
+     "run": "query_refund",
+     "input": {
+      "order": {
+       "order_id": "s7a-qrefund-timeout-verify",
+       "money": {
+        "amount": "100",
+        "currency": "CNY"
+       },
+       "created_at": "2026-12-01T08:00:00Z",
+       "references": [],
+       "facts": []
+      },
+      "refund_id": "s7a-qrefund-timeout-verify-1",
+      "total": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      }
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 0,
+      "code": "transport_response"
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_refund/signature_error",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-qrefund-signature-verify",
+      "json": {
+       "upstream_id": "sim_180deb40592784e572e90a8b8b2c9fb7",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z",
+       "refund": {
+        "refund_id": "s7a-qrefund-signature-verify-1",
+        "amount": 100,
+        "status": "success"
+       }
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/rsa-demo/s7a-qrefund-signature-verify",
+      "json": {
+       "reject_request_signature": true
+      }
+     }
+    },
+    {
+     "run": "query_refund",
+     "input": {
+      "order": {
+       "order_id": "s7a-qrefund-signature-verify",
+       "money": {
+        "amount": "100",
+        "currency": "CNY"
+       },
+       "created_at": "2026-12-01T08:00:00Z",
+       "references": [],
+       "facts": []
+      },
+      "refund_id": "s7a-qrefund-signature-verify-1",
+      "total": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      }
+     },
+     "expect": {
+      "category": "rejected",
+      "requests": 1,
+      "responses": 1,
+      "code": "invalid_signature"
+     },
+     "response_shape": {
+      "status": 400,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJyZWplY3RlZCIsImNvZGUiOiJpbnZhbGlkX3NpZ25hdHVyZSJ9Cg=="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_refund/amount_mismatch",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "run": "query_refund",
+     "input": {
+      "order": {
+       "order_id": "s7a-qrefund-ok",
+       "money": {
+        "amount": "100",
+        "currency": "CNY"
+       },
+       "created_at": "2026-12-01T08:00:00Z",
+       "references": [],
+       "facts": []
+      },
+      "refund_id": "s7a-qrefund-ok-1",
+      "total": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "money": {
+       "amount": "50",
+       "currency": "CNY"
+      }
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 1,
+      "code": "amount_mismatch"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJyZWZ1bmRfc3VjY2VzcyIsInJlZnVuZCI6eyJhY2NvdW50X2lkIjoicnNhLWRlbW8iLCJvcmRlcl9pZCI6InM3YS1xcmVmdW5kLW9rIiwicmVmdW5kX2lkIjoiczdhLXFyZWZ1bmQtb2stMSIsImFtb3VudCI6MTAwLCJjdXJyZW5jeSI6IkNOWSIsInN0YXR1cyI6InN1Y2Nlc3MifX0K"
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_refund/failed",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/rsa-demo/s7a-qrefund-failed",
+      "json": {
+       "upstream_id": "sim_5b466e68c97cd99352ccad1c1fb9adb7",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z",
+       "refund": {
+        "refund_id": "s7a-qrefund-failed-1",
+        "amount": 100,
+        "status": "failed"
+       }
+      }
+     }
+    },
+    {
+     "run": "query_refund",
+     "input": {
+      "order": {
+       "order_id": "s7a-qrefund-failed",
+       "money": {
+        "amount": "100",
+        "currency": "CNY"
+       },
+       "created_at": "2026-12-01T08:00:00Z",
+       "references": [],
+       "facts": []
+      },
+      "refund_id": "s7a-qrefund-failed-1",
+      "total": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      }
+     },
+     "expect": {
+      "category": "completed",
+      "requests": 1,
+      "responses": 1
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJyZWplY3RlZCIsImNvZGUiOiJyZWZ1bmRfZmFpbGVkIiwicmVmdW5kIjp7ImFjY291bnRfaWQiOiJyc2EtZGVtbyIsIm9yZGVyX2lkIjoiczdhLXFyZWZ1bmQtZmFpbGVkIiwicmVmdW5kX2lkIjoiczdhLXFyZWZ1bmQtZmFpbGVkLTEiLCJhbW91bnQiOjEwMCwiY3VycmVuY3kiOiJDTlkiLCJzdGF0dXMiOiJmYWlsZWQifX0K"
+     }
+    }
+   ]
+  }
+ ]
+}

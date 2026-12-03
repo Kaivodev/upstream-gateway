@@ -101,8 +101,10 @@ pub fn verify_callback(
             return Err("callback_identity");
         }
         let status = pay_status(text(v, "/status")).ok_or("callback_status")?;
-        // Only a paid event has a payment time; anything else contradicts itself.
-        if !text(v, "/paid_at").is_empty() && !matches!(status, PaymentStatus::Paid) {
+        // A payment time fits only a paid or unknown status.
+        if !text(v, "/paid_at").is_empty()
+            && !matches!(status, PaymentStatus::Paid | PaymentStatus::Unknown)
+        {
             return Err("callback_status");
         }
         let order = order.ok_or("callback_order")?;

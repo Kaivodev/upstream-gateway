@@ -1,12 +1,10 @@
-Draft: no fixtures, not registrable
-
 # JSON/RSA simulator family (`sim_json_rsa`, `sim_json_rsa_verify`)
 
 This family ports the frozen ABI v3 packages `sim_json_rsa` 0.3.2 and `sim_json_rsa_verify` 0.3.2 (`guest/plugins/`) to ABI v4 (`kaivo:upstream@4.0.0-rc.1`, `abi_rc` 1). The protocol code lives in `protocol/`, the trading component in `trade/` and the read-only verification component in `verify/`. Both v4 packages use version 1.0.0, because `code` plus `version` can be registered only once per owner.
 
 The protocol is the fictional `json-rsa` style of upstream-sim. No real upstream speaks it. Under standard 7.3 this family is the simulator coverage for closing, refunds and refund queries.
 
-This is A159 S7a phase one. It contains protocol code, both manifests and native unit tests. It has no fixtures or recording recipes, so it cannot be packaged, replayed or registered. Recipes and fixtures follow when the S4a2 recorder lands. `ci/check.sh` runs only the protocol tests, Clippy and the component builds.
+This is A159 S7a phase two. The fixtures in `trade/fixtures/` and `verify/fixtures/` are recorded with `pluginctl record` from `record/trade.json` and `record/verify.json`. `ci/check.sh` runs the protocol tests, Clippy, the component builds, packaging, replay and, for committed sources, reproducible verification. See `record/README.md` for how to record again.
 
 ## Provenance labels
 
@@ -99,15 +97,16 @@ All rows are `simulator convention`.
 - The envelope and the `order` or `refund` object have closed schemas: an unknown member, a wrong type, a duplicate key or a non-integer number makes the response unreadable (`response_json`). String and integer members may also be null; the simulator's Go decoding quirks are honoured (an unpaired escaped surrogate becomes U+FFFD and a bare `-0` integer becomes 0, only after strict parsing fails).
 - An `accepted` response requires HTTP 200 and a single matching record with the configured `account_id`, a positive upstream amount and currency `CNY`. Missing money or another currency is malformed (`payment_response` or `refund_response`).
 - A rejection requires HTTP 200–299 or 400–499, excluding 202, 408 and 409. A missing or invalid code yields `rejected_without_code`, and reserved codes take the `upstream_` prefix except for `not_found` on payment queries. The simulator signs no response, so a rejection rests on TLS alone and is accepted only for the codes listed below.
-- `create` can return a rejection only for `channel_rejected`, `invalid_signature`, `invalid_identity_or_operation`, `unexpected_field`, `unsupported_method`, `positive_integer_amount_and_CNY_required` and `absolute_http_callback_url_required`. An `idempotency_conflict` leaves the outcome unknown because an order with this wire ID may exist and still be paid.
-- `close` can return a rejection only for `not_found`, `close_unsupported`, `already_paid`, `invalid_signature`, `invalid_identity_or_operation` and `unexpected_field`.
-- `refund` can return a rejection only for `not_found`, `not_paid`, `full_refund_required`, `refund_already_exists`, `invalid_signature`, `invalid_identity_or_operation`, `unexpected_field`, `refund_id_required` and `positive_integer_amount_and_CNY_required`. An `idempotency_conflict` leaves the outcome unknown because the refund may already exist.
-- `query` and `refund-query` keep any visible code as a rejection, because a refused query moves no money.
+- Every operation can return a rejection for the codes the simulator gives while reading the request, before it looks up or changes anything: `query_parameters_not_allowed`, `invalid_or_oversized_body`, `invalid_content_type`, `expected_json`, `invalid_json`, `duplicate_or_invalid_json_field`, `invalid_json_fields`, `invalid_signature` and `invalid_identity_or_operation`.
+- `create` can also return a rejection for its validation and channel codes: `channel_rejected`, `positive_integer_amount_and_CNY_required`, `unsupported_method`, `bank_mode_required`, `unsupported_bank_mode`, `bank_mode_only_for_bank`, `invalid_instruction`, `absolute_http_callback_url_required` and `unexpected_refund_id`. An `idempotency_conflict` leaves the outcome unknown because an order with this wire ID may exist and still be paid.
+- `close` can also return a rejection for `not_found`, `close_unsupported`, `already_paid` and `unexpected_field`.
+- `refund` can also return a rejection for `not_found`, `not_paid`, `full_refund_required`, `refund_already_exists`, `unexpected_field`, `refund_id_required` and `positive_integer_amount_and_CNY_required`. An `idempotency_conflict` leaves the outcome unknown because the refund may already exist.
+- `query` and `refund-query` keep any code matching `^[a-z0-9_]{1,64}$` as a rejection, because a refused query moves no money. Other text may be an error page or a message rather than a refusal code, so it is unknown with `upstream_rejection_uncertain`.
 - An `unknown` result is unknown. The upstream code is kept as the diagnostic only when it matches `^[a-z0-9_]{1,64}$`; otherwise the diagnostic is `upstream_unknown`. A rejection that is not certain becomes unknown in the same way, with `upstream_rejection_uncertain` as the fallback.
 - Payment records must echo the wire `order_id` and include a nonempty `upstream_id` that matches the order's upstream ID when known. An identity mismatch yields `response_identity`.
 - Status maps `pending`, `paid`, `closed`, `failed` and `unknown` one to one. The amount and currency are reported as observed and the host compares them with the order. Binding is `order-id`. Only a pending payment carries an instruction (`url` → redirect, `qrcode` → QR; both → `response_instruction`). A pending create without an instruction is `response_instruction`. Only a pending create reports its expiry. The verification component never reports an instruction, because its manifest declares none.
-- Only a paid record may carry `paid_at`. Any other status with `paid_at` contradicts itself and yields `response_paid_at`.
-- Refund records must echo both wire IDs and match the requested refund amount and currency. An ID mismatch yields `response_identity`, and a mismatch between valid upstream money and the request yields `response_amount`.
+- Only a paid or unknown record may carry `paid_at`. An unknown record keeps it as evidence (standard 4.8). Any other status with `paid_at` contradicts itself and yields `response_paid_at`.
+- Refund records must echo both wire IDs (`response_identity`). The plugin reports the record's money as observed; the host compares it with the requested refund and reports `amount_mismatch` (standard 4.8).
 - An `accepted` refund permits `pending`, `success` and `succeeded`. A conflicting status yields `response_status`.
 - On both `refund` and `refund-query`, HTTP 200 with `rejected` and code `refund_failed` reports a failed refund only when the validated record has status `failed`. Missing or conflicting evidence leaves the outcome unknown.
 - A `refund-query` rejection means the upstream refused the query. The refund's status remains unknown to the caller.
@@ -116,43 +115,48 @@ All rows are `simulator convention`.
 ### Notifications
 
 - `route` accepts a POST without query and returns one order subject from `order_id`; an empty `order_id` is refused.
-- `verify` checks the signature first, then the closed field set, positive `amount` and `sequence`, the configured `account_id`, CNY and a nonempty `event_id`, then the status. The order must be present, `order_id` must equal its wire ID and the routed subject, and `upstream_id` must be nonempty and match any known upstream ID (`callback_identity`). A notification whose status is not `paid` must not carry `paid_at` (`callback_status`). The event ID is `event_id`. The payment carries the notified status, amount and upstream ID with binding `order-id` and no paid time.
+- `verify` checks the signature first, then the closed field set, positive `amount` and `sequence`, the configured `account_id`, CNY and a nonempty `event_id`, then the status. The order must be present, `order_id` must equal its wire ID and the routed subject, and `upstream_id` must be nonempty and match any known upstream ID (`callback_identity`). A notification whose status is neither `paid` nor `unknown` must not carry `paid_at` (`callback_status`). The event ID is `event_id`. The payment carries the notified status, amount and upstream ID with binding `order-id` and no paid time.
 
-## Required scenarios
+## Recorded scenarios
 
-Phase two records these against a loopback upstream-sim (`UPSTREAM_SIM_ENV=test`). Switches are simulator scenario fields (`PUT /__test/scenarios/{account}[/{order}]`). Where the simulator has no switch for this style, the v3 fixtures were constructed from a recorded exchange, as noted.
+The recipes drive a loopback upstream-sim in its test environment with record mode on. Each recipe first resets the simulator, enables record mode and freezes its clock at 2026-12-01T08:00:00Z. Record mode removes the `Date` header and derives upstream IDs and cashier tokens from the account and order, so the responses are byte-for-byte stable. Queries, refunds and refund queries use paid orders and refunds restored with `PUT /__test/orders/rsa-demo/{order}`; that is test setup, not protocol behaviour. Switches are simulator scenario fields (`PUT /__test/scenarios/rsa-demo/{order}`). The simulator README section 录制模式 describes them. `simulator convention`
 
-| Operation | Scenario | How it is produced |
-| --- | --- | --- |
-| `create_payment` | `success` | No scenario. |
-| `create_payment` | `rejected` | `create_fault=reject`. |
-| `create_payment` | `timeout` | `create_fault=timeout` with `fault_delay_ms` above the gateway timeout. |
-| `create_payment` | `signature_error` | The recorder corrupts the outgoing signature; the simulator answers HTTP 400 `invalid_signature`. |
-| `query_payment` (both roles) | `success` | Pay through the cashier page (POST). |
-| `query_payment` (both roles) | `rejected` | `query_not_found`. |
-| `query_payment` (both roles) | `timeout` | No switch for queries; constructed from a recorded exchange (v3). |
-| `query_payment` (both roles) | `signature_error` | Corrupted signature, HTTP 400. |
-| `query_payment` (both roles) | `amount_mismatch` | No switch; constructed from a recorded response (v3). |
-| `close_payment` | `success` | Close a pending order. |
-| `close_payment` | `rejected` | Close a paid order, or `close_unsupported`. |
-| `close_payment` | `timeout` | Constructed from a recorded exchange (v3). |
-| `create_refund` | `success` | Refund a paid order in full. |
-| `create_refund` | `rejected` | Request a partial amount (`full_refund_required`). |
-| `create_refund`, `query_refund` | failed refund | Set `refund_result=failed`, then create and query the refund. |
-| `create_refund` | `timeout` | Constructed from a recorded exchange (v3). |
-| `create_refund` | `signature_error` | Corrupted signature, HTTP 400. |
-| `query_refund` (both roles) | `success` | Query a refund. |
-| `query_refund` (both roles) | `rejected` | Query an unknown refund. |
-| `query_refund` (both roles) | `timeout` | Constructed from a recorded exchange (v3). |
-| `query_refund` (both roles) | `signature_error` | Corrupted signature, HTTP 400. |
-| `query_refund` (both roles) | `amount_mismatch` | Constructed from a recorded response (v3). |
-| `route_callback` | `success` | Cashier payment notification. |
-| `route_callback` | `malformed` | A constructed malformed body. |
-| `verify_callback` | `success` | Cashier payment notification. |
-| `verify_callback` | `signature_error` | `callback_invalid_signature`. |
-| `verify_callback` | `amount_mismatch` (additional) | `callback_amount`. |
+| Operation | Scenario | Simulator switch or setup | Recorded outcome |
+| --- | --- | --- | --- |
+| `create_payment` | `success` | None. | completed: pending, redirect instruction, 15-minute expiry |
+| `create_payment` | `rejected` | `create_fault=reject` | rejected `channel_rejected` |
+| `create_payment` | `timeout` | `api_fault=disconnect` | unknown `transport_response`, one request, no response |
+| `create_payment` | `signature_error` | `reject_request_signature` | rejected `invalid_signature` (HTTP 400) |
+| `query_payment` (both roles) | `success` | Restored paid order | completed: paid with `paid_at` |
+| `query_payment` (both roles) | `rejected` | Unknown order | rejected `not_found` |
+| `query_payment` (both roles) | `timeout` | Restored order, `api_fault=disconnect` | unknown `transport_response` |
+| `query_payment` (both roles) | `signature_error` | Restored order, `reject_request_signature` | rejected `invalid_signature` |
+| `query_payment` (both roles) | `amount_mismatch` | Restored order of 100 fen queried as 200 | unknown `amount_mismatch` (host) |
+| `close_payment` | `success` | Create, then close | completed: closed |
+| `close_payment` | `rejected` | Restored paid order | rejected `already_paid` |
+| `close_payment` | `timeout` | Create, then `api_fault=disconnect` | unknown `transport_response` |
+| `create_refund` | `success` | Restored paid order, full refund | completed: succeeded |
+| `create_refund` | `rejected` | Partial amount | rejected `full_refund_required` |
+| `create_refund` | `timeout` | Restored order, `api_fault=disconnect` | unknown `transport_response` |
+| `create_refund` | `signature_error` | Restored order, `reject_request_signature` | rejected `invalid_signature` |
+| `create_refund` | `failed` (additional) | Restored order, `refund_result=failed` | completed: failed refund |
+| `query_refund` (both roles) | `success` | Trade: the refund above. Verify: restored refund | completed: succeeded |
+| `query_refund` (both roles) | `rejected` | Unknown refund | rejected `upstream_not_found` |
+| `query_refund` (both roles) | `timeout` | Restored refund, `api_fault=disconnect` | unknown `transport_response` |
+| `query_refund` (both roles) | `signature_error` | Restored refund, `reject_request_signature` | rejected `invalid_signature` |
+| `query_refund` (both roles) | `amount_mismatch` | Refund of 100 fen queried as 50 | unknown `amount_mismatch` (host) |
+| `query_refund` (both roles) | `failed` (additional) | Trade: the failed refund above. Verify: restored failed refund | completed: failed refund |
+| `route_callback` | `success` | Cashier payment notification | completed: one order subject |
+| `route_callback` | `malformed` | `content_missing_order_id` | not_sent `plugin_error` (`route_json`) |
+| `verify_callback` | `success` | Cashier payment notification | completed: paid event, ack `success` |
+| `verify_callback` | `signature_error` | `callback_invalid_signature` | rejected `callback_invalid` (`callback_signature`) |
+| `verify_callback` | `payee_mismatch` (additional) | `content_payee_mismatch`, correctly signed | rejected `callback_invalid` (`callback_identity`) |
+| `verify_callback` | `closed_with_paid_time` (additional) | `content_closed_with_paid_time`, correctly signed | rejected `callback_invalid` (`callback_status`) |
+| `verify_callback` | `amount_mismatch` (additional) | `callback_amount=99` | not_sent `amount_mismatch` (host) |
 
-Other cases from standard 4.15 item 5: disconnect and truncation at creation (`create_fault=disconnect`, `malformed`), duplicate events (`callback_copies`), out-of-order events (`callback_out_of_order`), delayed events (`callback_delay_ms`), payment after closing (`late_payment`), status sequences (`query_sequence`), long unknown results (`query_unknown`, `refund_result=unknown`). The simulator has no switch for identity mismatches in this style (left to conformance mutation) and no `refund_sequence` for it, so "refund succeeds, then fails" is not covered here; the new simulator styles cover it. Certificate serial mismatch does not apply.
+The recorder treats its own read deadline as a failure, not as a timeout fixture, so every timeout is a dispatched request whose connection the simulator closes without a response (`api_fault=disconnect`). The trade set has 30 scenarios and 44 fixture files; 14 are driver steps (`*_driver_*`) such as the create before a close or a notification. The verification set has 11 scenarios. The three `verify_callback` controls with correct signatures and wrong content check that the plugin keeps checking content after a valid signature (S4b conformance).
+
+Not recorded: duplicate and out-of-order notifications (`callback_copies`, `callback_out_of_order`), delayed notifications, payment after closing (`late_payment`), status sequences (`query_sequence`) and long unknown results (`query_unknown`, `refund_result=unknown`). The simulator has these switches; the protocol tests cover the plugin side.
 
 ## Differences from v3
 
@@ -166,9 +170,8 @@ Other cases from standard 4.15 item 5: disconnect and truncation at creation (`c
 
 ## Known gaps
 
-- No fixtures or recipes yet, so the packages cannot be replayed or registered. Without fixtures `pluginctl build` yields only the manifest and component. Package and verify need a passing fixture set.
 - When the order has no recorded upstream ID, the first query or notification supplies it, so any nonempty `upstream_id` is accepted. Later results must match it.
-- The simulator has no query, close or refund timeout switch and no query amount switch for this style. Phase two either constructs those cases as v3 did or needs new simulator switches.
+- Callback fixtures carry the recorder's loopback `callback_url`, including its port, as the create input. Replay uses the recorded bytes, so this does not affect results.
 
 ## SDK gaps
 

@@ -106,15 +106,17 @@ fn verification_binds_the_subject_order_and_observed_upstream_id() {
 }
 
 #[test]
-fn only_a_paid_event_may_carry_a_payment_time() {
+fn only_a_paid_or_unknown_event_may_carry_a_payment_time() {
     let order = order();
     let headers = header();
     for status in ["pending", "closed", "failed", "unknown"] {
         let body = EVENT.replace(r#""status":"paid""#, &format!(r#""status":"{status}""#));
-        assert_eq!(
-            verify(raw(body.as_bytes(), &headers), Some(&order), None).unwrap_err(),
-            "callback_status"
-        );
+        let timed = verify(raw(body.as_bytes(), &headers), Some(&order), None);
+        if status == "unknown" {
+            assert_eq!(timed.unwrap().1.status, "unknown");
+        } else {
+            assert_eq!(timed.unwrap_err(), "callback_status");
+        }
         let body = body.replace(r#","paid_at":"ignored""#, "");
         assert!(verify(raw(body.as_bytes(), &headers), Some(&order), None).is_ok());
     }
