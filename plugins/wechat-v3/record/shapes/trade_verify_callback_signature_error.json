@@ -1,0 +1,97 @@
+{
+  "wire": {
+    "method": "POST",
+    "path_suffix": "order-6-2",
+    "raw_query": "",
+    "headers": {
+      "wechatpay-timestamp": [
+        "1933158600"
+      ],
+      "wechatpay-nonce": [
+        "6BU2CAFO4U7KGD5NCGPPDKEE46"
+      ],
+      "wechatpay-serial": [
+        "{{identity:upstream_serial_no}}"
+      ],
+      "wechatpay-signature-type": [
+        "WECHATPAY2-SHA256-RSA2048"
+      ],
+      "wechatpay-signature": [
+        "{{slot:1}}"
+      ],
+      "content-type": [
+        "application/json"
+      ],
+      "user-agent": [
+        "Go-http-client/1.1"
+      ],
+      "accept-encoding": [
+        "gzip"
+      ]
+    },
+    "body": "eyJjcmVhdGVfdGltZSI6IjIwMzEtMDQtMDVUMjA6MzA6MDArMDg6MDAiLCJldmVudF90eXBlIjoiVFJBTlNBQ1RJT04uU1VDQ0VTUyIsImlkIjoiNTgyMTVkNTMtMGQxOS00OGNkLWIwMTktM2ViNWZhYmVjNDZhIiwicmVzb3VyY2UiOnsiYWxnb3JpdGhtIjoiQUVBRF9BRVNfMjU2X0dDTSIsImFzc29jaWF0ZWRfZGF0YSI6InRyYW5zYWN0aW9uIiwiY2lwaGVydGV4dCI6Int7c2xvdDowOmpzb259fSIsIm5vbmNlIjoiSlJTTFQzRjJJUkJaIiwib3JpZ2luYWxfdHlwZSI6InRyYW5zYWN0aW9uIn0sInJlc291cmNlX3R5cGUiOiJlbmNyeXB0LXJlc291cmNlIiwic3VtbWFyeSI6IuaUr+S7mOaIkOWKnyJ9"
+  },
+  "slots": [
+    {
+      "at": {
+        "json": "/resource/ciphertext"
+      },
+      "op": "aead-seal",
+      "algorithm": "aes-256-gcm",
+      "encoding": "base64",
+      "key": {
+        "secret": "api_v3_key"
+      },
+      "nonce_from": {
+        "json_string": "/resource/nonce"
+      },
+      "aad_from": {
+        "json_string": "/resource/associated_data"
+      },
+      "parts_from": [
+        {
+          "literal": "eyJhbW91bnQiOnsiY3VycmVuY3kiOiJDTlkiLCJwYXllcl9jdXJyZW5jeSI6IkNOWSIsInBheWVyX3RvdGFsIjoxNTAsInRvdGFsIjoxNTB9LCJhcHBpZCI6Ind4NzMwMTAwMDAwMDAwMDAwMSIsImJhbmtfdHlwZSI6Ik9USEVSUyIsIm1jaGlkIjoiMTkwMDAwNzMwMSIsIm91dF90cmFkZV9ubyI6ImZlZWQ3MzAxMDAwMDQwMDA4MDAwMDAwMDA2MDAwMDAyIiwicGF5ZXIiOnsib3BlbmlkIjoidGVzdC1idXllciJ9LCJzdWNjZXNzX3RpbWUiOiIyMDMxLTA0LTA1VDIwOjMwOjAwKzA4OjAwIiwidHJhZGVfc3RhdGUiOiJTVUNDRVNTIiwidHJhZGVfc3RhdGVfZGVzYyI6IuaUr+S7mOaIkOWKnyIsInRyYWRlX3R5cGUiOiJOQVRJVkUiLCJ0cmFuc2FjdGlvbl9pZCI6IjQyMDA3ODY1NjAzMzcwODYxMjMyMTAzODg5MjEifQ=="
+        }
+      ],
+      "plaintext_buyer_fields": [
+        {
+          "at": {
+            "json": "/payer/openid"
+          },
+          "generator": "text"
+        }
+      ]
+    },
+    {
+      "at": {
+        "header": "wechatpay-signature"
+      },
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "wechatpay_public_keys",
+      "key_id": "PUB_KEY_ID_01107301000000000000000000000001",
+      "parts_from": [
+        {
+          "header": "wechatpay-timestamp"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "header": "wechatpay-nonce"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "body": true
+        },
+        {
+          "literal": "Cg=="
+        }
+      ],
+      "defect": "wrong-message"
+    }
+  ]
+}

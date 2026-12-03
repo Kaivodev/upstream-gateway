@@ -7,7 +7,6 @@ pub enum Role {
 }
 
 pub struct Config {
-    pub(crate) http_gateway: bool,
     pub(crate) mchid: String,
     pub(crate) appid: String,
     pub(crate) serial: String,
@@ -35,7 +34,10 @@ impl Config {
 
         // A path prefix would change the RequestURI after signing. Egress policy is host-owned.
         let gateway = field("gateway", 2048)?;
-        if !gateway_origin(&gateway) {
+        let (scheme, authority) = gateway.split_once("://").ok_or_else(invalid)?;
+        if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            || !gateway_authority(authority)
+        {
             return Err(invalid());
         }
         let mchid = field("mchid", 32)?;
@@ -59,7 +61,6 @@ impl Config {
             return Err(invalid());
         }
         Ok(Self {
-            http_gateway: gateway.starts_with("http://"),
             mchid,
             appid,
             serial,
@@ -69,13 +70,7 @@ impl Config {
     }
 }
 
-fn gateway_origin(url: &str) -> bool {
-    let Some(authority) = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-    else {
-        return false;
-    };
+fn gateway_authority(authority: &str) -> bool {
     let authority = authority.strip_suffix('/').unwrap_or(authority);
     let host = match authority.split_once(':') {
         Some((host, port))

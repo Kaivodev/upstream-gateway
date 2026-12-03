@@ -1,0 +1,75 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "wechatpay-timestamp": [
+        "1933158600"
+      ],
+      "wechatpay-nonce": [
+        "X4Z6OAE6HVZQCZQQ7SCZGMCZIT"
+      ],
+      "wechatpay-serial": [
+        "{{identity:upstream_serial_no}}"
+      ],
+      "wechatpay-signature-type": [
+        "WECHATPAY2-SHA256-RSA2048"
+      ],
+      "wechatpay-signature": [
+        "{{slot:0}}"
+      ],
+      "request-id": [
+        "2K3VTOSVQSIVP7TRWPQ4DQEWLK"
+      ],
+      "cache-control": [
+        "no-store"
+      ],
+      "x-content-type-options": [
+        "nosniff"
+      ],
+      "content-type": [
+        "application/json"
+      ]
+    },
+    "body": "eyJhbW91bnQiOnsiY3VycmVuY3kiOiJDTlkiLCJkaXNjb3VudF9yZWZ1bmQiOjAsInBheWVyX3JlZnVuZCI6MjUsInBheWVyX3RvdGFsIjoxNTAsInJlZnVuZCI6MjUsInJlZnVuZF9mZWUiOjAsInNldHRsZW1lbnRfcmVmdW5kIjoyNSwic2V0dGxlbWVudF90b3RhbCI6MTUwLCJ0b3RhbCI6MTUwfSwiY2hhbm5lbCI6Ik9SSUdJTkFMIiwiY3JlYXRlX3RpbWUiOiIyMDMxLTA0LTA1VDIwOjMwOjAwKzA4OjAwIiwiZnVuZHNfYWNjb3VudCI6IkFWQUlMQUJMRSIsIm91dF9yZWZ1bmRfbm8iOiJmYWtlLXJlZnVuZC01LTUiLCJvdXRfdHJhZGVfbm8iOiJmZWVkNzMwMTAwMDA0MDAwODAwMDAwMDAwNTAwMDAwNSIsInJlZnVuZF9pZCI6IjUwMzk5NDY3MzYzMjQwODgyMTI2MTUwMjUxMzA1MDM5Iiwic3RhdHVzIjoiUFJPQ0VTU0lORyIsInRyYW5zYWN0aW9uX2lkIjoiNDIwMDQ4MDk5NjQzMjI3NDQ2ODUyMDE3NDgyNCIsInVzZXJfcmVjZWl2ZWRfYWNjb3VudCI6InRlc3QtYnV5ZXIifQ=="
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "wechatpay-signature"
+      },
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "wechatpay_public_keys",
+      "key_id": "PUB_KEY_ID_01107301000000000000000000000001",
+      "parts_from": [
+        {
+          "header": "wechatpay-timestamp"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "header": "wechatpay-nonce"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "body": true
+        },
+        {
+          "literal": "Cg=="
+        }
+      ]
+    }
+  ],
+  "buyer_fields": [
+    {
+      "at": {
+        "json": "/user_received_account"
+      },
+      "generator": "text"
+    }
+  ]
+}

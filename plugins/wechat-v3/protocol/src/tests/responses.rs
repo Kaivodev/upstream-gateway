@@ -328,9 +328,9 @@ fn maps_all_payment_states_without_inventing_movements_or_times() {
         let mut c = call(role);
         for (state, status) in [
             ("SUCCESS", "paid"),
-            ("NOTPAY", "pending"),
-            ("USERPAYING", "pending"),
-            ("CLOSED", "closed"),
+            ("NOTPAY", "unknown"),
+            ("USERPAYING", "unknown"),
+            ("CLOSED", "unknown"),
             ("REFUND", "unknown"),
             ("PAYERROR", "unknown"),
             ("REVOKED", "unknown"),
@@ -400,6 +400,23 @@ fn signed_payment_and_refund_identity_fields_checked_even_on_errors() {
     o.upstream_id = Some("0000000000000005".into());
     let r = signed_response(&mut c, 200, &transaction("SUCCESS"));
     assert_failure(c.query_payment(&o, &[r]), "unknown", "identity_mismatch");
+}
+
+#[test]
+fn payment_amount_distinguishes_zero_from_negative_zero() {
+    let mut c = call(Role::Verify);
+    let body = transaction("SUCCESS");
+    let positive = signed_response(&mut c, 200, &body.replace(":150", ":0"));
+    assert_eq!(
+        done(c.query_payment(&order(), &[positive])).money.amount,
+        "0"
+    );
+    let negative = signed_response(&mut c, 200, &body.replace(":150", ":-0"));
+    assert_failure(
+        c.query_payment(&order(), &[negative]),
+        "unknown",
+        "malformed",
+    );
 }
 
 #[test]
@@ -628,20 +645,30 @@ fn refund_success_time_conflicting_with_status_yields_unknown() {
 }
 
 #[test]
-fn reports_require_transaction_id_after_payment_or_when_already_known() {
+fn missing_transaction_id_distinguishes_unpaid_conflicts_from_malformed_paid_reports() {
     let mut c = call(Role::Verify);
     let mut o = order();
     for known in [None, Some(TX)] {
         o.upstream_id = known.map(String::from);
-        for state in ["NOTPAY", "REFUND", "SUCCESS"] {
+        for state in ["NOTPAY", "USERPAYING", "CLOSED", "REFUND", "SUCCESS"] {
             let doc = transaction(state).replace("transaction_id", "omitted");
             let r = signed_response(&mut c, 200, &doc);
             let p = c.query_payment(&o, &[r]);
-            if state == "NOTPAY" && known.is_none() {
-                assert!(done(p).upstream_id.is_none());
-            } else {
+            if matches!(state, "SUCCESS" | "REFUND") {
                 assert_failure(p, "unknown", "malformed");
+                continue;
             }
+            let p = done(p);
+            let expected = match (known, state) {
+                (Some(_), _) => "unknown",
+                (None, "CLOSED") => "closed",
+                _ => "pending",
+            };
+            assert_eq!(
+                (p.status.as_str(), p.upstream_id.as_deref()),
+                (expected, None)
+            );
+            assert!(p.movements.is_empty() && p.paid_at.is_none());
         }
     }
 }

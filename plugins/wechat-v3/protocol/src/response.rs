@@ -86,9 +86,18 @@ pub(crate) fn transaction(doc: &Value<'_>, order: &Order) -> Parsed<Payment> {
     }
     let state = required(doc, "/trade_state")?;
     let paid_at = time_field(doc, "/success_time")?;
+    let id = optional(doc, "/transaction_id")?;
+    let unpaid = matches!(state, "NOTPAY" | "USERPAYING" | "CLOSED");
+    if id.is_some_and(|s| !visible(s))
+        || id.is_none()
+            && (matches!(state, "SUCCESS" | "REFUND") || !unpaid && order.upstream_id.is_some())
+    {
+        return Err("malformed");
+    }
+    let transaction_id = id.or(order.upstream_id.as_deref());
     let status = match state {
         "SUCCESS" => PaymentStatus::Paid,
-        "NOTPAY" | "USERPAYING" | "CLOSED" if paid_at.is_some() => PaymentStatus::Unknown,
+        _ if unpaid && (paid_at.is_some() || transaction_id.is_some()) => PaymentStatus::Unknown,
         "NOTPAY" | "USERPAYING" => PaymentStatus::Pending,
         "CLOSED" => PaymentStatus::Closed,
         // REFUND covers both partial and full refunds without their amounts or finality.
@@ -97,12 +106,7 @@ pub(crate) fn transaction(doc: &Value<'_>, order: &Order) -> Parsed<Payment> {
     };
     let mut p = result::payment(order, status, PaymentBinding::OrderId);
     p.money = amount(doc, "/amount/total")?;
-    let id = optional(doc, "/transaction_id")?;
-    if id.is_some_and(|s| !visible(s))
-        || id.is_none() && (matches!(state, "SUCCESS" | "REFUND") || order.upstream_id.is_some())
-    {
-        return Err("malformed");
-    }
+    // Report only an observed transaction ID; a known one is context, not evidence.
     p.upstream_id = id.map(String::from);
     p.paid_at = paid_at;
     Ok(p)

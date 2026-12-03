@@ -1,0 +1,75 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "wechatpay-timestamp": [
+        "1933158600"
+      ],
+      "wechatpay-nonce": [
+        "OICOFMS5TIJYV5T2WAC76ROEOS"
+      ],
+      "wechatpay-serial": [
+        "{{identity:upstream_serial_no}}"
+      ],
+      "wechatpay-signature-type": [
+        "WECHATPAY2-SHA256-RSA2048"
+      ],
+      "wechatpay-signature": [
+        "{{slot:0}}"
+      ],
+      "request-id": [
+        "MDJ2H7YO3CUHFLQFMDFQHFMY7M"
+      ],
+      "cache-control": [
+        "no-store"
+      ],
+      "x-content-type-options": [
+        "nosniff"
+      ],
+      "content-type": [
+        "application/json"
+      ]
+    },
+    "body": "eyJhbW91bnQiOnsiY3VycmVuY3kiOiJDTlkiLCJwYXllcl9jdXJyZW5jeSI6IkNOWSIsInBheWVyX3RvdGFsIjoxNTAsInRvdGFsIjoxNTB9LCJhcHBpZCI6Int7aWRlbnRpdHk6YXBwaWR9fSIsImJhbmtfdHlwZSI6Ik9USEVSUyIsIm1jaGlkIjoie3tpZGVudGl0eTptY2hpZH19Iiwib3V0X3RyYWRlX25vIjoiZmVlZDczMDEwMDAwNDAwMDgwMDAwMDAwMDIwMDAwMDEiLCJwYXllciI6eyJvcGVuaWQiOiJ0ZXN0LWJ1eWVyIn0sInN1Y2Nlc3NfdGltZSI6IjIwMzEtMDQtMDVUMjA6MzA6MDArMDg6MDAiLCJ0cmFkZV9zdGF0ZSI6IlNVQ0NFU1MiLCJ0cmFkZV9zdGF0ZV9kZXNjIjoi5pSv5LuY5oiQ5YqfIiwidHJhZGVfdHlwZSI6Ik5BVElWRSIsInRyYW5zYWN0aW9uX2lkIjoiNDIwMDk5NTQ1NDk2NjMyNTA3OTk0OTkwMjQ3MSJ9"
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "wechatpay-signature"
+      },
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "wechatpay_public_keys",
+      "key_id": "PUB_KEY_ID_01107301000000000000000000000001",
+      "parts_from": [
+        {
+          "header": "wechatpay-timestamp"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "header": "wechatpay-nonce"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "body": true
+        },
+        {
+          "literal": "Cg=="
+        }
+      ]
+    }
+  ],
+  "buyer_fields": [
+    {
+      "at": {
+        "json": "/payer/openid"
+      },
+      "generator": "text"
+    }
+  ]
+}

@@ -135,9 +135,10 @@ fn signs_exact_close_and_refund_with_optional_reason() {
 }
 
 #[test]
-fn validates_notify_url_before_signing_for_both_gateway_schemes() {
+fn notify_url_rejects_only_query_or_fragment_before_signing() {
+    // The host or owner configuration owns the callback scheme, whatever the gateway scheme.
     let o = order();
-    for gateway in ["https://api.mch.weixin.qq.com", "http://localhost:9080"] {
+    for gateway in ["hTtPs://merchant.invalid", "HtTp://localhost:9080"] {
         let mut c = call(Role::Trade);
         c.config = Config::from_lookup(Role::Trade, |k| match k {
             "gateway" => Some(gateway.into()),
@@ -146,12 +147,14 @@ fn validates_notify_url_before_signing_for_both_gateway_schemes() {
         .unwrap();
         for (url, allowed) in [
             (CALLBACK, true),
-            ("http://localhost/notify", gateway.starts_with("http://")),
+            ("HtTpS://merchant.invalid/Notify", true),
+            ("hTtP://localhost/Notify", true),
+            ("http://merchant.invalid/notify", true),
             ("https://merchant.invalid/notify?", false),
             ("https://merchant.invalid/notify?a=b", false),
+            ("http://merchant.invalid/notify?a=b", false),
             ("https://merchant.invalid/notify#", false),
             ("https://merchant.invalid/notify#id", false),
-            ("ftp://merchant.invalid/notify", false),
         ] {
             let out = c.create_payment(
                 Sale {

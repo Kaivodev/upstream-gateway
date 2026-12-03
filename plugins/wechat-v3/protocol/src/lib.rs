@@ -172,10 +172,10 @@ impl<C: Crypto> Call<C> {
                     .callback_url
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| failed("callback_url_required"))?;
-                if url.contains(['?', '#'])
-                    || !(url.starts_with("https://")
-                        || self.config.http_gateway && url.starts_with("http://"))
-                {
+                // WeChat Pay forbids a query or fragment in notify_url. The host or owner
+                // configuration owns the scheme; an http URL is refused upstream with
+                // PARAM_ERROR, which the allow-list rejects.
+                if url.contains(['?', '#']) {
                     return Err(failed("callback_url_invalid"));
                 }
                 let product = self
