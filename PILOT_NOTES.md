@@ -1169,7 +1169,27 @@ belong in a separate dependency commit so reviewers can audit shared
 Pull requests check `base.sha..HEAD`. Pushes to `main` check `before..HEAD`
 and require manual review if `before` is zero, missing or not an ancestor.
 Other branch pushes check `merge-base(origin/main, HEAD)..HEAD` on every push.
+The guard skips merge commits because `main` only accepts fast-forward updates.
 
 All 30 rejection assertions failed against a permissive stub. The implemented
 guard passed all 15 temporary-repository tests, and the CI workflow parsed
 locally. Hosted CI timing remains unverified.
+
+## SDK gaps from S7 (encoding, JSON members, form, fixture-free build, key-set verify)
+
+| Change | Regression and observed failure before the change |
+| --- | --- |
+| Byte encoding | The SDK consumer failed to compile because `encoding` was missing. `crypto_encoding_vectors` runs the same hex, uppercase hex, standard Base64 and Base64url cases against both workspaces, including invalid bytes, whitespace and trailing bits. `sdk_decoders_require_canonical_padding` checks empty input and the SDK-specific padding rules. Host credential decoding retains its existing acceptance of either padding convention and its nonempty-material requirement. |
+| JSON accessors | The consumer found a private `Kind` and missing accessors. `json_members_follow_document_order_and_expose_typed_values` checks unescaped names, nested and empty objects, duplicate rejection, all six kinds and wrong-kind calls. Object iteration follows the document, while canonical output sorts keys. `json_integer_accessors_respect_spelling_and_range` checks both integer limits and overflow. The strict object reader rejects fractions, exponents, negative zero and values outside its integer range before exposing a value. |
+| Form values | The consumer failed to resolve `form::single`, `all` and `set`. `form_accessors_distinguish_absent_empty_and_repeated_bytes` checks binary field names and values, repetition order, insertion and replacement without disturbing sibling fields. |
+| Fixture-free v4 build | `v4_build_with_fixture_directory_absent` failed with OS error 2 and `v4_build_with_fixture_directory_empty` failed with `empty fixture set`. Both now exercise the real builder, development admission and component load, then check the source digest and the two output files. Package and verify still reject this output with the existing missing-file error. The v3 missing-fixtures control passed before the change. |
+| JSON string literal | S7b asked for the private quoting routine. `json::quote` returns a quoted literal spelled as canonical serialization spells strings. `quote_spells_strings_like_canonical_serialization` round-trips quotes, backslashes, controls, DEL, U+2028 and a surrogate pair through the strict reader and canonical output. A shared canonical vector with the same characters passes in both the host and the SDK. |
+| RSA set verification | As an rc refinement of standard 4.6, a missing key ID tries every approved key of the set and returns a boolean. The host holds the set as a map keyed by ID, so it tries keys in ascending ID order; the result does not depend on the order. Explicit selectors, single public keys and the four-key limit retain their previous behavior. The unit test initially trapped with `crypto_key`. It covers both signers, a mismatch, an unknown selector and one credential read. The existing single-key test covers a missing ID. |
+
+The real SDK component replay initially failed with a two-key set. Its `rsa-sign` slot selects the second signing pair by ID, and the guest calls verify without an ID. A verify call returns a boolean, so it contributes no compute descriptor or entry in `unplaced_signatures`. Restricting the no-ID path to the first key failed both the RSA unit test and the real-component replay.
+
+The host's existing observations track wire identifiers and computed bytes, and its evidence has no field for the verified RSA key ID.
+
+Offline `nice -n 10 make check` passed on Rust 1.99.1, including the nine SDK component configurations, 293 regular host unit tests and all 53 archived v3 replay reports. Each archived report also matched its SHA-256 and the bytes at `3a002f7`. Running `make bindings` in an isolated copy reproduced all 16 binding files byte for byte. An independent Python comparison matched all 25,044 codec results. The sandbox denied the scheduling adjustment requested by `nice`. Cargo and Make invocations ran serially.
+
+All six legacy development packages passed their 101 replay cases, reproduced byte for byte across two build paths, and passed bench and calibration. Each stress run produced 16 reports identical to serial replay. The v4 two-checkout build, package and verify suite passed for both generated roles. Frozen deny passed for all three workspaces against cached RustSec revision `c9f6c91`. Frozen vet reported 12 fully audited legacy guest dependencies and one fully audited SDK dependency.

@@ -123,6 +123,44 @@ fn rotated_keys_are_parsed_once_and_only_the_selected_key_verifies() {
 }
 
 #[test]
+fn rsa_set_without_id_accepts_either_key_and_rejects_mismatch() {
+    let first = test_key();
+    let second = PrivateKey::new(&mut getrandom::SysRng, 2048).unwrap();
+    let pem = |key: &PrivateKey| {
+        key.to_public_key()
+            .to_public_key_pem(LineEnding::LF)
+            .unwrap()
+    };
+    let env = Arc::new(Env {
+        pem: canonical_text(json!({"primary":pem(&first),"secondary":pem(&second)})),
+        ..Env::default()
+    });
+    let mut state = setup(env.clone());
+    let msg = b"rotation";
+    for (signer, text, id, expected) in [
+        (&*first, msg.as_slice(), None, true),
+        (&second, msg, None, true),
+        (&second, b"other", None, false),
+        (&second, msg, Some("unknown"), false),
+    ] {
+        let signature = signer.pkcs1v15_sign::<Sha256>(text).unwrap();
+        assert_eq!(
+            state
+                .verify(
+                    RSA.into(),
+                    "set".into(),
+                    id.map(str::to_owned),
+                    vec![data(msg)],
+                    signature
+                )
+                .unwrap(),
+            expected
+        );
+    }
+    assert_eq!(env.reads.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn malformed_credentials_never_turn_into_signature_mismatches() {
     use rsa::pkcs1::EncodeRsaPublicKey;
     let pem = Env::rsa().pem;
@@ -176,7 +214,6 @@ fn verify_operand_limits_key_selection_and_capability() {
     let mut s = setup(env.clone());
     for (name, id) in [
         ("verify", Some("one")),
-        ("set", None),
         ("shared", None),
         ("sign", None),
         ("typo", None),

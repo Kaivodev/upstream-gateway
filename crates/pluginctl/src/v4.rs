@@ -153,6 +153,15 @@ pub fn component(plugin: &Path, commit: &str) -> Result<Material> {
     Ok(material)
 }
 
+fn build_fixtures(plugin: &Path) -> Result<Fixtures> {
+    let dir = plugin.join("fixtures");
+    safe_path(plugin, &dir)?;
+    if !dir.try_exists()? || fs::read_dir(&dir)?.next().transpose()?.is_none() {
+        return Ok(Fixtures::new());
+    }
+    fixtures(plugin)
+}
+
 pub fn build(plugin: &Path, out: &Path, allow: bool) -> Result<()> {
     let (root, _, _) = source(plugin)?;
     let dest = entry_path(out)?;
@@ -173,7 +182,7 @@ pub fn build(plugin: &Path, out: &Path, allow: bool) -> Result<()> {
         Ok::<_, anyhow::Error>("uncommitted".into())
     })?;
     let m = component(plugin, &commit)?;
-    let samples = fixtures(plugin)?;
+    let samples = build_fixtures(plugin)?;
     if commit != "uncommitted" {
         ensure!(
             super::build::source_commit(&root)? == commit,

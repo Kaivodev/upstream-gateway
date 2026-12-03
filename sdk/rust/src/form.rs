@@ -1,6 +1,24 @@
 //! Byte-oriented application/x-www-form-urlencoded encoding, including repeated values.
 use std::collections::BTreeMap;
 pub type Values = BTreeMap<Vec<u8>, Vec<Vec<u8>>>;
+/// Borrow the only value for this name.
+pub fn single<'a>(values: &'a Values, name: &[u8]) -> Option<&'a [u8]> {
+    match all(values, name) {
+        [value] => Some(value),
+        _ => None,
+    }
+}
+
+/// Borrow all values for this name in field order.
+pub fn all<'a>(values: &'a Values, name: &[u8]) -> &'a [Vec<u8>] {
+    values.get(name).map(Vec::as_slice).unwrap_or_default()
+}
+
+/// Insert one value, replacing all previous values for this name.
+pub fn set(values: &mut Values, name: &[u8], value: &[u8]) {
+    values.insert(name.to_vec(), vec![value.to_vec()]);
+}
+
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 const fn literals(path: bool) -> [bool; 256] {
     let mut table = [false; 256];

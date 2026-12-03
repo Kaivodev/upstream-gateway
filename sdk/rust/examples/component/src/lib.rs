@@ -62,7 +62,8 @@ impl sdk::query_payment::Guest for Plugin {
             p.upstream_id = Some("txn".into());
             let k = SecretName::new("shared").unwrap();
             let mut g = Graph::default();
-            if sdk::services::config("mode").as_deref() == Some("echo") {
+            let mode = sdk::services::config("mode");
+            if mode.as_deref() == Some("echo") {
                 let plain = g
                     .open(
                         &secret(SecretName::new("other").unwrap()),
@@ -73,6 +74,16 @@ impl sdk::query_payment::Guest for Plugin {
                     .unwrap();
                 g.encode(vec![data(&plain)], Encoding::Base64).unwrap();
                 p.upstream_id = Some(String::from_utf8(g.compute().unwrap()).unwrap());
+            } else if mode.as_deref() == Some("rsa-verify-set") {
+                if !verify(
+                    Rsa::Sha256,
+                    SecretName::new("verify").unwrap(),
+                    None,
+                    &[data(order.wire_id.as_bytes())],
+                    &responses[0].body,
+                ) {
+                    return Step::Fail(Unknown("signature_error".into()));
+                }
             } else {
                 let key = g.decode(k, Decode::Hex).unwrap();
                 g.hmac(

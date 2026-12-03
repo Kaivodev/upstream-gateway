@@ -1,30 +1,121 @@
 //! Strict integer-only JSON objects, retaining each signed value's original bytes.
-use std::{collections::BTreeMap, fmt::Write};
+use std::fmt::Write;
 
 pub struct Value<'a> {
     raw: &'a [u8],
-    kind: Kind<'a>,
+    data: Data<'a>,
 }
-enum Kind<'a> {
-    Literal,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array,
+    Object,
+}
+
+enum Data<'a> {
+    Null,
+    Bool(bool),
+    Number,
     String(String),
-    Object(BTreeMap<String, Value<'a>>),
+    Object(Object<'a>),
     Array(Vec<Value<'a>>),
 }
 
+struct Object<'a> {
+    members: Vec<(String, Value<'a>)>,
+    sorted: Vec<usize>,
+}
+
+impl<'a> Object<'a> {
+    fn new(members: Vec<(String, Value<'a>)>) -> Option<Self> {
+        let mut sorted: Vec<_> = (0..members.len()).collect();
+        sorted.sort_unstable_by(|&a, &b| members[a].0.cmp(&members[b].0));
+        if sorted
+            .windows(2)
+            .any(|pair| members[pair[0]].0 == members[pair[1]].0)
+        {
+            return None;
+        }
+        Some(Self { members, sorted })
+    }
+
+    fn get(&self, name: &str) -> Option<&Value<'a>> {
+        let i = self
+            .sorted
+            .binary_search_by(|&i| self.members[i].0.as_str().cmp(name))
+            .ok()?;
+        Some(&self.members[self.sorted[i]].1)
+    }
+}
+
 impl<'a> Value<'a> {
+    pub fn kind(&self) -> Kind {
+        match self.data {
+            Data::Null => Kind::Null,
+            Data::Bool(_) => Kind::Bool,
+            Data::Number => Kind::Number,
+            Data::String(_) => Kind::String,
+            Data::Array(_) => Kind::Array,
+            Data::Object(_) => Kind::Object,
+        }
+    }
+
+    /// Object members in document order, with unescaped names.
+    pub fn members(&self) -> Option<impl Iterator<Item = (&str, &Self)>> {
+        let Data::Object(object) = &self.data else {
+            return None;
+        };
+        Some(
+            object
+                .members
+                .iter()
+                .map(|(name, value)| (name.as_str(), value)),
+        )
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        if let Data::Bool(value) = self.data {
+            Some(value)
+        } else {
+            None
+        }
+    }
+
+    pub fn is_null(&self) -> bool {
+        matches!(self.data, Data::Null)
+    }
+
+    pub fn as_i64(&self) -> Option<i64> {
+        self.number()?.parse().ok()
+    }
+
+    pub fn as_u64(&self) -> Option<u64> {
+        self.number()?.parse().ok()
+    }
+
+    fn number(&self) -> Option<&str> {
+        if matches!(self.data, Data::Number) {
+            std::str::from_utf8(self.raw).ok()
+        } else {
+            None
+        }
+    }
+
     pub fn raw(&self) -> &'a [u8] {
         self.raw
     }
     pub fn string(&self) -> Option<&str> {
-        if let Kind::String(s) = &self.kind {
+        if let Data::String(s) = &self.data {
             Some(s)
         } else {
             None
         }
     }
     pub fn array(&self) -> Option<&[Self]> {
-        if let Kind::Array(a) = &self.kind {
+        if let Data::Array(a) = &self.data {
             Some(a)
         } else {
             None
@@ -49,9 +140,9 @@ impl<'a> Value<'a> {
                     c
                 });
             }
-            node = match &node.kind {
-                Kind::Object(map) => map.get(&name)?,
-                Kind::Array(a)
+            node = match &node.data {
+                Data::Object(map) => map.get(&name)?,
+                Data::Array(a)
                     if name == "0"
                         || !name.starts_with('0') && name.bytes().all(|b| b.is_ascii_digit()) =>
                 {
@@ -68,10 +159,12 @@ impl<'a> Value<'a> {
         out
     }
     fn write(&self, out: &mut String) {
-        match &self.kind {
-            Kind::Literal => out.push_str(std::str::from_utf8(self.raw).unwrap()),
-            Kind::String(s) => quote(s, out),
-            Kind::Array(a) => {
+        match &self.data {
+            Data::Null | Data::Bool(_) | Data::Number => {
+                out.push_str(std::str::from_utf8(self.raw).unwrap())
+            }
+            Data::String(s) => quote_into(s, out),
+            Data::Array(a) => {
                 out.push('[');
                 for (i, v) in a.iter().enumerate() {
                     if i > 0 {
@@ -81,13 +174,14 @@ impl<'a> Value<'a> {
                 }
                 out.push(']');
             }
-            Kind::Object(o) => {
+            Data::Object(o) => {
                 out.push('{');
-                for (i, (k, v)) in o.iter().enumerate() {
+                for (i, &index) in o.sorted.iter().enumerate() {
+                    let (k, v) = &o.members[index];
                     if i > 0 {
                         out.push(',');
                     }
-                    quote(k, out);
+                    quote_into(k, out);
                     out.push(':');
                     v.write(out);
                 }
@@ -96,7 +190,14 @@ impl<'a> Value<'a> {
         }
     }
 }
-fn quote(s: &str, out: &mut String) {
+/// Returns `s` as a JSON string literal, including the surrounding quotes, spelled
+/// exactly as canonical serialization spells string values and member names.
+pub fn quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    quote_into(s, &mut out);
+    out
+}
+fn quote_into(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -188,19 +289,20 @@ impl<'a> Reader<'a> {
     fn value(&mut self, depth: usize) -> Option<Value<'a>> {
         self.ws();
         let start = self.at;
-        let kind = match self.peek()? {
+        let data = match self.peek()? {
             b'{' if depth < 64 => {
                 self.at += 1;
                 self.ws();
-                let mut map = BTreeMap::new();
+                let mut members = Vec::new();
                 if !self.take(b'}') {
                     loop {
                         self.ws();
                         let name = self.string()?;
                         self.ws();
-                        if !self.take(b':') || map.insert(name, self.value(depth + 1)?).is_some() {
+                        if !self.take(b':') {
                             return None;
                         }
+                        members.push((name, self.value(depth + 1)?));
                         self.ws();
                         if self.take(b'}') {
                             break;
@@ -210,7 +312,7 @@ impl<'a> Reader<'a> {
                         }
                     }
                 }
-                Kind::Object(map)
+                Data::Object(Object::new(members)?)
             }
             b'[' if depth < 64 => {
                 self.at += 1;
@@ -228,9 +330,9 @@ impl<'a> Reader<'a> {
                         }
                     }
                 }
-                Kind::Array(array)
+                Data::Array(array)
             }
-            b'"' => Kind::String(self.string()?),
+            b'"' => Data::String(self.string()?),
             first @ (b't' | b'f' | b'n') => {
                 let word: &[u8] = match first {
                     b't' => b"true",
@@ -241,7 +343,10 @@ impl<'a> Reader<'a> {
                     return None;
                 }
                 self.at += word.len();
-                Kind::Literal
+                match first {
+                    b'n' => Data::Null,
+                    _ => Data::Bool(first == b't'),
+                }
             }
             b'-' | b'0'..=b'9' => {
                 let negative = self.take(b'-');
@@ -261,13 +366,13 @@ impl<'a> Reader<'a> {
                 } else {
                     s.parse::<u64>().ok()?;
                 }
-                Kind::Literal
+                Data::Number
             }
             _ => return None,
         };
         Some(Value {
             raw: &self.bytes[start..self.at],
-            kind,
+            data,
         })
     }
 }
@@ -278,5 +383,5 @@ pub fn object(bytes: &[u8]) -> Option<Value<'_>> {
     let mut reader = Reader { bytes, at: 0 };
     let value = reader.value(0)?;
     reader.ws();
-    (reader.at == bytes.len() && matches!(value.kind, Kind::Object(_))).then_some(value)
+    (reader.at == bytes.len() && matches!(value.data, Data::Object(_))).then_some(value)
 }

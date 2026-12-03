@@ -400,6 +400,14 @@ impl<'a> Template<'a> {
 #[cfg(test)]
 mod sdk_vectors {
     use crate::{form, time, valid_money};
+    fn encode_bytes(format: &str, raw: &[u8]) -> Vec<u8> {
+        super::super::crypto::encode(raw.to_vec().into(), format)
+            .unwrap()
+            .to_vec()
+    }
+    fn decode_bytes(format: &str, raw: &[u8]) -> Option<Vec<u8>> {
+        super::super::crypto::unencoded_result(raw, format).map(|bytes| bytes.to_vec())
+    }
     fn strict_canonical(bytes: &[u8]) -> Option<Vec<u8>> {
         Some(plugin_package::json::canonical(
             &plugin_package::json::object(bytes).ok()?,

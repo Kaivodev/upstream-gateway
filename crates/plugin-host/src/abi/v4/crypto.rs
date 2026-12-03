@@ -292,10 +292,14 @@ impl Host for State {
             algorithm(s, &alg, "rsa_verify", "crypto.rsa-verify@1")?;
             let message = Budget::default().join(&data, s, &[], false)?;
             let (scheme, digest) = rsa_hash(&alg, &message.bytes)?;
-            let selected = s.verification_key(&key, id.as_deref())?;
-            Ok(selected.is_some_and(|k| {
-                k.size() == signature.len() && k.verify(scheme, &digest, &signature).is_ok()
-            }))
+            let keys = s.verification_keys(&key, id.as_deref())?;
+            let verifies = |k: &rsa::PublicKey| {
+                k.size() == signature.len() && k.verify(scheme.clone(), &digest, &signature).is_ok()
+            };
+            Ok(match id {
+                Some(id) => keys.get(&id).is_some_and(verifies),
+                None => keys.values().any(verifies),
+            })
         })
     }
 

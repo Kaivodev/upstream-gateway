@@ -13,6 +13,7 @@ macro_rules! names {
     };
 }
 
+pub mod encoding;
 pub mod form;
 pub mod graph;
 pub mod json;

@@ -66,6 +66,10 @@ fn protocol_byte_vectors() {
         ("{} x", None),
         ("[]", None),
         (r#"{"x":"\ud800"}"#, None),
+        (
+            r#"{"q":"\"\\\/\u001f\u007f\u2028\ud83d\ude00</"}"#,
+            Some("{\"q\":\"\\\"\\\\/\\u001f\u{7f}\u{2028}\u{1f600}</\"}"),
+        ),
     ] {
         assert_eq!(
             strict_canonical(input.as_bytes()).as_deref(),
@@ -81,5 +85,61 @@ fn protocol_byte_vectors() {
         ("a.b", None),
     ] {
         assert_eq!(placeholder(name).as_deref(), want);
+    }
+}
+
+#[test]
+fn crypto_encoding_vectors() {
+    for (raw, hex, upper, standard, url) in [
+        (&b""[..], "", "", "", ""),
+        (b"f", "66", "66", "Zg==", "Zg"),
+        (b"fo", "666f", "666F", "Zm8=", "Zm8"),
+        (b"foo", "666f6f", "666F6F", "Zm9v", "Zm9v"),
+        (
+            &[0xfb, 0xff, 0x00, 0xaa],
+            "fbff00aa",
+            "FBFF00AA",
+            "+/8Aqg==",
+            "-_8Aqg",
+        ),
+    ] {
+        for (format, spelling) in [
+            ("hex", hex),
+            ("hex-upper", upper),
+            ("base64", standard),
+            ("base64url", url),
+        ] {
+            assert_eq!(encode_bytes(format, raw), spelling.as_bytes());
+            // A host credential decode requires nonempty material. Its hex decoder accepts both cases.
+            if !raw.is_empty() {
+                let decoder = if format == "hex-upper" { "hex" } else { format };
+                assert_eq!(
+                    decode_bytes(decoder, spelling.as_bytes()).as_deref(),
+                    Some(raw)
+                );
+            }
+        }
+    }
+    assert_eq!(decode_bytes("hex", b"aAfF"), Some(vec![0xaa, 0xff]));
+    for (format, invalid) in [
+        ("hex", &["0", "0x00", "0G", "ab cd"][..]),
+        (
+            "base64",
+            &[
+                "-___", " Zg==", "Zg==\n", "Zg= =", "A", "=Zg=", "Zg=", "Zg===", "Zh==", "Zm9=",
+            ],
+        ),
+        (
+            "base64url",
+            &["+///", "\nZg", "Z g", "A", "Z=g", "Zh", "Zm9"],
+        ),
+    ] {
+        for input in invalid {
+            assert!(
+                decode_bytes(format, input.as_bytes()).is_none(),
+                "{format} {input:?}"
+            );
+        }
+        assert!(decode_bytes(format, &[0xff]).is_none());
     }
 }

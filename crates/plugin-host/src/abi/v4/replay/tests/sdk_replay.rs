@@ -255,6 +255,21 @@ fn query_sample(echo: bool) -> (Manifest, Value) {
     (m, f)
 }
 #[test]
+fn rsa_set_without_id_replays_a_response_signed_by_the_second_key() {
+    let (mut m, mut f) = query_sample(false);
+    m.credentials = BTreeMap::from([("verify".into(), "rsa-public-set".into())]);
+    m.requires = vec!["crypto.rsa-verify@1".into()];
+    f["config"]["mode"] = "rsa-verify-set".into();
+    f["credentials"] = json!({"verify":{"ids":["a","b"]}});
+    f["slots"] = json!([rsa(json!([{"data":b64("order-id")}]))]);
+    f["slots"][0]["key_id"] = "b".into();
+    // Verify consumes the regenerated slot and produces a bool, never a compute result.
+    f["signatures"] = json!([]);
+    f["unplaced_signatures"] = json!([]);
+    assert!(single(m, "query-payment,host-crypto", &f).unwrap().passed());
+}
+
+#[test]
 fn hmac_with_decoded_slot_key_replays() {
     let (m, f) = query_sample(false);
     assert!(single(m, "query-payment,host-crypto", &f).unwrap().passed());

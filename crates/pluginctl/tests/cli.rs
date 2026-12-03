@@ -70,6 +70,88 @@ fn build(src: &Path, out: &Path) -> Result<Package> {
     cli(&["build", "--plugin", "--out"], &[src, out])?;
     Package::read(out)
 }
+fn build_v4_without_fixtures(empty: bool) -> Result<()> {
+    let tmp = tempdir()?;
+    let repo = tmp.path().join("checkout");
+    for name in [
+        "sdk/rust",
+        "third_party/cargo",
+        "wit/v4",
+        "rust-toolchain.toml",
+        "build-config.json",
+        "scripts/build-v4.py",
+        "scripts/generate-v4-sdk.sh",
+    ] {
+        let dest = repo.join(name);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        copy(&root().join(name), &dest)?;
+    }
+    let new = Command::new(env!("CARGO_BIN_EXE_pluginctl"))
+        .current_dir(&repo)
+        .args(["new", "--family", "demo-pay", "--type", "payment"])
+        .output()?;
+    ensure!(
+        new.status.success(),
+        "{}",
+        String::from_utf8_lossy(&new.stderr)
+    );
+    let plugin = repo.join("plugins/demo-pay/trade");
+    let fixtures = plugin.join("fixtures");
+    fs::remove_dir_all(&fixtures)?;
+    if empty {
+        fs::create_dir(&fixtures)?;
+    }
+    let out = tmp.path().join("build");
+    cli(
+        &["build", "--plugin", "--out", "--allow-uncommitted"],
+        &[&plugin, &out],
+    )?;
+    assert_eq!(fs::read_dir(&out)?.count(), 2);
+    assert!(fs::read(out.join("plugin.wasm"))?.starts_with(b"\0asm"));
+    let manifest: Value = serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+    assert_eq!(manifest["build"]["source_commit"], "uncommitted");
+    assert_eq!(
+        manifest["build"]["source_tree_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    for (verb, option) in [("package", "--out"), ("verify", "--repo")] {
+        let err = cli(&[verb, "--dir", option], &[&out, &repo]).unwrap_err();
+        assert_eq!(err.to_string().trim(), missing_file_error());
+    }
+    Ok(())
+}
+
+fn missing_file_error() -> String {
+    format!("pluginctl: {}", std::io::Error::from_raw_os_error(2))
+}
+
+#[test]
+fn v4_build_with_fixture_directory_absent() -> Result<()> {
+    build_v4_without_fixtures(false)
+}
+
+#[test]
+fn v4_build_with_fixture_directory_empty() -> Result<()> {
+    build_v4_without_fixtures(true)
+}
+
+#[test]
+fn v3_build_still_requires_fixtures() -> Result<()> {
+    let tmp = tempdir()?;
+    let repo = tmp.path().join("checkout");
+    copy_probe_checkout(&root(), &repo)?;
+    let plugin = repo.join("guest/plugins/sim_form_md5");
+    fs::remove_dir_all(plugin.join("fixtures"))?;
+    let out = tmp.path().join("build");
+    let err = cli(&["build", "--plugin", "--out"], &[&plugin, &out]).unwrap_err();
+    assert_eq!(err.to_string().trim(), missing_file_error());
+    assert!(!out.exists());
+    Ok(())
+}
+
 #[test]
 fn rejects_an_unpinned_interpreter_before_validating_inputs() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;

@@ -195,14 +195,14 @@ impl State {
             .ok_or("crypto_key")
     }
 
-    pub(super) fn verification_key(
+    pub(super) fn verification_keys(
         &mut self,
         name: &str,
         id: Option<&str>,
-    ) -> Check<Option<&PublicKey>> {
+    ) -> Check<&BTreeMap<String, PublicKey>> {
         let set = match (self.manifest.credentials.get(name).map(String::as_str), id) {
             (Some("rsa-public"), None) => false,
-            (Some("rsa-public-set"), Some(_)) => true,
+            (Some("rsa-public-set"), _) => true,
             _ => return Err("crypto_key"),
         };
         if !self.public_keys.contains_key(name) {
@@ -214,7 +214,7 @@ impl State {
             self.public_keys
                 .insert(name.to_owned(), public_keys(&text, set)?);
         }
-        Ok(self.public_keys[name].get(id.unwrap_or("")))
+        Ok(&self.public_keys[name])
     }
 
     pub(super) fn config_values(&self) -> &Config {
