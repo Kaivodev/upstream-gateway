@@ -1,0 +1,408 @@
+{
+ "version": 1,
+ "role": "verify",
+ "account": "epay-demo",
+ "endpoints": {
+  "api": "sim"
+ },
+ "credentials": {
+  "merchant_key": {
+   "sim": "shared_secret"
+  }
+ },
+ "public_identities": {
+  "pid": {
+   "expected": "1001",
+   "config": "pid"
+  },
+  "style": {
+   "expected": "epay-v1"
+  }
+ },
+ "config": {
+  "gateway": "https://niuniuapi.qihongmy.cn",
+  "unpaid_timeout_seconds": "3600"
+ },
+ "scenarios": [
+  {
+   "name": "query_payment/success",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "POST",
+      "path": "/__test/reset"
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/record-mode",
+      "json": {
+       "enabled": true
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/clock",
+      "json": {
+       "now": "2026-12-01T08:00:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/epay-demo/s7a-query-ok",
+      "json": {
+       "amount": 100,
+       "method": "alipay",
+       "name": "Kaivo test goods",
+       "created_at": "2026-12-01T07:00:00Z",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-ok",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "completed",
+      "requests": 1,
+      "responses": 1,
+      "result": {
+       "payment": {
+        "order_id": "s7a-query-ok",
+        "upstream_id": "20261201150000725630",
+        "references": [],
+        "money": {
+         "amount": "100",
+         "currency": "CNY"
+        },
+        "status": "paid",
+        "binding": "order-id",
+        "movements": [],
+        "facts": [],
+        "paid_at": "2026-12-01T07:30:00Z"
+       }
+      }
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJjb2RlIjoxLCJtc2ciOiJcdTY3ZTVcdThiZTJcdThiYTJcdTUzNTVcdTUzZjdcdTYyMTBcdTUyOWZcdWZmMDEiLCJ0cmFkZV9ubyI6IjIwMjYxMjAxMTUwMDAwNzI1NjMwIiwib3V0X3RyYWRlX25vIjoiczdhLXF1ZXJ5LW9rIiwiYXBpX3RyYWRlX25vIjoiU0lNMjAyNjEyMDExNTAwMDA3MjU2MzAiLCJ0eXBlIjoiYWxpcGF5IiwicGlkIjoxMDAxLCJhZGR0aW1lIjoiMjAyNi0xMi0wMSAxNTowMDowMCIsImVuZHRpbWUiOiIyMDI2LTEyLTAxIDE1OjMwOjAwIiwibmFtZSI6IkthaXZvIHRlc3QgZ29vZHMiLCJtb25leSI6IjEuMDAiLCJzdGF0dXMiOjEsInBhcmFtIjoiIiwiYnV5ZXIiOiJzaW0tYnV5ZXItNDg0M2NhNTkifQ=="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/rejected",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-missing",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "rejected",
+      "requests": 1,
+      "responses": 1,
+      "code": "not_found"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJjb2RlIjotMSwibXNnIjoiXHU4YmEyXHU1MzU1XHU1M2Y3XHU0ZTBkXHU1YjU4XHU1NzI4In0="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/timeout",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/epay-demo/s7a-query-timeout",
+      "json": {
+       "amount": 100,
+       "method": "alipay",
+       "name": "Kaivo test goods",
+       "created_at": "2026-12-01T07:00:00Z",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/epay-demo/s7a-query-timeout",
+      "json": {
+       "api_fault": "disconnect"
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-timeout",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 0,
+      "code": "transport_response"
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/signature_error",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/epay-demo/s7a-query-signature",
+      "json": {
+       "amount": 100,
+       "method": "alipay",
+       "name": "Kaivo test goods",
+       "created_at": "2026-12-01T07:00:00Z",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/epay-demo/s7a-query-signature",
+      "json": {
+       "reject_request_signature": true
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-signature",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "rejected",
+      "requests": 1,
+      "responses": 1,
+      "code": "epay_code_-1"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJjb2RlIjotMSwibXNnIjoiXHU1NTQ2XHU2MjM3XHU1YmM2XHU5NGE1XHU5NTE5XHU4YmVmIn0="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/amount_mismatch",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/epay-demo/s7a-query-amount",
+      "json": {
+       "amount": 100,
+       "method": "alipay",
+       "name": "Kaivo test goods",
+       "created_at": "2026-12-01T07:00:00Z",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-amount",
+      "money": {
+       "amount": "200",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 1,
+      "code": "amount_mismatch"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJjb2RlIjoxLCJtc2ciOiJcdTY3ZTVcdThiZTJcdThiYTJcdTUzNTVcdTUzZjdcdTYyMTBcdTUyOWZcdWZmMDEiLCJ0cmFkZV9ubyI6IjIwMjYxMjAxMTUwMDAwODc3MDg2Iiwib3V0X3RyYWRlX25vIjoiczdhLXF1ZXJ5LWFtb3VudCIsImFwaV90cmFkZV9ubyI6IlNJTTIwMjYxMjAxMTUwMDAwODc3MDg2IiwidHlwZSI6ImFsaXBheSIsInBpZCI6MTAwMSwiYWRkdGltZSI6IjIwMjYtMTItMDEgMTU6MDA6MDAiLCJlbmR0aW1lIjoiMjAyNi0xMi0wMSAxNTozMDowMCIsIm5hbWUiOiJLYWl2byB0ZXN0IGdvb2RzIiwibW9uZXkiOiIxLjAwIiwic3RhdHVzIjoxLCJwYXJhbSI6IiIsImJ1eWVyIjoic2ltLWJ1eWVyLWQ1ZTdlZmUwIn0="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/unpaid_closed",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/epay-demo/s7a-query-unpaid",
+      "json": {
+       "amount": 100,
+       "method": "alipay",
+       "name": "Kaivo test goods",
+       "created_at": "2026-12-01T06:00:00Z",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/epay-demo/s7a-query-unpaid",
+      "json": {
+       "query_sequence": [
+        "pending"
+       ]
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-unpaid",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T06:00:00Z",
+      "references": [],
+      "facts": [],
+      "pay_before": "2026-12-01T06:10:00Z"
+     },
+     "expect": {
+      "category": "completed",
+      "requests": 1,
+      "responses": 1,
+      "result": {
+       "code": "timeout_inferred_close",
+       "payment": {
+        "order_id": "s7a-query-unpaid",
+        "upstream_id": "20261201140000875141",
+        "references": [],
+        "money": {
+         "amount": "100",
+         "currency": "CNY"
+        },
+        "status": "closed",
+        "binding": "order-id",
+        "movements": [],
+        "facts": []
+       }
+      }
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJjb2RlIjoxLCJtc2ciOiJcdTY3ZTVcdThiZTJcdThiYTJcdTUzNTVcdTUzZjdcdTYyMTBcdTUyOWZcdWZmMDEiLCJ0cmFkZV9ubyI6IjIwMjYxMjAxMTQwMDAwODc1MTQxIiwib3V0X3RyYWRlX25vIjoiczdhLXF1ZXJ5LXVucGFpZCIsImFwaV90cmFkZV9ubyI6bnVsbCwidHlwZSI6ImFsaXBheSIsInBpZCI6MTAwMSwiYWRkdGltZSI6IjIwMjYtMTItMDEgMTQ6MDA6MDAiLCJlbmR0aW1lIjpudWxsLCJuYW1lIjoiS2Fpdm8gdGVzdCBnb29kcyIsIm1vbmV5IjoiMS4wMCIsInN0YXR1cyI6MCwicGFyYW0iOiIiLCJidXllciI6bnVsbH0="
+     }
+    }
+   ]
+  }
+ ]
+}

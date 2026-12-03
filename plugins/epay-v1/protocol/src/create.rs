@@ -88,6 +88,7 @@ pub fn create_payment(
             req.body = form::encode(&fields).into_bytes();
             Step::Request(req)
         }
+        [r] if r.status == 200 && std::str::from_utf8(&r.body).is_err() => unknown("response_json"),
         [r] => api_response(
             r.status,
             &r.body,

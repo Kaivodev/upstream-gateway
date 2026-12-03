@@ -1,10 +1,8 @@
-Draft: no fixtures, not registrable
-
 # EPay V1 family (`epay_v1`, `epay_v1_verify`)
 
 This family ports the frozen ABI v3 packages `epay_v1` 0.4.1 and `epay_v1_verify` 0.3.1 (`guest/plugins/`) to ABI v4 (`kaivo:upstream@4.0.0-rc.1`, `abi_rc` 1). The protocol code lives in `protocol/`, the trading component in `trade/` and the read-only verification component in `verify/`. Both v4 packages use version 1.0.0, because `code` plus `version` can be registered only once per owner.
 
-This is A159 S7a phase one. It contains protocol code, both manifests and native unit tests. It has no fixtures or recording recipes, so it cannot be packaged, replayed or registered. Recipes and fixtures follow when the S4a2 recorder lands. `ci/check.sh` runs only the protocol tests, Clippy and the component builds.
+This is A159 S7a phase two. The fixtures in `trade/fixtures/` and `verify/fixtures/` are recorded with `pluginctl record` from `record/trade.json` and `record/verify.json`. `ci/check.sh` runs the protocol tests, Clippy, the component builds, packaging, replay and, for committed sources, reproducible verification. See `record/README.md` for how to record again.
 
 ## Provenance labels
 
@@ -94,6 +92,7 @@ GET only, no body (`body: "none"`), query allowed, no forwarded headers, content
 
 - `code` 1 requires a nonempty `trade_no`, `out_trade_no` equal to the wire ID and `pid` equal to the configuration (as a JSON integer, or a string that matches after leading zeroes). Otherwise the result is unknown (`response_identity`). If the order already has an upstream ID, `trade_no` must equal it. `recalled`
 - `status` 1 is paid, with `endtime` as the paid time when present. `status` 0 is pending. Other values are unknown (`response_status`). `recalled`; an unpaid order was observed twice on the live test upstream.
+- `status` 1 with `endtime` missing, null or empty is still paid, with no paid time. `status` 0 with a nonempty `endtime` is still pending, and the time is ignored. Both match v3. `recalled`
 - After a refund the upstream still reports `status` 1. The plugin reports paid. `simulator convention`
 - `code` -1 with the exact decoded message `订单号不存在` is the standard rejection `not_found` (A144 ②). Other refusals are `epay_code_<code>`. `simulator convention` for the message text; it was not observed live.
 - Inferred close (A140): `status` 0 becomes `closed` with code `timeout_inferred_close` only when `addtime` is at most 300 seconds ahead of now, `now >= addtime + unpaid_timeout_seconds`, and the owner supplied `pay_before` with `now >= pay_before + unpaid_timeout_seconds`. Otherwise the order stays pending. EPay never reports a closure. `unmeasured`
@@ -121,29 +120,32 @@ From the `epay-v1` section of the upstream-sim README:
 
 Other open points from UG-7: the upstream's order lifetime (which sets `unpaid_timeout_seconds` per channel), its notification retry policy and the exact `订单号不存在` text. Payment arrival, notifications and the inferred close have not been observed on a real upstream.
 
-## Required scenarios
+## Recorded scenarios
 
-Phase two records these against a loopback upstream-sim (`UPSTREAM_SIM_ENV=test`). The switch column names the simulator scenario field (`PUT /__test/scenarios/{account}[/{order}]`).
+The recipes drive a loopback upstream-sim in its test environment with record mode on. Each recipe first resets the simulator, enables record mode and freezes its clock at 2026-12-01T08:00:00Z (16:00 in Asia/Shanghai). Record mode removes the `Date` header and derives `trade_no` suffixes and cashier tokens from the account and order, and takes the time part of `trade_no`, `addtime` and `endtime` from the frozen clock, so the responses are byte-for-byte stable. Queries use paid orders restored with `PUT /__test/orders/epay-demo/{order}`; that is test setup, not protocol behaviour. `simulator convention`
 
-| Operation | Scenario | How it is produced |
-| --- | --- | --- |
-| `create_payment` | `success` | No scenario. |
-| `create_payment` | `rejected` | `create_fault=reject` (`通道拒绝下单`). |
-| `create_payment` | `timeout` | `create_fault=timeout` with `fault_delay_ms` above the gateway timeout, or `disconnect`. |
-| `create_payment` | `signature_error` | The recorder corrupts the outgoing `sign`; the simulator answers `签名校验失败`. |
-| `query_payment` (both roles) | `success` | Pay through the cashier page (POST). |
-| `query_payment` (both roles) | `rejected` | `query_not_found` (`not_found`). |
-| `query_payment` (both roles) | `timeout` | `api_fault=timeout`. |
-| `query_payment` (both roles) | `signature_error` | The recorder corrupts the outgoing `key`; the simulator answers `商户密钥错误`. |
-| `query_payment` (both roles) | `amount_mismatch` | `query_amount`. |
-| `query_payment` (both roles) | `unpaid_closed` (additional) | `query_addtime_backdate_seconds`, with an order input whose `pay_before` plus the threshold has passed. |
-| `route_callback` | `success` | Cashier payment notification. |
-| `route_callback` | `malformed` | A constructed malformed query. |
-| `verify_callback` | `success` | Cashier payment notification. |
-| `verify_callback` | `signature_error` | `callback_invalid_signature`. |
-| `verify_callback` | `amount_mismatch` (additional) | `callback_amount`. |
+The manifest lists only `niuniuapi.qihongmy.cn`, so the recipes use `https://niuniuapi.qihongmy.cn` as the logical gateway and the fixtures carry that host. The recorder never resolves it: every connection goes to the pinned loopback simulator. Nothing contacts the real site.
 
-Other cases from standard 4.15 item 5: disconnect (`api_fault=disconnect`, `create_fault=disconnect`), malformed responses (`api_fault=malformed`), duplicate notifications (`callback_copies`), identity mismatch (conformance mutation of `pid` and `out_trade_no`; the simulator has no switch for EPay V1). EPay V1 rejects `callback_out_of_order`, so out-of-order events are not covered. Certificate serial mismatch and refund sequences do not apply.
+| Operation | Scenario | Simulator switch or setup | Recorded outcome |
+| --- | --- | --- | --- |
+| `create_payment` | `success` | None | completed: pending, redirect instruction from `payurl`, binding `reference`, order amount echoed |
+| `create_payment` | `rejected` | `create_fault=reject` | rejected `epay_code_-1` (`通道拒绝下单`) |
+| `create_payment` | `timeout` | `create_fault=disconnect` | unknown `transport_response`, one request, no response |
+| `create_payment` | `signature_error` | `reject_request_signature` | rejected `epay_code_-1` (`签名校验失败`) |
+| `query_payment` (both roles) | `success` | Restored paid order | completed: paid, `paid_at` from `endtime` |
+| `query_payment` (both roles) | `rejected` | Unknown order | rejected `not_found` (`订单号不存在`) |
+| `query_payment` (both roles) | `timeout` | Restored order, `api_fault=disconnect` | unknown `transport_response` |
+| `query_payment` (both roles) | `signature_error` | Restored order, `reject_request_signature` | rejected `epay_code_-1` (`商户密钥错误`) |
+| `query_payment` (both roles) | `amount_mismatch` | Restored order of 1.00 queried as 2.00 | unknown `amount_mismatch` (host) |
+| `query_payment` (both roles) | `unpaid_closed` (additional) | Restored order created two hours earlier, `query_sequence=["pending"]`, `pay_before` plus the 3600-second threshold passed | completed: closed with `timeout_inferred_close` |
+| `route_callback` | `success` | Cashier payment notification (GET) | completed: one order subject |
+| `route_callback` | `malformed` | `content_missing_order_id` | not_sent `plugin_error` (`route_query`) |
+| `verify_callback` | `success` | Cashier payment notification | completed: paid event with `trade_no` as event ID, ack `success` |
+| `verify_callback` | `signature_error` | `callback_invalid_signature` | rejected `callback_invalid` (`callback_signature`) |
+| `verify_callback` | `payee_mismatch` (additional) | `content_payee_mismatch` (`pid=0`), correctly signed | rejected `callback_invalid` (`callback_identity`) |
+| `verify_callback` | `amount_mismatch` (additional) | `callback_amount=99` | not_sent `amount_mismatch` (host) |
+
+The recorder treats its own read deadline as a failure, not as a timeout fixture, so the timeouts are dispatched requests whose connection the simulator closes without a response. The EPay V1 notification has no time field, so the "closed with a payment time" content control does not exist for this family. Not recorded: duplicate notifications (`callback_copies`), delayed notifications and malformed responses (`api_fault=malformed`). The protocol tests cover those paths.
 
 ## Differences from v3
 
@@ -156,8 +158,8 @@ Other cases from standard 4.15 item 5: disconnect (`api_fault=disconnect`, `crea
 
 ## Known gaps
 
-- No fixtures or recipes yet, so the packages cannot be replayed or registered. Without fixtures `pluginctl build` yields only the manifest and component. Package and verify need a passing fixture set.
 - The manifest `hosts` lists only `niuniuapi.qihongmy.cn`. Local and dev simulators use the gateway's `development_hosts`. Until the user approves moving hosts into channel configuration (item ③ in section 九 of the standard), each new EPay V1 site needs a manifest change and a new version.
+- Callback fixtures carry the recorder's loopback `notify_url`, including its port, in the create request. Replay uses the recorded bytes, so this does not affect results.
 
 ## SDK gaps
 

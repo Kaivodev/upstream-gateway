@@ -360,6 +360,25 @@ fn response_keeps_missing_or_ambiguous_payment_details_unknown() {
 }
 
 #[test]
+fn create_requires_utf8_throughout_a_200_response_like_query() {
+    // The reader skips unselected members, so only this check rejects the first body.
+    for body in [
+        b"{\"code\":1,\"trade_no\":\"T7\",\"qrcode\":\"abc\",\"extra\":\"\xff\"}".as_slice(),
+        b"{\"code\":-1,\"extra\":\"\xff\"}",
+        b"\xff",
+    ] {
+        assert_unknown(
+            create(create_input(&trade_order()), &[http(200, body)]),
+            "response_json",
+        );
+    }
+    assert_unknown(
+        create(create_input(&trade_order()), &[http(503, b"\xff")]),
+        "http_status",
+    );
+}
+
+#[test]
 fn create_keeps_the_provider_code_for_an_order_not_found_message() {
     let body = r#"{"code":-1,"msg":"订单号不存在"}"#.as_bytes();
     let step = create(create_input(&trade_order()), &[http(200, body)]);

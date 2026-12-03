@@ -40,7 +40,7 @@ fn decodes_keys_and_selected_strings_but_only_checks_escape_syntax_in_skipped_st
 }
 
 #[test]
-fn only_query_trims_before_stripping_one_bom_and_requires_utf8_throughout() {
+fn only_query_trims_before_stripping_one_bom() {
     let prefixed = b" \t\xef\xbb\xbf \n{\"code\":-1}";
     let order = order("A");
     let query = |body| {

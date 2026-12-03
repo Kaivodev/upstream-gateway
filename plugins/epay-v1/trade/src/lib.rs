@@ -3,7 +3,7 @@ use kaivo_upstream_sdk::{
     graph::{self, Encoding, Graph, Hash},
     query_payment, result, services, types,
 };
-use protocol::{Config, Create, Inbound, Step};
+use protocol::{Config, Create, Endpoint, Inbound, Step};
 
 struct Plugin;
 export_create_payment!(Plugin);
@@ -47,13 +47,10 @@ impl create_payment::Guest for Plugin {
 
 impl query_payment::Guest for Plugin {
     fn run(order: types::Order, responses: Vec<types::Response>) -> query_payment::Step {
-        let config = config();
-        match protocol::query_payment(
-            &order,
-            &responses,
-            config.as_ref().map(|c| &c.endpoint),
-            services::now,
-        ) {
+        // A query reads only the endpoint settings, so an invalid product name
+        // cannot block checking an existing order.
+        let endpoint = Endpoint::read(services::config);
+        match protocol::query_payment(&order, &responses, endpoint.as_ref(), services::now) {
             Step::Request(request) => query_payment::Step::Request(request),
             Step::Done(result) => query_payment::Step::Done(*result),
             Step::Fail(failure) => query_payment::Step::Fail(failure),
