@@ -1,6 +1,6 @@
 // Synthetic offline create with a single real v4 operation export.
 use crate::api::{PluginFixture, PluginPackage};
-use plugin_package::{json::canonical, package_sha256};
+use plugin_package::{PINNED_TOOLCHAIN, json::canonical, package_sha256};
 use serde_json::json;
 use std::{path::Path, process::Command, sync::OnceLock};
 
@@ -48,7 +48,15 @@ fn build_probe(features: &str) -> Vec<u8> {
     );
     std::fs::read(file).unwrap()
 }
+pub(crate) const HISTORICAL_RUST: &str = "1.98.0";
+pub(crate) const HISTORICAL_TOOLCHAIN_CONFIG: &str =
+    "v4_toolchains=[{builder='pluginctl/4',sdk='0.1.0',rust='1.98.0',wasm_tools='1.263.0'}]";
+
 pub(crate) fn package() -> PluginPackage {
+    package_with_rust(&PINNED_TOOLCHAIN.rust)
+}
+
+pub(crate) fn package_with_rust(rust: &str) -> PluginPackage {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
     let wasm = WASM.get_or_init(|| build_probe("create-payment"));
     let manifest_json = canonical(&json!({
@@ -59,7 +67,7 @@ pub(crate) fn package() -> PluginPackage {
         "config":{"mode":{"type":"string","required":false,"max":32},"base":{"type":"base_url","required":false}},
         "attributes":{"buyer.tag":{"type":"token","required":false,"max":32,"privacy":"buyer"}},
         "payment_methods":["card"],"currencies":{"USD":2},"instructions":["redirect"],"offline_operations":["create_payment"],"critical":["offline_operations"],
-        "build":{"builder":"probe/1","sdk":"1.0.0","rust":"1.99.1","wasm_tools":"1.263.0","target":"wasm32-unknown-unknown","source_commit":"a".repeat(40),"source_tree_sha256":"b".repeat(64)}
+        "build":{"builder":PINNED_TOOLCHAIN.builder,"sdk":PINNED_TOOLCHAIN.sdk,"rust":rust,"wasm_tools":PINNED_TOOLCHAIN.wasm_tools,"target":"wasm32-unknown-unknown","source_commit":"a".repeat(40),"source_tree_sha256":"b".repeat(64)}
     }));
     let money = json!({"amount":"73","currency":"USD"});
     let time = "2026-01-01T00:00:00Z";

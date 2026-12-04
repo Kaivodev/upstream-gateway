@@ -108,6 +108,7 @@ fn valid_namespace(name: &str) -> bool {
 
 pub(crate) struct RuntimeSettings {
     pub enabled: plugin_package::Enabled,
+    pub v4_toolchains: plugin_package::ToolchainAllowlist,
     pub development_hosts: BTreeSet<String>,
     pub timing: Timing,
 }
@@ -115,6 +116,7 @@ impl Default for RuntimeSettings {
     fn default() -> Self {
         Self {
             enabled: plugin_package::Enabled::default_for(plugin_package::Registry::host()),
+            v4_toolchains: Default::default(),
             development_hosts: Default::default(),
             timing: Default::default(),
         }
@@ -148,6 +150,8 @@ pub(crate) struct Config {
 pub(crate) struct StartupConfig {
     mode: String,
     enabled_capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    v4_toolchains: Vec<plugin_package::Toolchain>,
     #[serde(default)]
     development_hosts: BTreeSet<String>,
     #[serde(default)]
@@ -299,6 +303,9 @@ impl Config {
                 Some(names) => plugin_package::Enabled::explicit(registry, names, mode.into())?,
                 None => plugin_package::Enabled::default_for(registry),
             },
+            v4_toolchains: plugin_package::ToolchainAllowlist::with_additions(std::mem::take(
+                &mut c.startup.v4_toolchains,
+            ))?,
             development_hosts: std::mem::take(&mut c.startup.development_hosts),
             timing: c.timing,
         };
@@ -624,6 +631,58 @@ mod tests {
         );
         assert!(valid_service("a") && valid_service(&format!("a{}", "_".repeat(63))));
         assert!(valid_namespace("0") && valid_namespace(&"x".repeat(63)));
+    }
+
+    #[test]
+    fn v4_toolchains_validate_additions_in_both_modes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.toml");
+        let production = KUBE
+            .replace("mode = \"development\"", "mode = \"production\"")
+            .replace("allow_private_http = true", "allow_private_http = false")
+            .replace("[kms]", "database_ca_file='db.pem'\n[kms]");
+        let added =
+            "{builder='builder-2/1',sdk='0.1.0-rc.1',rust='1.98.0',wasm_tools='1.263.0+local'}";
+        let entries = (0..17)
+            .map(|n| added.replace("builder-2/1", &format!("builder/{n}")))
+            .collect::<Vec<_>>();
+        for template in [TEMPLATE, &production] {
+            let parse = |entries: &str| {
+                std::fs::write(&path, format!("v4_toolchains=[{entries}]\n{template}")).unwrap();
+                Config::read(&path)
+            };
+            for valid in ["", added, &entries[..16].join(",")] {
+                parse(valid).unwrap();
+            }
+            for (case, invalid) in [
+                ("builder", added.replace("builder-2/1", "builder.2/1")),
+                ("sdk", added.replace("0.1.0-rc.1", "0.1.0-01")),
+                ("rust", added.replace("1.98.0", "01.98.0")),
+                ("wasm_tools", added.replace("1.263.0+local", "1.263.0+")),
+                ("unknown member", added.replace('}', ",unknown=true}")),
+                ("missing member", added.replace("sdk='0.1.0-rc.1',", "")),
+                ("17 entries", entries.join(",")),
+                ("duplicate", format!("{added},{added}")),
+                (
+                    "default",
+                    "{builder='pluginctl/4',sdk='0.1.0',rust='1.99.1',wasm_tools='1.263.0'}".into(),
+                ),
+                (
+                    "multiline",
+                    added.replace("'1.98.0'", "\"1.98.0\\nprivate\""),
+                ),
+                ("oversized", added.replace("1.98.0", &"!".repeat(8192))),
+            ] {
+                let error = parse(&invalid)
+                    .err()
+                    .unwrap_or_else(|| panic!("accepted {case}"));
+                let message = format!("{error:#}");
+                assert!(
+                    message.len() <= 128 && !message.contains(['\n', '\r']),
+                    "{case}"
+                );
+            }
+        }
     }
 
     #[test]

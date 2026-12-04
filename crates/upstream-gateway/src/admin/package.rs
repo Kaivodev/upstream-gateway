@@ -7,6 +7,7 @@ use plugin_package::{Admitted, Enabled, Registry, admit, package_sha256};
 pub(crate) struct Packages {
     pub host: Host,
     pub enabled: Enabled,
+    v4_toolchains: plugin_package::ToolchainAllowlist,
     role: Role,
     mode: Mode,
     options: plugin_host::engine::Options,
@@ -126,6 +127,7 @@ impl Packages {
         Ok(Self {
             host: Host::new(options.clone())?,
             enabled: settings.enabled,
+            v4_toolchains: settings.v4_toolchains,
             role,
             mode,
             options,
@@ -245,6 +247,9 @@ impl Packages {
                 admitted: a,
                 fixtures: samples,
             } => {
+                if !self.v4_toolchains.allows(&a.manifest().build) {
+                    return Err(Status::failed_precondition("toolchain_not_allowed"));
+                }
                 // An unsuccessful replay must not grow the serving host's component cache.
                 let host = Host::new(self.options.clone())
                     .map_err(|_| Status::failed_precondition("host_service"))?;
@@ -384,6 +389,45 @@ fn v4_descriptor(admitted: &Admitted) -> PackageDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::tests::v4::{CAPS, HISTORICAL_RUST, HISTORICAL_TOOLCHAIN_CONFIG, package_with_rust};
+
+    fn packages_with_toolchains(extra: &str) -> Packages {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.toml");
+        let template = include_str!("../../../../config/development.example.toml");
+        let caps = serde_json::to_string(CAPS).unwrap();
+        std::fs::write(
+            &path,
+            format!("{extra}\nenabled_capabilities={caps}\n{template}"),
+        )
+        .unwrap();
+        let (config, mode) = crate::config::Config::read(&path).unwrap();
+        Packages::new(config.role, mode, config.runtime).unwrap()
+    }
+
+    #[test]
+    fn v4_registration_refuses_historical_toolchain() {
+        let packages = packages_with_toolchains("");
+        let wire = package_with_rust(HISTORICAL_RUST);
+        let material = packages.unpack(&wire).unwrap();
+        assert!(matches!(
+            packages.load(&material, &wire).unwrap(),
+            LoadedPackage::V4(_)
+        ));
+        let error = packages.replay(&wire).err().unwrap();
+        assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(error.message(), "toolchain_not_allowed");
+    }
+
+    #[test]
+    fn v4_registration_accepts_configured_toolchain() {
+        let packages = packages_with_toolchains(HISTORICAL_TOOLCHAIN_CONFIG);
+        packages
+            .replay(&package_with_rust(HISTORICAL_RUST))
+            .unwrap();
+        packages.replay(&crate::tests::v4::package()).unwrap();
+    }
 
     fn assert_placeholder_refusals(startup: bool) {
         use crate::tests::v4::package;

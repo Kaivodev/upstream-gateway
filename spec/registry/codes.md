@@ -7,4 +7,4 @@
 | `standard` | `not_found`, `timeout_inferred_close` |
 | `admission` | `manifest_invalid`, `abi_not_frozen`, `capability_undeclared`, `capability_unknown`, `capability_missing`, `capability_not_implemented`, `capability_not_enabled` |
 | `execution` | `input_unsupported`, `route_unsupported`, `state_unavailable` |
-| `package` | `component_export`, `component_import`, `component_invalid`, `component_size`, `component_type`, `host_service`, `package_digest_mismatch`, `plugin_role`, `replay_failed` |
+| `package` | `component_export`, `component_import`, `component_invalid`, `component_size`, `component_type`, `host_service`, `package_digest_mismatch`, `plugin_role`, `replay_failed`, `toolchain_not_allowed` |

@@ -294,7 +294,8 @@ fn package_replay_and_component_rejections_have_registered_codes() {
             "host_service",
             "package_digest_mismatch",
             "plugin_role",
-            "replay_failed"
+            "replay_failed",
+            "toolchain_not_allowed"
         ]
     );
     assert_eq!(

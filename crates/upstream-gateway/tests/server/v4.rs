@@ -81,6 +81,75 @@ fn key() -> String {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL and the v4 probe"]
+async fn historical_v4_toolchain_serves_and_passes_check_but_cannot_register() -> Result<()> {
+    instances(&["trade"], async |rows| {
+        let i = &mut rows[0];
+        configure(i, CAPS, &[])?;
+        let config = std::fs::read_to_string(i.config())?;
+        let addition = fixture::HISTORICAL_TOOLCHAIN_CONFIG;
+        std::fs::write(i.config(), format!("{addition}\n{config}"))?;
+        let pkg = fixture::package_with_rust(fixture::HISTORICAL_RUST);
+        let rpc = i.start().await?;
+        let replay: ReplayPackageResponse = rpc
+            .call(ReplayPackageRequest {
+                package: Some(pkg.clone()),
+            })
+            .await?;
+        i.stop(true).await?;
+        std::fs::write(i.config(), config)?;
+        let approval = ApprovalReference {
+            approval_request_id: uid(),
+            request_digest: vec![7; 32],
+        };
+        i.db.get()
+            .await?
+            .execute(
+                "INSERT INTO packages(digest,code,version,material,approval,binding,ready)
+             VALUES ($1,'offline_probe','1.0.0',$2,$3,$4,true)",
+                &[
+                    &pkg.package_sha256,
+                    &pkg.encode_to_vec(),
+                    &approval.encode_to_vec(),
+                    &vec![0u8; 32],
+                ],
+            )
+            .await?;
+
+        let rpc = i.start().await?;
+        let mut ctx = credentials(&rpc, &pkg, "offline_probe", Some("shared"), &key()).await?;
+        ctx.config_json = plugin_package::json::canonical(
+            &json!({"mode":"transport-offline","base":"https://api.example.com"}),
+        );
+        let reply: CreatePaymentResponse = rpc.call(create(ctx)).await?;
+        assert_eq!(
+            succeeded(reply.execution)?.package_sha256,
+            pkg.package_sha256
+        );
+        assert_eq!(
+            reply.output.unwrap().url.as_deref(),
+            Some("https://api.example.com/pay")
+        );
+        let status = rpc
+            .call::<_, RegisterPackageResponse>(RegisterPackageRequest {
+                idempotency_key: uid(),
+                package: Some(pkg),
+                approved_digests: replay.digests,
+                publication: Some(approval),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(status.code(), Code::FailedPrecondition);
+        assert_eq!(status.message(), "toolchain_not_allowed");
+        let check = i.command(&["check"]).output()?;
+        assert!(check.status.success() && check.stdout.is_empty());
+        i.stop(true).await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and the v4 probe"]
 async fn registered_v4_executes_before_and_after_restart_with_the_same_evidence() -> Result<()> {
     instances(&["trade"], async |rows| {
         let i = &mut rows[0];

@@ -1,5 +1,7 @@
+mod toolchain;
 mod types;
 pub use syntax::{base_url_host, domain as dns_name, media, path_segment};
+pub use toolchain::{PINNED_TOOLCHAIN, Toolchain, ToolchainAllowlist};
 pub use types::*;
 pub(crate) mod syntax;
 use crate::{Registry, json, registry::capability_name};
@@ -356,21 +358,9 @@ impl Manifest {
 
 impl Build {
     fn validate(&self) -> Result<()> {
+        toolchain::validate_toolchain(&self.builder, &self.sdk, &self.rust, &self.wasm_tools)?;
         ensure!(
-            self.builder
-                .split_once('/')
-                .is_some_and(|(n, v)| !n.is_empty()
-                    && n.bytes()
-                        .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || c == b'-')
-                    && !v.is_empty()
-                    && v.bytes().all(|c| c.is_ascii_digit())),
-            "invalid build.builder"
-        );
-        ensure!(
-            [&self.sdk, &self.rust, &self.wasm_tools]
-                .into_iter()
-                .all(|s| valid_version(s))
-                && self.target == "wasm32-unknown-unknown",
+            self.target == "wasm32-unknown-unknown",
             "invalid build toolchain"
         );
         ensure!(

@@ -26,6 +26,7 @@
     "host_service",
     "package_digest_mismatch",
     "plugin_role",
-    "replay_failed"
+    "replay_failed",
+    "toolchain_not_allowed"
   ]
 }

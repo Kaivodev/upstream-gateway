@@ -1,6 +1,8 @@
 # Omit to enable reviewed, implemented non-R2 capabilities plus frozen ABI v3.
 # An explicit list replaces the default. Production requires a review for every v4 capability.
 # enabled_capabilities = ["abi.v3@1", "op.query_payment@1"]
+# Additional v4 toolchains allowed at registration. The gateway always includes its pinned tuple.
+# v4_toolchains = [{ builder = "pluginctl/4", sdk = "0.1.0", rust = "1.98.0", wasm_tools = "1.263.0" }]
 # Development mode can allow these additional configured endpoint authorities.
 # development_hosts = ["localhost:8080"]
 role = "trade"
