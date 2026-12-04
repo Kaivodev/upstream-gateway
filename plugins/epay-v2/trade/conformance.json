@@ -1,0 +1,47 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/pid"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "pid",
+        "occurrence": 0
+      },
+      "class": "payee"
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "reversed",
+      "unknown"
+    ],
+    "evidence": "Payment query status is an integer: 0 is unpaid (pending, also after a close), 1 is paid, 2 with a full cumulative refund is reversed, and a contradictory refund, a payment time on status 0 or another value is unknown. The protocol has no closed status (README, Protocol summary payment query table; protocol/src/lib.rs)."
+  },
+  "callback": {
+    "statuses": [
+      "paid"
+    ],
+    "evidence": "EPay V2 notifies only payments with trade_status=TRADE_SUCCESS; any other trade_status is refused as unsupported_event (README, Protocol summary and Provenance; protocol/src/callback.rs)."
+  },
+  "events": {
+    "per_order": 1,
+    "evidence": "EPay V2 sends only the payment notification (TRADE_SUCCESS); refunds are discovered by query and retries repeat the same notification. The simulator's epay-v2 style refuses callback_out_of_order (README, Protocol summary and Provenance)."
+  }
+}

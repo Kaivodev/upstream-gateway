@@ -1,6 +1,6 @@
 # Recording EPay V2
 
-Trade has 65 recorded fixtures covering 32 named scenarios and 33 setup operations. Verify has 13 recorded queries. Recording requires upstream-sim main at `35594c8` or later for record mode and both identity-control switches.
+Trade has 68 recorded fixtures covering 33 named scenarios and 35 setup operations. Verify has 13 recorded queries. Recording requires upstream-sim main at `35594c8` or later for record mode and both identity-control switches.
 
 ## Account and wire format
 
@@ -100,15 +100,17 @@ The override action is `PUT /__test/scenarios/epay2-demo/<wire-order-id>`. PUT r
 | Trade | `query_refund/after_create_signature_error` | completed (succeeded, refund-id binding) | Replace the override on `test-epay-cr-signature-error` with `{}`. Query the existing refund `test-refund-cr-signature-error`. |
 | Both | `query_payment/missing_order_id` | unknown / upstream_unknown (invalid_response) | Pay a new order, then set `content_query_missing_order_id=true`. Both roles query that order and receive a signed response without `out_trade_no`. |
 | Trade | `verify_callback/closed_with_paid_at` | rejected / callback_invalid (unsupported_event) | Set `content_callback_closed_with_paid_time=true` and `callback_disabled=false` before payment. Wait for the signed `TRADE_CLOSED` GET with `endtime`, route by `out_trade_no` and verify against the same order. |
+| Trade | `query_refund/after_unknown_create` | completed (succeeded, refund-id binding) | On a paid order, set `refund_result=success` and `api_fault=disconnect`. After the unknown refund create, PUT `{}` and query the same order and refund ID. |
 
 ## Recorded setup operations
 
-Trade also records the successful operations that prepare or route a delivery for a later assertion. The recorder names them `<operation>/driver_<scenario-index>_<action-index>`, with zero-based indices into `trade.json`.
+Trade also records the driver operations that set up a later assertion. The recorder names them `<operation>/driver_<scenario-index>_<action-index>`, with zero-based indices into `trade.json`.
 
 | Operation | Driver suffixes | Recorded category | Active order override |
 | --- | --- | --- | --- |
-| `create_payment` | `4_2`, `5_2`, `6_2`, `7_2`, `8_2`, `9_2`, `10_2`, `11_2`, `12_2`, `13_2`, `14_2`, `15_2`, `16_2`, `18_2`, `19_2`, `20_2`, `25_2`, `26_2`, `30_2` | completed | `{"callback_disabled":true,"pay_instruction":"qrcode"}` |
+| `create_payment` | `4_2`, `5_2`, `6_2`, `7_2`, `8_2`, `9_2`, `10_2`, `11_2`, `12_2`, `13_2`, `14_2`, `15_2`, `16_2`, `18_2`, `19_2`, `20_2`, `25_2`, `26_2`, `30_2`, `32_2` | completed | `{"callback_disabled":true,"pay_instruction":"qrcode"}` |
 | `create_refund` | `16_5`, `18_5`, `19_5`, `20_5` | completed | `{"refund_result":"success"}` |
+| `create_refund` | `32_5` | unknown / transport_response | `{"api_fault":"disconnect","refund_result":"success"}` |
 | `create_payment` | `21_2`, `23_2` | completed | `{"callback_disabled":false,"pay_instruction":"qrcode"}` |
 | `create_payment` | `22_2` | completed | `{"callback_disabled":false,"content_missing_order_id":true,"pay_instruction":"qrcode"}` |
 | `route_callback` | `23_5` | completed | `{"callback_disabled":false,"pay_instruction":"qrcode"}` |

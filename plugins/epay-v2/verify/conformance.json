@@ -1,5 +1,18 @@
 {
   "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/pid"
+      },
+      "class": "payee"
+    }
+  ],
   "routes": [
     {
       "endpoint": "api",
@@ -29,5 +42,14 @@
       "scope": "unknown",
       "evidence": "Signs the two query endpoints for the configured PID. The simulator registers it as a separate query key. The production read-only arrangement needs approval (README, Known gaps)."
     }
-  ]
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "reversed",
+      "unknown"
+    ],
+    "evidence": "Payment query status is an integer: 0 is unpaid (pending, also after a close), 1 is paid, 2 with a full cumulative refund is reversed, and a contradictory refund, a payment time on status 0 or another value is unknown. The protocol has no closed status (README, Protocol summary payment query table; protocol/src/lib.rs)."
+  }
 }

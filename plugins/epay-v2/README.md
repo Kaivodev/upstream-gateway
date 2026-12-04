@@ -131,7 +131,7 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 
 ## Required scenarios
 
-Trade has 65 recorded fixtures covering 32 named scenarios and 33 setup operations. Verify has 13 recorded queries. Each scenario override is a whole-object PUT to `/__test/scenarios/epay2-demo/<wire-order-id>`. The identity mapping uses the synthetic order ID verbatim. “Both” applies separately to trade and verify. See the recording instructions for the frozen clock, order setup and reproduction commands. [Recording instructions](record/README.md)
+Trade has 68 recorded fixtures covering 33 named scenarios and 35 setup operations. Verify has 13 recorded queries. Each scenario override is a whole-object PUT to `/__test/scenarios/epay2-demo/<wire-order-id>`. The identity mapping uses the synthetic order ID verbatim. “Both” applies separately to trade and verify. See the recording instructions for the frozen clock, order setup and reproduction commands. [Recording instructions](record/README.md)
 
 | Role | Scenario | Recorded category / code (diagnostic) | Simulator switch or action |
 | --- | --- | --- | --- |
@@ -167,6 +167,7 @@ Trade has 65 recorded fixtures covering 32 named scenarios and 33 setup operatio
 | Trade | `query_refund/after_create_signature_error` | completed (succeeded, refund-id binding) | Replace the override on `test-epay-cr-signature-error` with `{}`. Query the existing refund `test-refund-cr-signature-error`. |
 | Both | `query_payment/missing_order_id` | unknown / upstream_unknown (invalid_response) | Pay a new order, then set `content_query_missing_order_id=true`. Both roles query that order and receive a signed response without `out_trade_no`. |
 | Trade | `verify_callback/closed_with_paid_at` | rejected / callback_invalid (unsupported_event) | Set `content_callback_closed_with_paid_time=true` and `callback_disabled=false` before payment. Wait for the signed `TRADE_CLOSED` GET with `endtime`, route by `out_trade_no` and verify against the same order. |
+| Trade | `query_refund/after_unknown_create` | completed (succeeded, refund-id binding) | On a paid order, set `refund_result=success` and `api_fault=disconnect`. After the unknown refund create, PUT `{}` and query the same order and refund ID. |
 
 | Other protocol cases | Simulator control or input variation | Observation |
 | --- | --- | --- |
@@ -190,11 +191,11 @@ Both query roles refuse a signed response with the wrong PID (`identity_mismatch
 
 Trade routes both signed notifications to their orders. Verification rejects the wrong PID with `identity_mismatch`. It rejects a `TRADE_CLOSED` notification that retains `endtime` with `unsupported_event`. For `verify_callback/missing_order_id`, content routing refuses the notification at `route_callback/malformed`, so conformance treats verification as not applicable.
 
-EPay V2 has one payment event per order, which a later sidecar revision will declare as `events.per_order: 1`. The `query_refund/after_create_timeout` and `query_refund/after_create_signature_error` scenarios supply the follow-up queries for `unknown_dispatch_queries`.
+Both sidecars declare `pid` as the payee of the query response, and trade also of the notification query string. The trade sidecar declares `events.per_order: 1`, because EPay V2 sends one payment notification per order, and the payment statuses each message class can express: queries report pending, paid, reversed or unknown, and notifications only paid. The `query_refund/after_unknown_create` scenario supplies the in-sequence follow-up query for `unknown_dispatch_queries`. The refund create loses its response, and the query observes the same refund as succeeded.
 
 Recipe v1 generates the buyer-private values `clientip=127.0.0.2` and `device=alipay`. Under the updated conformance rules, an attribute probe that stops at a changed create request counts as a partial measurement.
 
-The verification sidecar declares both query routes and credential authority, including the unknown production scope of the query signing key. [Verification declarations](verify/conformance.json)
+The verification sidecar declares both query routes, the query statuses and credential authority, including the unknown production scope of the query signing key. [Trade declarations](trade/conformance.json) · [Verification declarations](verify/conformance.json)
 
 ## Known gaps
 
