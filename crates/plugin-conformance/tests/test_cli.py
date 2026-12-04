@@ -266,6 +266,11 @@ class Commands(unittest.TestCase):
 
     def refund_package(self, shape):
         pkg = shutil.copytree(self.root / "sim", self.dir / "refunds")
+        # The family may record its own refused second refund. Remove it so that each test
+        # supplies exactly the refund-limit evidence it asserts about, whatever plugins/ holds.
+        for path in (pkg / "fixtures").glob("*.json"):
+            if json.loads(path.read_bytes())["expected"].get("code") == "refund_already_exists":
+                path.unlink()
         (pkg / "conformance.json").write_bytes(canonical({"schema": SCHEMA, "refunds": shape}))
         return pkg
 

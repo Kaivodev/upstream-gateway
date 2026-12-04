@@ -73,6 +73,13 @@ jobs:
         env:
           ALLOW_PENDING_B2: '1' # Remove when B2 lands.
           CARGO_NET_OFFLINE: 'true'
+      # Linux runs these through make check, which macOS skips.
+      - name: Test the conformance tooling
+        if: runner.os == 'macOS'
+        run: |
+          python3 -B crates/plugin-conformance/tests/test_gate.py
+          python3 -B crates/plugin-conformance/tests/test_schemas.py
+          nice -n 10 python3 -B crates/plugin-conformance/tests/test_cli.py
       - name: Exercise the recorder under Seatbelt
         if: runner.os == 'macOS'
         env:
