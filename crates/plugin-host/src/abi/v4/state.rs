@@ -114,7 +114,7 @@ impl State {
                         let result = self.env.secret(name, &self.cancel);
                         self.active()?;
                         let value = result.map_err(|_| "credential_unavailable")?;
-                        if !shared_length(value.len()) {
+                        if !valid_shared(&value) {
                             return Err("credential_unavailable");
                         }
                         self.scan.add(&value);
@@ -331,8 +331,17 @@ impl State {
     }
 }
 
-fn shared_length(len: usize) -> bool {
-    (16..=16384).contains(&len)
+fn valid_shared(value: &[u8]) -> bool {
+    use rsa::{
+        pkcs1::{RsaPrivateKeyRef, RsaPublicKeyRef},
+        pkcs8::{PrivateKeyInfoRef, SubjectPublicKeyInfoRef},
+    };
+    (16..=16384).contains(&value.len())
+        && memchr::memmem::find(value, b"-----BEGIN ").is_none()
+        && PrivateKeyInfoRef::try_from(value).is_err()
+        && RsaPrivateKeyRef::try_from(value).is_err()
+        && RsaPublicKeyRef::try_from(value).is_err()
+        && SubjectPublicKeyInfoRef::try_from(value).is_err()
 }
 
 fn private_key_valid(key: &PrivateKey) -> bool {
@@ -342,7 +351,7 @@ fn private_key_valid(key: &PrivateKey) -> bool {
 /// Check a declared credential before the gateway seals its immutable version.
 pub fn valid_credential(kind: &str, value: &str) -> bool {
     match kind {
-        "shared" => shared_length(value.len()),
+        "shared" => valid_shared(value.as_bytes()),
         "rsa-private" => PrivateKey::from_pkcs8_pem(value).is_ok_and(|key| private_key_valid(&key)),
         "rsa-public" => public_keys(value, false).is_ok(),
         "rsa-public-set" => public_keys(value, true).is_ok(),

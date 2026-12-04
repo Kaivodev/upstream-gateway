@@ -574,10 +574,14 @@ mod tests {
         };
         assert!(binding("rsa-private", &private).is_ok());
         assert!(binding("rsa-public-set", std::str::from_utf8(&set).unwrap()).is_ok());
-        assert_ne!(
-            binding("rsa-public", &public).unwrap(),
-            binding("shared", &public).unwrap()
-        );
+        // Key material is never a shared secret (S11 F3).
+        assert!(binding("rsa-public", &public).is_ok());
+        for pem in [&public, &private] {
+            assert_eq!(
+                binding("shared", pem).unwrap_err().code(),
+                tonic::Code::InvalidArgument
+            );
+        }
         assert_eq!(
             binding("shared", "short").unwrap_err().code(),
             tonic::Code::InvalidArgument

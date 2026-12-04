@@ -368,6 +368,72 @@ fn wire_bytes_and_journal_templates() {
 }
 
 #[test]
+fn key_material_is_refused_before_shared_query_dispatch() {
+    use crate::abi::v4::valid_credential;
+    use rsa::{
+        pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey},
+        pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding},
+    };
+
+    let private = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048).unwrap();
+    let public = private.to_public_key();
+    let private_pem = private.to_pkcs8_pem(LineEnding::LF).unwrap();
+    let public_pem = public.to_public_key_pem(LineEnding::LF).unwrap();
+    for (name, key) in [
+        ("private PEM", private_pem.as_bytes()),
+        ("public PEM", public_pem.as_bytes()),
+        ("embedded armour", b"prefix\n-----BEGIN TEST-----"),
+        ("PKCS#8", private.to_pkcs8_der().unwrap().as_bytes()),
+        ("SPKI", public.to_public_key_der().unwrap().as_bytes()),
+        ("PKCS#1 private", private.to_pkcs1_der().unwrap().as_bytes()),
+        ("PKCS#1 public", public.to_pkcs1_der().unwrap().as_bytes()),
+    ] {
+        let mut f = Fixture {
+            key: key.to_vec(),
+            ..Default::default()
+        };
+        f.set("target", "/?q={{secret:key}}");
+        let (f, out) = run(f, query());
+        assert_eq!(
+            error(&out),
+            Some(Error::NotSent("credential_unavailable")),
+            "{name}"
+        );
+        assert_eq!(out.requests, 0, "{name}");
+        assert!(f.wire.lock().unwrap().is_empty(), "{name}");
+        if let Ok(text) = std::str::from_utf8(key) {
+            assert!(!valid_credential("shared", text), "{name}");
+        }
+    }
+}
+
+#[test]
+fn ordinary_shared_values_can_still_be_dispatched() {
+    let mut random = [0; 32];
+    getrandom::fill(&mut random).unwrap();
+    let mut sequence_prefix = random;
+    sequence_prefix[..2].copy_from_slice(&[0x30, 0xff]);
+    for key in [
+        random.as_slice(),
+        sequence_prefix.as_slice(),
+        crate::package::hex(&random).as_bytes(),
+        BASE64_STANDARD.encode(random).as_bytes(),
+    ] {
+        if let Ok(text) = std::str::from_utf8(key) {
+            assert!(crate::abi::v4::valid_credential("shared", text));
+        }
+        let mut f = Fixture {
+            key: key.to_vec(),
+            ..Default::default()
+        };
+        f.set("target", "/?q={{secret:key}}");
+        let (f, out) = run(f, query());
+        assert_eq!(out.requests, 1);
+        assert_eq!(f.wire.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn dispatch_outcomes() {
     for (stage, code, sent, receipt) in [
         ("no transport", "transport_unavailable", false, false),
@@ -869,6 +935,7 @@ fn transformed_response_identity_preserves_wire_bytes() {
         );
     }
 }
+
 
 #[test]
 fn rejected_requests_never_write_and_operation_wide_limits_hold() {
