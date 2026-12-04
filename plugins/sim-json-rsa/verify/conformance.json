@@ -1,0 +1,28 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/rsa-demo/query",
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/rsa-demo/refund-query",
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "query_private_key",
+      "scope": "read_only",
+      "evidence": "Simulator convention: requests signed with the json-rsa query key verify only against query_public_key_pem, which the simulator accepts for payment and refund queries (upstream-sim README, credential table)."
+    }
+  ]
+}

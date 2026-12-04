@@ -140,12 +140,14 @@ The recipes drive a loopback upstream-sim in its test environment with record mo
 | `create_refund` | `timeout` | Restored order, `api_fault=disconnect` | unknown `transport_response` |
 | `create_refund` | `signature_error` | Restored order, `reject_request_signature` | rejected `invalid_signature` |
 | `create_refund` | `failed` (additional) | Restored order, `refund_result=failed` | completed: failed refund |
+| `create_refund` | `already_exists` (additional) | Restored paid order, a full refund, then a second refund ID | rejected `refund_already_exists` |
 | `query_refund` (both roles) | `success` | Trade: the refund above. Verify: restored refund | completed: succeeded |
 | `query_refund` (both roles) | `rejected` | Unknown refund | rejected `upstream_not_found` |
 | `query_refund` (both roles) | `timeout` | Restored refund, `api_fault=disconnect` | unknown `transport_response` |
 | `query_refund` (both roles) | `signature_error` | Restored refund, `reject_request_signature` | rejected `invalid_signature` |
 | `query_refund` (both roles) | `amount_mismatch` | Refund of 100 fen queried as 50 | unknown `amount_mismatch` (host) |
 | `query_refund` (both roles) | `failed` (additional) | Trade: the failed refund above. Verify: restored failed refund | completed: failed refund |
+| `query_refund` | `after_unknown_create` (additional) | Restored paid order, refund create with `api_fault=disconnect`, switch cleared, same refund queried | completed: succeeded |
 | `route_callback` | `success` | Cashier payment notification | completed: one order subject |
 | `route_callback` | `malformed` | `content_missing_order_id` | not_sent `plugin_error` (`route_json`) |
 | `verify_callback` | `success` | Cashier payment notification | completed: paid event, ack `success` |
@@ -153,10 +155,15 @@ The recipes drive a loopback upstream-sim in its test environment with record mo
 | `verify_callback` | `payee_mismatch` (additional) | `content_payee_mismatch`, correctly signed | rejected `callback_invalid` (`callback_identity`) |
 | `verify_callback` | `closed_with_paid_time` (additional) | `content_closed_with_paid_time`, correctly signed | rejected `callback_invalid` (`callback_status`) |
 | `verify_callback` | `amount_mismatch` (additional) | `callback_amount=99` | not_sent `amount_mismatch` (host) |
+| `verify_callback` | `out_of_order` (additional) | `callback_out_of_order`: after the paid event the simulator sends a stale pending event with sequence 1 | completed twice: the paid event, then the pending event |
 
-The recorder treats its own read deadline as a failure, not as a timeout fixture, so every timeout is a dispatched request whose connection the simulator closes without a response (`api_fault=disconnect`). The trade set has 30 scenarios and 44 fixture files; 14 are driver steps (`*_driver_*`) such as the create before a close or a notification. The verification set has 11 scenarios. The three `verify_callback` controls with correct signatures and wrong content check that the plugin keeps checking content after a valid signature (S4b conformance).
+The recorder treats its own read deadline as a failure, not as a timeout fixture, so every timeout is a dispatched request whose connection the simulator closes without a response (`api_fault=disconnect`). The trade set has 33 scenarios and 53 fixture files; 20 are driver steps (`*_driver_*`) such as the create before a close or a notification. The verification set has 11 scenarios. The three `verify_callback` controls with correct signatures and wrong content check that the plugin keeps checking content after a valid signature (S4b conformance).
 
-Not recorded: duplicate and out-of-order notifications (`callback_copies`, `callback_out_of_order`), delayed notifications, payment after closing (`late_payment`), status sequences (`query_sequence`) and long unknown results (`query_unknown`, `refund_result=unknown`). The simulator has these switches; the protocol tests cover the plugin side.
+The three scenarios `create_refund/already_exists`, `query_refund/after_unknown_create` and `verify_callback/out_of_order` supply S4b conformance evidence. `trade/conformance.json` declares full refunds only, at most one per order (`{"refunds":{"partial":false,"per_order":1}}`), as the simulator enforces with `full_refund_required` and `refund_already_exists`. `pluginctl conformance` therefore asks for the two refusals (`create_refund/rejected` and `create_refund/already_exists`) instead of a partial-refund chain.
+
+The verification sidecar declares both signed query routes and the read-only authority of the query key. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
+
+Not recorded: duplicate notifications (`callback_copies`), delayed notifications, payment after closing (`late_payment`), status sequences (`query_sequence`) and long unknown results (`query_unknown`, `refund_result=unknown`). The simulator has these switches; the protocol tests cover the plugin side.
 
 ## Differences from v3
 
