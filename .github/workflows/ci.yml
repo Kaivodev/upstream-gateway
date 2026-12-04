@@ -26,11 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            triple: x86_64-unknown-linux-gnu
-          - os: macos-15
-            triple: aarch64-apple-darwin
+        # Pushes to main build on both hosts; other branches and pull requests on Linux only.
+        include: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '[{"os":"ubuntu-latest","triple":"x86_64-unknown-linux-gnu"},{"os":"macos-15","triple":"aarch64-apple-darwin"}]' || '[{"os":"ubuntu-latest","triple":"x86_64-unknown-linux-gnu"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -110,6 +107,8 @@ jobs:
         run: make stress
 
   compare-build-hosts:
+    # Needs the macOS measurements, which only pushes to main produce.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build-and-test
     runs-on: ubuntu-latest
     steps:

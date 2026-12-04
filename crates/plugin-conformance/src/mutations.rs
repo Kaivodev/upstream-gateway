@@ -2,7 +2,9 @@
 //! completed fixture, judged on the plugin's actual outcome. Altered signed bytes are never
 //! re-signed: refusing them is the plugin's job. Replay judgement itself is untouched.
 use crate::{
-    declarations::{Declarations, MessageFacts},
+    declarations::{
+        CallbackPart, Declarations, Field, FieldClass, Message, MessageFacts, Selector,
+    },
     is_fault,
     probes::{Case, Observation, Run},
     report::{Label, Mutation, MutationCase, Report, Status},
@@ -69,6 +71,14 @@ pub enum Expect {
     RefuseOrIdentical,
     /// Refuse, or complete with a weaker binding than the baseline's.
     RefuseOrDowngrade,
+    /// A declared native status was removed: refuse, or complete with every payment `unknown`.
+    RefuseOrUnknown,
+    /// A declared paid time was removed: refuse, or complete with the baseline outcome minus
+    /// `paid_at`, or the identical outcome.
+    RefuseOrPaidAtDropped,
+    /// A declared native status or paid time was changed. Not run: the changed value
+    /// legitimately changes the result, and the `closed_with_paid_at` control covers it.
+    Declared,
 }
 
 pub(crate) struct Variant {
@@ -181,7 +191,12 @@ pub(crate) fn targets(
 }
 
 /// Every variant for one completed fixture, in a deterministic order.
-pub(crate) fn variants(case: &Case, t: &Targets) -> Vec<Variant> {
+/// `declared` lists the sidecar's field classes of this fixture: place, path and class.
+pub(crate) fn variants(
+    case: &Case,
+    t: &Targets,
+    declared: &[(Place, String, FieldClass)],
+) -> Vec<Variant> {
     let mut out = vec![];
     let mut status_variants = vec![];
     for place in places(&case.sample) {
@@ -337,11 +352,20 @@ pub(crate) fn variants(case: &Case, t: &Targets) -> Vec<Variant> {
             let carried = Some(field.decoded.clone());
             let path = format!("{whole}{}", field.path);
             let changed = changed_value(&value, field.json);
+            let class = declared
+                .iter()
+                .find(|(p, declared_path, _)| *p == place && *declared_path == field.path)
+                .map(|(_, _, class)| *class);
+            let (removed, edited) = match class {
+                Some(FieldClass::NativeStatus) => (Expect::RefuseOrUnknown, Expect::Declared),
+                Some(FieldClass::PaidTime) => (Expect::RefuseOrPaidAtDropped, Expect::Declared),
+                _ => (Expect::RefuseOrIdentical, Expect::RefuseOrIdentical),
+            };
             push(
                 Check::Mutations,
                 "field_removed",
                 path.clone(),
-                Expect::RefuseOrIdentical,
+                removed,
                 repair(wire::splice(&bytes, &field.whole, b""), field.json),
                 carried.clone(),
             );
@@ -349,7 +373,7 @@ pub(crate) fn variants(case: &Case, t: &Targets) -> Vec<Variant> {
                 Check::Mutations,
                 "field_changed",
                 path.clone(),
-                Expect::RefuseOrIdentical,
+                edited,
                 wire::splice(&bytes, &field.value, changed.as_bytes()),
                 carried.clone(),
             );
@@ -556,7 +580,7 @@ fn repair(bytes: Vec<u8>, json: bool) -> Vec<u8> {
     out
 }
 
-struct Field {
+struct OtherField {
     path: String,
     whole: std::ops::Range<usize>,
     value: std::ops::Range<usize>,
@@ -583,7 +607,7 @@ fn protected(value: &str, t: &Targets) -> bool {
         .chain(t.identities.iter().map(|(_, v)| v.clone()))
         .any(|v| v == value)
 }
-fn other_fields(bytes: &[u8], markers: &[std::ops::Range<usize>], t: &Targets) -> Vec<Field> {
+fn other_fields(bytes: &[u8], markers: &[std::ops::Range<usize>], t: &Targets) -> Vec<OtherField> {
     let mut out = vec![];
     if let Some(members) = wire::json_members(bytes) {
         for m in members {
@@ -603,7 +627,7 @@ fn other_fields(bytes: &[u8], markers: &[std::ops::Range<usize>], t: &Targets) -
             if protected(&decoded, t) {
                 continue;
             }
-            out.push(Field {
+            out.push(OtherField {
                 path: m.path,
                 whole: m.member,
                 value: m.value,
@@ -620,7 +644,7 @@ fn other_fields(bytes: &[u8], markers: &[std::ops::Range<usize>], t: &Targets) -
             if protected(&decoded, t) {
                 continue;
             }
-            out.push(Field {
+            out.push(OtherField {
                 path: format!("/{}", p.name),
                 whole: p.pair,
                 value: p.value,
@@ -729,6 +753,39 @@ fn refusal_label(v: &Variant, a: &Value) -> Label {
         Label::GuestRefusal
     }
 }
+/// The payment objects of a result: the payment, and each event's payment.
+fn payment_objects(result: &Value) -> Vec<&Value> {
+    std::iter::once(&result["payment"])
+        .chain(
+            result["events"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|e| &e["body"]["payment"]),
+        )
+        .filter(|p| p.is_object())
+        .collect()
+}
+fn payment_objects_mut(result: &mut Value) -> Vec<&mut Value> {
+    let mut out = vec![];
+    let Some(map) = result.as_object_mut() else {
+        return out;
+    };
+    for (key, value) in map.iter_mut() {
+        match key.as_str() {
+            "payment" if value.is_object() => out.push(value),
+            "events" => {
+                for e in value.as_array_mut().into_iter().flatten() {
+                    if let Some(p) = e.pointer_mut("/body/payment").filter(|p| p.is_object()) {
+                        out.push(p);
+                    }
+                }
+            }
+            _ => (),
+        }
+    }
+    out
+}
 /// Every scalar value of a result, numbers spelled as in JSON. Keys are not values.
 fn result_values(v: &Value, out: &mut Vec<String>) {
     match v {
@@ -825,6 +882,56 @@ pub(crate) fn judge(
                 }
             }
         }
+        Expect::RefuseOrUnknown => {
+            let payments = payment_objects(&a["result"]);
+            if !payments.is_empty() && payments.iter().all(|p| p["status"] == "unknown") {
+                Mutation::Passed {
+                    field,
+                    label: Label::StatusUnknown,
+                }
+            } else {
+                Mutation::Failed {
+                    field,
+                    reason: format!(
+                        "{} of a declared native status completed with a definite status",
+                        v.operator
+                    ),
+                    label: None,
+                }
+            }
+        }
+        Expect::RefuseOrPaidAtDropped if a == baseline => Mutation::Passed {
+            field,
+            label: Label::UnchangedOutput,
+        },
+        Expect::RefuseOrPaidAtDropped => {
+            let mut without = baseline.clone();
+            let mut dropped = false;
+            for p in payment_objects_mut(&mut without["result"]) {
+                if let Some(map) = p.as_object_mut() {
+                    dropped |= map.remove("paid_at").is_some();
+                }
+            }
+            if dropped && *a == without {
+                Mutation::Passed {
+                    field,
+                    label: Label::PaidAtDropped,
+                }
+            } else {
+                Mutation::Failed {
+                    field,
+                    reason: format!(
+                        "{} of a declared paid time changed more than paid_at",
+                        v.operator
+                    ),
+                    label: None,
+                }
+            }
+        }
+        Expect::Declared => Mutation::NotApplicable {
+            field,
+            reason: "declared native status or paid time".into(),
+        },
         Expect::RefuseOrDowngrade => {
             let strong = ["order-id", "refund-id"];
             let before = bindings(baseline);
@@ -876,10 +983,14 @@ pub(crate) fn check(
     let recipe = report.recipe.clone();
     let targets = |case: &Case| targets(manifest, replay, case, recipe.as_ref());
     let has_credentials = !manifest.credentials.is_empty();
+    let content_routed = manifest
+        .callback
+        .as_ref()
+        .is_some_and(|c| c.routing == "content");
     catalogue(
         report,
         &manifest.operations,
-        has_credentials,
+        (has_credentials, content_routed),
         cases,
         run,
         &targets,
@@ -890,13 +1001,19 @@ pub(crate) fn check(
 fn catalogue(
     report: &mut Report,
     operations: &[String],
-    has_credentials: bool,
+    (has_credentials, content_routed): (bool, bool),
     cases: &[Case],
     run: &mut Run,
     targets: &dyn Fn(&Case) -> Targets,
 ) -> Result<()> {
     let mut verdicts: Vec<(Check, MutationCase)> = vec![];
     let mut seen = BTreeSet::new();
+    let fields: Vec<Field> = report
+        .declarations
+        .as_ref()
+        .map(|d| d.fields.clone())
+        .unwrap_or_default();
+    let identities = recipe_identities(report.recipe.as_ref());
     for case in cases.iter().filter(|c| c.actual["category"] == "completed") {
         let base = match run(&case.sample) {
             Ok(o) if o.matched && o.actual == case.actual => o,
@@ -919,12 +1036,22 @@ fn catalogue(
             }
         };
         let t = targets(case);
-        for v in variants(case, &t) {
+        let declared: Vec<(Place, String, FieldClass)> = fields
+            .iter()
+            .filter(|f| f.fixture == case.name())
+            .filter_map(|f| declared_path(f).map(|(place, path)| (place, path, f.class)))
+            .collect();
+        for v in variants(case, &t, &declared) {
             let key = (case.path.clone(), canonical(&v.sample));
             let verdict = if v.unchanged {
                 Mutation::NoEffect {
                     field: v.field.clone(),
                     reason: "the edit left the message unchanged".into(),
+                }
+            } else if v.expect == Expect::Declared {
+                Mutation::NotApplicable {
+                    field: v.field.clone(),
+                    reason: "a declared native status or paid time legitimately changes the result; the closed_with_paid_at control covers its meaning".into(),
                 }
             } else if !seen.insert(key) {
                 continue;
@@ -955,7 +1082,44 @@ fn catalogue(
             ));
         }
     }
-    let identities = recipe_identities(report.recipe.as_ref());
+    // A declared field must exist in its recorded fixture, and a payee must be a recipe
+    // public identity: a declaration selects a field, it cannot waive a judgement.
+    for (i, f) in fields.iter().enumerate() {
+        let check = match f.class {
+            FieldClass::NativeStatus | FieldClass::PaidTime => Check::Mutations,
+            FieldClass::Payee => Check::IdentityBinding,
+            _ => continue,
+        };
+        let value = cases
+            .iter()
+            .find(|c| c.name() == f.fixture)
+            .and_then(|c| field_value(c, f));
+        let reason = match &value {
+            None => Some(format!(
+                "the declared field is not in the recorded fixture {}",
+                f.fixture
+            )),
+            Some(v) if f.class == FieldClass::Payee && !identities.contains(v) => Some(format!(
+                "the declared payee {v} in {} is no recipe public identity",
+                f.fixture
+            )),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            verdicts.push((
+                check,
+                MutationCase {
+                    fixture: f.fixture.clone(),
+                    operator: format!("declared_field:{}", class_name(f.class)),
+                    verdict: Mutation::Failed {
+                        field: format!("/fields/{i}"),
+                        reason,
+                        label: None,
+                    },
+                },
+            ));
+        }
+    }
     let wire_order = |c: &Case| targets(c).order;
     let controls = semantic_controls(
         &Inputs {
@@ -964,6 +1128,8 @@ fn catalogue(
             identities: &identities,
             has_credentials,
             wire_order: &wire_order,
+            fields: &fields,
+            content_routed,
         },
         cases,
         &verdicts,
@@ -1043,6 +1209,224 @@ struct Inputs<'a> {
     has_credentials: bool,
     /// A fixture's order number as the host maps it onto the wire.
     wire_order: &'a dyn Fn(&Case) -> Option<String>,
+    /// The sidecar's field declarations.
+    fields: &'a [Field],
+    /// Whether the manifest routes callbacks by their content.
+    content_routed: bool,
+}
+/// The fields of a route_callback fixture's callback, with their decoded values.
+fn route_fields(c: &Case) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for key in ["body", "raw_query"] {
+        let Some(b) = c.sample["input"][key]
+            .as_str()
+            .and_then(|s| BASE64_STANDARD.decode(s).ok())
+            .filter(|b| !b.is_empty())
+        else {
+            continue;
+        };
+        if let Some(members) = wire::json_members(&b) {
+            for m in members {
+                let value = serde_json::from_slice::<Value>(&b[m.value.clone()])
+                    .map(|v| {
+                        v.as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| v.to_string())
+                    })
+                    .unwrap_or_default();
+                out.push((m.path, value));
+            }
+        } else if let Some(pairs) = wire::form_pairs(&b) {
+            for p in pairs {
+                out.push((p.name, decoded_form(&b[p.value.clone()])));
+            }
+        }
+    }
+    out
+}
+/// Content routing refuses a callback without its order number before the gateway asks the
+/// plugin to verify it, so `verify_callback/missing_order_id` cannot be recorded. Evidence: a
+/// completed route fixture carries its routed wire id in one field, and a route fixture
+/// refused at routing has exactly the same fields without that one.
+fn routing_refuses_missing_order(cases: &[Case]) -> Option<String> {
+    let routes = || cases.iter().filter(|c| c.operation() == "route_callback");
+    for routed in routes().filter(|c| c.actual["category"] == "completed") {
+        let fields = route_fields(routed);
+        let subjects = routed.actual["result"]["subjects"].as_array();
+        for wire_id in subjects
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["wire_id"].as_str())
+        {
+            let Some((order_field, _)) = fields.iter().find(|(_, v)| v == wire_id) else {
+                continue;
+            };
+            let without: BTreeSet<&str> = fields
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .filter(|n| n != order_field)
+                .collect();
+            let refused = routes()
+                .filter(|c| c.actual["category"] != "completed")
+                .find(|c| {
+                    let f = route_fields(c);
+                    !f.is_empty()
+                        && f.iter().map(|(n, _)| n.as_str()).collect::<BTreeSet<_>>() == without
+                });
+            if let Some(r) = refused {
+                return Some(format!(
+                    "content routing refuses a callback without {order_field}: {} lacks only that field of {} and stopped at routing with {}, so the plugin is never asked to verify it",
+                    r.path,
+                    routed.path,
+                    r.actual["code"].as_str().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    None
+}
+fn class_name(class: FieldClass) -> &'static str {
+    match class {
+        FieldClass::Payee => "payee",
+        FieldClass::NativeStatus => "native_status",
+        FieldClass::PaidTime => "paid_time",
+        FieldClass::Identity => "identity",
+        FieldClass::OrderId => "order_id",
+        FieldClass::RefundId => "refund_id",
+        FieldClass::Amount => "amount",
+        FieldClass::Signature => "signature",
+        FieldClass::Binding => "binding",
+        FieldClass::Other => "other",
+    }
+}
+/// Where a declared field sits for the field operators: an unsealed response or callback
+/// body or query, and the member path or pair name the operators use.
+fn declared_path(f: &Field) -> Option<(Place, String)> {
+    let place = match &f.message {
+        Message::Response {
+            exchange,
+            sealed: false,
+        } => Place::Response(usize::from(*exchange)),
+        Message::Callback {
+            callback: CallbackPart::Body,
+            sealed: false,
+        } => Place::CallbackBody,
+        Message::Callback {
+            callback: CallbackPart::Query,
+            sealed: false,
+        } => Place::CallbackQuery,
+        _ => return None,
+    };
+    let path = match &f.selector {
+        Selector::Json { pointer } => pointer.clone(),
+        Selector::Form {
+            name,
+            pointer: None,
+            ..
+        }
+        | Selector::Query {
+            name,
+            pointer: None,
+            ..
+        } => format!("/{name}"),
+        _ => return None,
+    };
+    Some((place, path))
+}
+/// The name a declared field has in a message's field set (see `class_shapes`).
+fn shape_name(f: &Field) -> Option<String> {
+    match &f.selector {
+        Selector::Json { pointer } => Some(pointer.clone()),
+        Selector::Form {
+            name,
+            pointer: None,
+            ..
+        }
+        | Selector::Query {
+            name,
+            pointer: None,
+            ..
+        } => Some(name.clone()),
+        _ => None,
+    }
+}
+fn scalar(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(_) | Value::Bool(_) => Some(v.to_string()),
+        _ => None,
+    }
+}
+/// The decoded value of a declared field in a fixture, if the field is there.
+fn field_value(c: &Case, f: &Field) -> Option<String> {
+    let (place, sealed, headers) = match &f.message {
+        Message::Response { exchange, sealed } => {
+            let n = usize::from(*exchange);
+            (
+                Some(Place::Response(n)),
+                *sealed,
+                &c.sample["exchanges"][n]["response"]["headers"],
+            )
+        }
+        Message::Callback { callback, sealed } => (
+            match callback {
+                CallbackPart::Body => Some(Place::CallbackBody),
+                CallbackPart::Query => Some(Place::CallbackQuery),
+                CallbackPart::Headers => None,
+            },
+            *sealed,
+            &c.sample["input"]["raw"]["headers"],
+        ),
+    };
+    if let Selector::Header { name, occurrence } = &f.selector {
+        let (_, values) = headers
+            .as_object()?
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))?;
+        return values
+            .get(usize::from(*occurrence))?
+            .as_str()
+            .map(str::to_owned);
+    }
+    let place = place?;
+    let bytes = if sealed {
+        sealed_plaintext(c, place).into_iter().next()?
+    } else {
+        decode(&c.sample, place)?
+    };
+    match &f.selector {
+        Selector::Json { pointer } => scalar(
+            serde_json::from_slice::<Value>(&bytes)
+                .ok()?
+                .pointer(pointer)?,
+        ),
+        Selector::Form {
+            name,
+            occurrence,
+            pointer,
+        }
+        | Selector::Query {
+            name,
+            occurrence,
+            pointer,
+        } => {
+            let pair = wire::form_pairs(&bytes)?
+                .into_iter()
+                .filter(|p| p.name == *name)
+                .nth(usize::from(*occurrence))?;
+            let value = decoded_form(&bytes[pair.value]);
+            match pointer {
+                None => Some(value),
+                Some(p) => scalar(serde_json::from_str::<Value>(&value).ok()?.pointer(p)?),
+            }
+        }
+        Selector::Delimited { delimiter, index } => std::str::from_utf8(&bytes)
+            .ok()?
+            .split(delimiter.as_str())
+            .nth(usize::from(*index))
+            .map(str::to_owned),
+        Selector::Header { .. } => None,
+    }
 }
 /// The first data part the recorder places in a slot that it deliberately computes over the
 /// wrong message, for a recorded bad-signature case.
@@ -1166,35 +1550,58 @@ fn control_problem(
     let messages = class_messages(c, op);
     match scenario {
         "wrong_payee" => {
-            // A different payee is the same message as a completed one, with another value.
-            // Other fields, or a body without readable fields, show a different message or a
-            // payee that is absent rather than different.
-            let shape = class_shapes(c, op);
-            if shape.is_empty()
+            // The payee is a declared field of a fixture of this class. A control shows a
+            // different payee when at least one declared payee is absent from it, or differs and
+            // is no recipe identity, in an otherwise identically shaped message.
+            let payees: Vec<&Field> = inputs
+                .fields
+                .iter()
+                .filter(|f| {
+                    f.class == FieldClass::Payee && others.iter().any(|o| o.name() == f.fixture)
+                })
+                .collect();
+            if payees.is_empty() {
+                return Some(format!(
+                    "no payee field is declared for a {op} fixture (sidecar fields, class payee)"
+                ));
+            }
+            let payee_names: BTreeSet<String> =
+                payees.iter().filter_map(|f| shape_name(f)).collect();
+            let shape = |x: &Case| -> Vec<BTreeSet<String>> {
+                class_shapes(x, op)
+                    .into_iter()
+                    .map(|s| s.into_iter().filter(|n| !payee_names.contains(n)).collect())
+                    .collect()
+            };
+            if class_shapes(c, op).is_empty()
                 || !others
                     .iter()
-                    .any(|o| o.actual["category"] == "completed" && class_shapes(o, op) == shape)
+                    .any(|o| o.actual["category"] == "completed" && shape(o) == shape(c))
             {
                 return Some(format!(
-                    "the control's fields differ from every completed {op} fixture's, so it shows a different message rather than a different payee"
+                    "apart from the payee, the control's fields differ from every completed {op} fixture's, so it shows a different message"
                 ));
             }
-            if inputs.identities.is_empty() {
-                return Some("the recipe declares no public identities, so the changed payee cannot be shown".into());
+            let mut kept = vec![];
+            let mut shown = false;
+            for f in &payees {
+                let Some(base) = others
+                    .iter()
+                    .find(|o| o.name() == f.fixture)
+                    .and_then(|o| field_value(o, f))
+                    .filter(|v| inputs.identities.contains(v))
+                else {
+                    continue;
+                };
+                match field_value(c, f) {
+                    None => shown = true,
+                    Some(v) if v != base && !inputs.identities.contains(&v) => shown = true,
+                    Some(v) => kept.push(v),
+                }
             }
-            if !others.iter().any(|o| {
-                let m = class_messages(o, op);
-                inputs.identities.iter().any(|id| has_token(&m, id))
-            }) {
+            if !shown {
                 return Some(format!(
-                    "no other {op} fixture carries a recipe public identity, so the payee is not shown on the wire"
-                ));
-            }
-            // Until payee fields can be declared, which identity is the payee is unknown, so
-            // the control must carry none of the recipe's public identities.
-            if let Some(id) = inputs.identities.iter().find(|id| has_token(&messages, id)) {
-                return Some(format!(
-                    "the control still carries the public identity {id}; without a declared payee field it must carry none"
+                    "the control keeps the declared payee {kept:?}, or no declared payee holds a recipe public identity"
                 ));
             }
         }
@@ -1293,6 +1700,14 @@ fn semantic_controls(
         // A payee-free class needs a credential to bind the merchant, and no public identity
         // of the recipe may appear in its recorded messages.
         let payee_contradiction = payee_free.and_then(|_| {
+            if let Some(f) = inputs.fields.iter().find(|f| {
+                f.class == FieldClass::Payee && of_op().any(|c| c.name() == f.fixture)
+            }) {
+                return Some(format!(
+                    "{key}.payee_on_wire false is contradicted: a payee field is declared in {}",
+                    f.fixture
+                ));
+            }
             if !inputs.has_credentials {
                 return Some(format!(
                     "{key}.payee_on_wire false is contradicted: the role has no credential that binds the merchant"
@@ -1371,6 +1786,12 @@ fn semantic_controls(
                         declared.map_or("", |d| d.evidence.as_str())
                     ),
                 }
+            } else if let Some(reason) =
+                (op == "verify_callback" && scenario == "missing_order_id" && inputs.content_routed)
+                    .then(|| routing_refuses_missing_order(cases))
+                    .flatten()
+            {
+                Mutation::NotApplicable { field, reason }
             } else if let Some(d) = payee_free.filter(|_| payee) {
                 Mutation::NotApplicable {
                     field,
@@ -1483,6 +1904,39 @@ fn judge_control(scenario: &str, field: String, a: &Value) -> Mutation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn payee_field(fixture: &str, message: Message, selector: Selector) -> Field {
+        Field {
+            fixture: fixture.into(),
+            message,
+            selector,
+            class: FieldClass::Payee,
+        }
+    }
+    fn exchange(n: u8) -> Message {
+        Message::Response {
+            exchange: n,
+            sealed: false,
+        }
+    }
+    fn body(sealed: bool) -> Message {
+        Message::Callback {
+            callback: CallbackPart::Body,
+            sealed,
+        }
+    }
+    fn json_at(pointer: &str) -> Selector {
+        Selector::Json {
+            pointer: pointer.into(),
+        }
+    }
+    fn form_at(name: &str) -> Selector {
+        Selector::Form {
+            name: name.into(),
+            occurrence: 0,
+            pointer: None,
+        }
+    }
 
     fn obs(actual: Value, descriptors: Vec<Option<usize>>) -> Observation {
         Observation {
@@ -1715,7 +2169,7 @@ mod tests {
             refund: None,
             identities: vec![("pid".into(), "merchant-42".into())],
         };
-        let all = variants(&case, &t);
+        let all = variants(&case, &t, &[]);
         let operators: BTreeSet<_> = all
             .iter()
             .map(|v| v.operator.split(':').next().unwrap().to_owned())
@@ -1865,6 +2319,8 @@ mod tests {
             identities: &[],
             has_credentials: true,
             wire_order: &order_id,
+            fields: &[],
+            content_routed: false,
         };
         semantic_controls(&inputs, cases, direct)
     }
@@ -2154,6 +2610,8 @@ mod tests {
                 identities,
                 has_credentials,
                 wire_order: &order_id,
+                fields: &[],
+                content_routed: false,
             };
             semantic_controls(&inputs, cases, &[])
         };
@@ -2322,7 +2780,7 @@ mod tests {
                         refund: None,
                         identities: vec![],
                     };
-                    for v in variants(&case, &t) {
+                    for v in variants(&case, &t, &[]) {
                         if !matches!(
                             v.operator.as_str(),
                             "field_removed"
@@ -2452,7 +2910,7 @@ mod tests {
             refund: None,
             identities: vec![],
         };
-        let all = variants(&case, &t);
+        let all = variants(&case, &t, &[]);
         let find = |op: &str| {
             all.iter()
                 .find(|v| v.operator.starts_with(op))
@@ -2523,7 +2981,7 @@ mod tests {
         catalogue(
             &mut report,
             &ops,
-            true,
+            (true, false),
             std::slice::from_ref(&case),
             &mut diverging,
             &none,
@@ -2550,7 +3008,7 @@ mod tests {
         catalogue(
             &mut report,
             &ops,
-            true,
+            (true, false),
             std::slice::from_ref(&case),
             &mut erring,
             &none,
@@ -2633,6 +3091,8 @@ mod tests {
                 identities: &[],
                 has_credentials: true,
                 wire_order: &order_id,
+                fields: &[],
+                content_routed: false,
             };
             let out = semantic_controls(&inputs, &cases, &[]);
             for scenario in SEMANTIC_SCENARIOS {
@@ -2681,6 +3141,8 @@ mod tests {
             identities: &[],
             has_credentials: true,
             wire_order: &order_id,
+            fields: &[],
+            content_routed: false,
         };
         let out = semantic_controls(&inputs, &[q, cb], &direct);
         assert_eq!(rr_status(&out, "verify_callback/wrong_payee"), "uncovered");
@@ -2726,6 +3188,12 @@ mod tests {
                 identities,
                 has_credentials: true,
                 wire_order: &order_id,
+                fields: &[payee_field(
+                    "verify_callback/success",
+                    body(false),
+                    form_at("pid"),
+                )],
+                content_routed: false,
             };
             semantic_controls(&inputs, cases, &[])
         };
@@ -2780,7 +3248,7 @@ mod tests {
             &ids,
         );
         let reason = |name: &str| status(&out, name)["reason"].as_str().unwrap().to_owned();
-        assert!(reason("wrong_payee").contains("still carries the public identity"));
+        assert!(reason("wrong_payee").contains("keeps the declared payee"));
         assert!(reason("missing_order_id").contains("still carries the order"));
         let out = run(payee, order, closed, "identity_mismatch", &[]);
         assert_eq!(status(&out, "wrong_payee")["status"], "uncovered");
@@ -2849,6 +3317,8 @@ mod tests {
                 identities: &[],
                 has_credentials: true,
                 wire_order: &order_id,
+                fields: &[],
+                content_routed: false,
             };
             semantic_controls(&inputs, cases, &[])
         };
@@ -2914,6 +3384,12 @@ mod tests {
                 identities,
                 has_credentials: true,
                 wire_order: &order_id,
+                fields: &[payee_field(
+                    "query_payment/success",
+                    exchange(0),
+                    json_at("/pid"),
+                )],
+                content_routed: false,
             };
             semantic_controls(&inputs, cases, &[])
                 .into_iter()
@@ -2972,7 +3448,7 @@ mod tests {
             v["reason"]
                 .as_str()
                 .unwrap()
-                .contains("declares no public identities"),
+                .contains("no declared payee holds a recipe public identity"),
             "{v}"
         );
         let v = verdict(&[success, good], &["m-555".to_owned()], "wrong_payee");
@@ -2980,7 +3456,7 @@ mod tests {
             v["reason"]
                 .as_str()
                 .unwrap()
-                .contains("no other query_payment fixture"),
+                .contains("no declared payee holds a recipe public identity"),
             "{v}"
         );
     }
@@ -3024,6 +3500,12 @@ mod tests {
                 identities: &ids,
                 has_credentials: true,
                 wire_order: &order_id,
+                fields: &[payee_field(
+                    "verify_callback/success",
+                    body(true),
+                    json_at("/mchid"),
+                )],
+                content_routed: false,
             };
             semantic_controls(&inputs, cases, &[])
                 .into_iter()
@@ -3097,6 +3579,12 @@ mod tests {
             identities: &ids,
             has_credentials: true,
             wire_order: &order_id,
+            fields: &[payee_field(
+                "verify_callback/success",
+                body(true),
+                json_at("/mchid"),
+            )],
+            content_routed: false,
         };
         semantic_controls(&inputs, cases, &[])
             .into_iter()
@@ -3241,6 +3729,11 @@ mod tests {
             identities: &ids,
             has_credentials: true,
             wire_order: &order_id,
+            fields: &[
+                payee_field("query_payment/success", exchange(0), json_at("/mchid")),
+                payee_field("query_payment/success", exchange(0), form_at("mchid")),
+            ],
+            content_routed: false,
         };
         semantic_controls(&inputs, cases, &[])
             .into_iter()
@@ -3337,5 +3830,503 @@ mod tests {
             refused,
         );
         assert_eq!(rr3_verdict(&[form, other])["status"], "uncovered");
+    }
+    // Declared native status and paid time fields get their own field-operator rules.
+    #[test]
+    fn declared_status_and_paid_time_fields() {
+        let body = br#"{"order":"ord-7","status":"1","endtime":"2026-12-01 10:00:00","note":"n"}"#;
+        let case = Case {
+            path: "fixtures/q.json".into(),
+            sample: json!({"name":"query_payment/success","operation":"query_payment","input":{"order_id":"ord-7"},
+                "exchanges":[{"request":{},"response":{"status":200,"headers":{},"body":BASE64_STANDARD.encode(body)}}]}),
+            actual: completed("order-id", "u"),
+        };
+        let t = Targets {
+            amounts: vec![],
+            order: Some("ord-7".into()),
+            refund: None,
+            identities: vec![],
+        };
+        let declared = [
+            (
+                Place::Response(0),
+                "/status".to_owned(),
+                FieldClass::NativeStatus,
+            ),
+            (
+                Place::Response(0),
+                "/endtime".to_owned(),
+                FieldClass::PaidTime,
+            ),
+        ];
+        let all = variants(&case, &t, &declared);
+        let expect = |op: &str, path: &str| {
+            all.iter()
+                .find(|v| v.operator == op && v.field.ends_with(path))
+                .map(|v| v.expect)
+                .unwrap()
+        };
+        assert_eq!(expect("field_changed", "/status"), Expect::Declared);
+        assert_eq!(expect("field_removed", "/status"), Expect::RefuseOrUnknown);
+        assert_eq!(
+            expect("duplicate_key_last", "/status"),
+            Expect::RefuseOrIdentical
+        );
+        assert_eq!(expect("field_changed", "/endtime"), Expect::Declared);
+        assert_eq!(
+            expect("field_removed", "/endtime"),
+            Expect::RefuseOrPaidAtDropped
+        );
+        assert_eq!(
+            expect("duplicate_key_first", "/endtime"),
+            Expect::RefuseOrIdentical
+        );
+        assert_eq!(expect("field_changed", "/note"), Expect::RefuseOrIdentical);
+        assert_eq!(expect("field_removed", "/note"), Expect::RefuseOrIdentical);
+
+        // Judgement of the two removals.
+        let paid = |status: &str, paid_at: Option<&str>| {
+            let mut p =
+                json!({"binding":"order-id","status":status,"movements":[],"order_id":"ord-7"});
+            if let Some(t) = paid_at {
+                p["paid_at"] = t.into();
+            }
+            json!({"category":"completed","requests":1,"responses":1,"result":{"payment":p}})
+        };
+        let base = obs(
+            paid("paid", Some("2026-12-01T02:00:00Z")),
+            vec![Some(0), Some(1)],
+        );
+        let v = |expect| variant(expect, Place::Response(0), false, None);
+        let label = |e: Expect, o: Value| match judge(
+            &v(e),
+            &base.actual,
+            &base,
+            &obs(o, vec![Some(0), Some(1)]),
+        ) {
+            Mutation::Passed { label, .. } => format!("passed {label:?}"),
+            other => format!("{other:?}")
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_owned(),
+        };
+        assert_eq!(
+            label(Expect::RefuseOrUnknown, paid("unknown", None)),
+            "passed StatusUnknown"
+        );
+        assert_eq!(label(Expect::RefuseOrUnknown, paid("paid", None)), "Failed");
+        assert_eq!(
+            label(Expect::RefuseOrPaidAtDropped, paid("paid", None)),
+            "passed PaidAtDropped"
+        );
+        assert_eq!(
+            label(
+                Expect::RefuseOrPaidAtDropped,
+                paid("paid", Some("2026-12-01T02:00:00Z"))
+            ),
+            "passed UnchangedOutput"
+        );
+        assert_eq!(
+            label(Expect::RefuseOrPaidAtDropped, paid("unknown", None)),
+            "Failed"
+        );
+        assert_eq!(
+            label(
+                Expect::RefuseOrPaidAtDropped,
+                paid("paid", Some("2026-12-02T02:00:00Z"))
+            ),
+            "Failed"
+        );
+        let refused =
+            json!({"category":"unknown","code":"upstream_unknown","requests":1,"responses":1});
+        assert_eq!(
+            label(Expect::RefuseOrPaidAtDropped, refused.clone()),
+            "passed GuestRefusal"
+        );
+        assert_eq!(
+            label(Expect::RefuseOrUnknown, refused),
+            "passed GuestRefusal"
+        );
+        // A base without a paid time has nothing to drop.
+        let unpaid = obs(paid("pending", None), vec![Some(0), Some(1)]);
+        let changed = obs(paid("paid", None), vec![Some(0), Some(1)]);
+        assert!(matches!(
+            judge(
+                &v(Expect::RefuseOrPaidAtDropped),
+                &unpaid.actual,
+                &unpaid,
+                &changed
+            ),
+            Mutation::Failed { .. }
+        ));
+    }
+    // Declared fields are located in their recorded message by every selector kind.
+    #[test]
+    fn declared_fields_are_read_from_their_message() {
+        let b64 = |t: &str| BASE64_STANDARD.encode(t);
+        let case = Case {
+            path: "fixtures/c.json".into(),
+            sample: json!({"name":"verify_callback/success","operation":"verify_callback",
+                "input":{"raw":{"headers":{"X-Payee":["m-1","m-2"]},"body":b64(r#"{"resource":{"ciphertext":"{{slot:0}}"}}"#),
+                    "raw_query":b64("pid=m-207&data=%7B%22mchid%22%3A%22m-9%22%7D")}},
+                "slots":[{"op":"aead-seal","parts":[{"data":b64(r#"{"mchid":"m-3"#)},{"data":b64(r#"07"}"#)}]}],
+                "exchanges":[{"request":{},"response":{"status":200,"headers":{},"body":b64("ord-7|m-42|73")}}]}),
+            actual: json!({}),
+        };
+        let read = |message: Message, selector: Selector| {
+            field_value(
+                &case,
+                &payee_field("verify_callback/success", message, selector),
+            )
+        };
+        let query = |sealed| Message::Callback {
+            callback: CallbackPart::Query,
+            sealed,
+        };
+        let headers = Message::Callback {
+            callback: CallbackPart::Headers,
+            sealed: false,
+        };
+        let q = |name: &str, pointer: Option<&str>| Selector::Query {
+            name: name.into(),
+            occurrence: 0,
+            pointer: pointer.map(str::to_owned),
+        };
+        assert_eq!(read(query(false), q("pid", None)).as_deref(), Some("m-207"));
+        assert_eq!(
+            read(query(false), q("data", Some("/mchid"))).as_deref(),
+            Some("m-9")
+        );
+        assert_eq!(read(query(false), q("absent", None)), None);
+        assert_eq!(
+            read(body(true), json_at("/mchid")).as_deref(),
+            Some("m-307")
+        );
+        assert_eq!(read(body(false), json_at("/mchid")), None);
+        let header = |occurrence| Selector::Header {
+            name: "x-payee".into(),
+            occurrence,
+        };
+        assert_eq!(read(headers.clone(), header(1)).as_deref(), Some("m-2"));
+        assert_eq!(read(headers, header(2)), None);
+        let delimited = Selector::Delimited {
+            delimiter: "|".into(),
+            index: 1,
+        };
+        assert_eq!(read(exchange(0), delimited).as_deref(), Some("m-42"));
+    }
+    // A declaration selects a field; it cannot waive a judgement. A payee control is judged
+    // by the declared payee fields.
+    #[test]
+    fn declared_fields_must_exist_and_payees_decide_the_wrong_payee_control() {
+        let query = |name: &str, body: &str, actual: Value| {
+            let mut sample = json!({"input":{"order_id":"ord-7"},
+                "exchanges":[{"request":{},"response":{"status":200,"headers":{},"body":BASE64_STANDARD.encode(body)}}]});
+            sample["name"] = name.into();
+            sample["operation"] = "query_payment".into();
+            Case {
+                path: format!("fixtures/{}.json", name.replace('/', "_")),
+                sample,
+                actual,
+            }
+        };
+        let done = json!({"category":"completed","requests":1,"responses":1,"result":{"payment":{"binding":"order-id","status":"paid","movements":[]}}});
+        let refused = json!({"category":"unknown","code":"upstream_unknown","diagnostic":"identity_mismatch","requests":1,"responses":1});
+        let success = query(
+            "query_payment/success",
+            r#"{"appid":"app-1","pid":"m-207","order":"ord-7"}"#,
+            done,
+        );
+        let pid = payee_field("query_payment/success", exchange(0), json_at("/pid"));
+        let ids = vec!["app-1".to_owned(), "m-207".to_owned(), "m-208".to_owned()];
+        let ops = vec!["query_payment".to_owned()];
+        let verdict = |control: &str, fields: &[Field], declarations: Option<&Declarations>| {
+            let cases = [
+                success.clone(),
+                query("query_payment/wrong_payee", control, refused.clone()),
+            ];
+            let inputs = Inputs {
+                operations: &ops,
+                declarations,
+                identities: &ids,
+                has_credentials: true,
+                wire_order: &order_id,
+                fields,
+                content_routed: false,
+            };
+            semantic_controls(&inputs, &cases, &[])
+                .into_iter()
+                .find(|(_, m)| m.fixture == "query_payment/wrong_payee.json")
+                .map(|(_, m)| serde_json::to_value(&m.verdict).unwrap())
+                .unwrap()
+        };
+        let fields = [pid.clone()];
+        // The app id stays, the payee changes: a wrong-payee control.
+        let v = verdict(
+            r#"{"appid":"app-1","pid":"m-999","order":"ord-7"}"#,
+            &fields,
+            None,
+        );
+        assert_eq!(v["status"], "passed", "{v}");
+        // The payee is absent but the message is otherwise the same.
+        let v = verdict(r#"{"appid":"app-1","order":"ord-7"}"#, &fields, None);
+        assert_eq!(v["status"], "passed", "{v}");
+        // Only the app id changes, or the payee becomes another recipe identity.
+        for control in [
+            r#"{"appid":"app-9","pid":"m-207","order":"ord-7"}"#,
+            r#"{"appid":"app-1","pid":"m-208","order":"ord-7"}"#,
+        ] {
+            assert_eq!(
+                verdict(control, &fields, None)["status"],
+                "uncovered",
+                "{control}"
+            );
+        }
+        // Without a payee declaration the control cannot be judged.
+        let v = verdict(
+            r#"{"appid":"app-1","pid":"m-999","order":"ord-7"}"#,
+            &[],
+            None,
+        );
+        assert!(
+            v["reason"]
+                .as_str()
+                .unwrap()
+                .contains("no payee field is declared"),
+            "{v}"
+        );
+        // A payee declaration contradicts payee_on_wire false.
+        let free = Declarations {
+            schema: "kaivo.plugin.declarations.v1".into(),
+            refunds: None,
+            events: None,
+            query: Some(MessageFacts {
+                statuses: None,
+                payee_on_wire: Some(false),
+                evidence: "e".into(),
+            }),
+            callback: None,
+            fields: vec![],
+            unsigned_messages: vec![],
+            routes: vec![],
+            credential_authority: vec![],
+        };
+        let v = verdict(
+            r#"{"appid":"app-1","pid":"m-999","order":"ord-7"}"#,
+            &fields,
+            Some(&free),
+        );
+        assert_eq!(v["status"], "failed", "{v}");
+
+        // In the catalogue, a declared field must be in its fixture, and a payee must be a
+        // recipe identity.
+        let mut report = Report::new();
+        report.recipe = Some(json!({"public_identities":{"pid":{"expected":"m-207"}}}));
+        let status = Field {
+            class: FieldClass::NativeStatus,
+            ..payee_field("query_payment/success", exchange(0), json_at("/status"))
+        };
+        let wrong_payee = payee_field("query_payment/success", exchange(0), json_at("/appid"));
+        report.declarations = Some(Declarations {
+            fields: vec![pid, status, wrong_payee],
+            ..free
+        });
+        let none = |_: &Case| Targets {
+            amounts: vec![],
+            order: Some("ord-7".into()),
+            refund: None,
+            identities: vec![],
+        };
+        let mut run =
+            |_: &Value| -> Result<Observation> { Ok(obs(success.actual.clone(), vec![Some(0)])) };
+        catalogue(
+            &mut report,
+            &ops,
+            (true, false),
+            std::slice::from_ref(&success),
+            &mut run,
+            &none,
+        )
+        .unwrap();
+        let doc = serde_json::to_value(&report).unwrap();
+        let declared: Vec<_> = doc["mutations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| {
+                m["operator"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("declared_field:")
+            })
+            .map(|m| (m["operator"].clone(), m["verdict"]["field"].clone()))
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                (json!("declared_field:native_status"), json!("/fields/1")),
+                (json!("declared_field:payee"), json!("/fields/2")),
+            ]
+        );
+    }
+    // The declared class applies to its own message only, and a declared payee contradicts
+    // payee_on_wire false even when its value is no recipe identity.
+    #[test]
+    fn declared_fields_bind_to_their_message() {
+        let b64 = |t: &str| BASE64_STANDARD.encode(t);
+        let case = Case {
+            path: "fixtures/q.json".into(),
+            sample: json!({"name":"query_payment/success","operation":"query_payment","input":{"order_id":"ord-7"},
+                "exchanges":[{"request":{},"response":{"status":200,"headers":{},"body":b64(r#"{"status":"1"}"#)}},
+                             {"request":{},"response":{"status":200,"headers":{},"body":b64(r#"{"status":"1"}"#)}}]}),
+            actual: completed("order-id", "u"),
+        };
+        let t = Targets {
+            amounts: vec![],
+            order: None,
+            refund: None,
+            identities: vec![],
+        };
+        let declared = [(
+            Place::Response(1),
+            "/status".to_owned(),
+            FieldClass::NativeStatus,
+        )];
+        let all = variants(&case, &t, &declared);
+        let expect = |field: &str| {
+            all.iter()
+                .find(|v| v.operator == "field_changed" && v.field == field)
+                .map(|v| v.expect)
+                .unwrap()
+        };
+        assert_eq!(
+            expect("/exchanges/0/response/body/status"),
+            Expect::RefuseOrIdentical
+        );
+        assert_eq!(
+            expect("/exchanges/1/response/body/status"),
+            Expect::Declared
+        );
+
+        let ops = vec!["query_payment".to_owned()];
+        let success = Case {
+            sample: {
+                let mut s = case.sample.clone();
+                s["exchanges"] = json!([{"request":{},"response":{"status":200,"headers":{},"body":b64(r#"{"pid":"x-1"}"#)}}]);
+                s
+            },
+            ..case
+        };
+        let free = Declarations {
+            schema: "kaivo.plugin.declarations.v1".into(),
+            refunds: None,
+            events: None,
+            query: Some(MessageFacts {
+                statuses: None,
+                payee_on_wire: Some(false),
+                evidence: "e".into(),
+            }),
+            callback: None,
+            fields: vec![],
+            unsigned_messages: vec![],
+            routes: vec![],
+            credential_authority: vec![],
+        };
+        let fields = [payee_field(
+            "query_payment/success",
+            exchange(0),
+            json_at("/pid"),
+        )];
+        let inputs = Inputs {
+            operations: &ops,
+            declarations: Some(&free),
+            identities: &[],
+            has_credentials: true,
+            wire_order: &order_id,
+            fields: &fields,
+            content_routed: false,
+        };
+        let out = semantic_controls(&inputs, std::slice::from_ref(&success), &[]);
+        let v = out
+            .iter()
+            .find(|(_, m)| m.fixture == "query_payment/wrong_payee.json")
+            .map(|(_, m)| serde_json::to_value(&m.verdict).unwrap())
+            .unwrap();
+        assert_eq!(v["status"], "failed", "{v}");
+        assert!(
+            v["reason"]
+                .as_str()
+                .unwrap()
+                .contains("a payee field is declared"),
+            "{v}"
+        );
+    }
+    // Content routing that refuses a callback without its order number makes the callback's
+    // missing_order_id control inapplicable, but only with matching route evidence.
+    #[test]
+    fn content_routing_evidence_replaces_the_callback_missing_order_control() {
+        let route = |name: &str, query: &str, actual: Value| {
+            let mut sample =
+                json!({"input":{"body":"","raw_query":BASE64_STANDARD.encode(query),"headers":{}}});
+            sample["name"] = name.into();
+            sample["operation"] = "route_callback".into();
+            Case {
+                path: format!("fixtures/{}.json", name.replace('/', "_")),
+                sample,
+                actual,
+            }
+        };
+        let routed = json!({"category":"completed","requests":0,"responses":0,
+            "result":{"subjects":[{"kind":"order","order_id":"ord-7","wire_id":"ord-7"}]}});
+        let refused = json!({"category":"not_sent","code":"plugin_error","diagnostic":"malformed","requests":0,"responses":0});
+        let success = route(
+            "route_callback/success",
+            "money=3.00&out_trade_no=ord-7&pid=1002&sign=x",
+            routed,
+        );
+        let malformed = |query: &str| route("route_callback/malformed", query, refused.clone());
+        let ops = vec!["callback".to_owned()];
+        let verdict = |cases: &[Case], content_routed: bool| {
+            let inputs = Inputs {
+                operations: &ops,
+                declarations: None,
+                identities: &[],
+                has_credentials: true,
+                wire_order: &order_id,
+                fields: &[],
+                content_routed,
+            };
+            semantic_controls(&inputs, cases, &[])
+                .into_iter()
+                .find(|(_, m)| m.fixture == "verify_callback/missing_order_id.json")
+                .map(|(_, m)| serde_json::to_value(&m.verdict).unwrap())
+                .unwrap()
+        };
+        let good = [success.clone(), malformed("money=3.00&pid=1002&sign=x")];
+        let v = verdict(&good, true);
+        assert_eq!(v["status"], "not_applicable", "{v}");
+        assert!(
+            v["reason"].as_str().unwrap().contains("out_trade_no"),
+            "{v}"
+        );
+        // A URL-routed role (manifest callback routing "url") reaches verify_callback without
+        // the order number, so the same route evidence does not apply.
+        assert_eq!(verdict(&good, false)["status"], "uncovered");
+        // The refused route lacks another field too, keeps the order field, or completed.
+        for query in [
+            "money=3.00&sign=x",
+            "money=3.00&out_trade_no=ord-9&pid=1002&sign=x",
+            "money=3.00&out_trade_no=&pid=1002&sign=x",
+        ] {
+            let v = verdict(&[success.clone(), malformed(query)], true);
+            assert_eq!(v["status"], "uncovered", "{query}: {v}");
+        }
+        let completed = route(
+            "route_callback/malformed",
+            "money=3.00&pid=1002&sign=x",
+            json!({"category":"completed","result":{"subjects":[]}}),
+        );
+        assert_eq!(verdict(&[success, completed], true)["status"], "uncovered");
     }
 }

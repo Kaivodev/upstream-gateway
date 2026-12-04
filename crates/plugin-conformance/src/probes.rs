@@ -78,8 +78,16 @@ pub(crate) fn run(
     };
     resources::check(report, manifest, &cases, &mut run)?;
     state::check(report, manifest, &cases, &mut run)?;
-    scenarios::check(report, manifest, &cases, &mut run)?;
-    verification::check(report, manifest, &cases)?;
+    // Route placeholders use the host's own identifier mapping.
+    let wire_ids = |sample: &Value| {
+        let ids = replay.wire_ids(sample);
+        verification::WireIds {
+            order: ids.order,
+            refund: ids.refund,
+        }
+    };
+    scenarios::check(report, manifest, &cases, &mut run, &wire_ids)?;
+    verification::check(report, manifest, &cases, &wire_ids)?;
     crate::mutations::check(report, manifest, replay, &cases, &mut run)?;
     Ok(())
 }

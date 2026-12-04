@@ -41,6 +41,8 @@ pub enum Label {
     UnchangedOutput,
     /// An ambiguous native status completed as `unknown`, without a paid time or movements.
     StatusUnknown,
+    /// A declared paid time was removed and only `paid_at` left the outcome.
+    PaidAtDropped,
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]

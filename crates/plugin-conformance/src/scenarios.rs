@@ -6,7 +6,7 @@ use crate::{
     report::{Report, Scenario, ScenarioStatus, Status},
 };
 use anyhow::{Context, Result, ensure};
-use plugin_package::{Identifiers, Manifest};
+use plugin_package::Manifest;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -282,7 +282,7 @@ fn route_key(request: &Value) -> (&str, &str) {
 fn unknown_dispatch(
     report: &Report,
     endpoints: &Value,
-    identifiers: Option<&Identifiers>,
+    wire_ids: &dyn Fn(&Value) -> crate::verification::WireIds,
     cases: &[Case],
     run: &mut Run,
 ) -> Result<Option<String>> {
@@ -293,9 +293,9 @@ fn unknown_dispatch(
         .map(|d| d.routes.as_slice())
         .unwrap_or_default();
     let read_only = |case: &Case, request: &Value| {
-        crate::verification::classify_with_identifiers(
+        crate::verification::classify(
             endpoints,
-            identifiers,
+            &wire_ids(&case.sample),
             &case.sample,
             request,
             routes,
@@ -424,6 +424,7 @@ pub(crate) fn check(
     m: &Manifest,
     cases: &[Case],
     run: &mut Run,
+    wire_ids: &dyn Fn(&Value) -> crate::verification::WireIds,
 ) -> Result<()> {
     report.checks.insert("scenarios", Status::Passed);
     if m.operations.iter().any(|op| op == "callback") {
@@ -434,7 +435,7 @@ pub(crate) fn check(
         let result = unknown_dispatch(
             report,
             &serde_json::to_value(&m.endpoints)?,
-            m.identifiers.as_ref(),
+            wire_ids,
             cases,
             run,
         );
@@ -454,6 +455,9 @@ pub(crate) fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn no_ids(_: &Value) -> crate::verification::WireIds {
+        crate::verification::WireIds::default()
+    }
     use crate::probes::Observation;
     use serde_json::json;
 
@@ -563,7 +567,7 @@ mod tests {
             "schema":"kaivo.plugin.declarations.v1","routes":[route("query","read_only"),route("create","money_moving")]
         })).unwrap()).unwrap());
         assert!(
-            unknown_dispatch(&report, &endpoints, None, &cases, &mut replay)
+            unknown_dispatch(&report, &endpoints, &no_ids, &cases, &mut replay)
                 .unwrap()
                 .is_some()
         );
@@ -574,7 +578,7 @@ mod tests {
             .push(second);
         cases[1].actual["requests"] = 2.into();
         cases[1].sample["expected"] = cases[1].actual.clone();
-        assert!(unknown_dispatch(&report, &endpoints, None, &cases, &mut replay).is_err());
+        assert!(unknown_dispatch(&report, &endpoints, &no_ids, &cases, &mut replay).is_err());
     }
 
     #[test]
@@ -596,7 +600,9 @@ mod tests {
                 "refund",
             ),
         ];
-        assert!(unknown_dispatch(&Report::new(), &json!({}), None, &cases, &mut replay).is_err());
+        assert!(
+            unknown_dispatch(&Report::new(), &json!({}), &no_ids, &cases, &mut replay).is_err()
+        );
     }
 
     #[test]
@@ -613,7 +619,7 @@ mod tests {
         )];
         report.recipe = Some(json!({"scenarios":[terminal]}));
         let check =
-            |r: &Report, cs: &[Case]| unknown_dispatch(r, &json!({}), None, cs, &mut replay);
+            |r: &Report, cs: &[Case]| unknown_dispatch(r, &json!({}), &no_ids, cs, &mut replay);
         assert!(check(&report, &cases).unwrap().is_none());
 
         cases.push(case(

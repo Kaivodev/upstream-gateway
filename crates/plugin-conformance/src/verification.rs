@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use base64::prelude::*;
 use percent_encoding::percent_decode_str;
-use plugin_package::{Identifier, Identifiers, Manifest, json::object};
+use plugin_package::{Manifest, json::object};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -190,85 +190,15 @@ fn endpoint<'a>(endpoints: &'a Value, fixture: &Value, url: &'a str) -> Result<(
     ensure!(matches.next().is_none(), "ambiguous request endpoint");
     Ok(matched)
 }
-// Mirror ABI v4 identifiers::wire for fixture inputs. The host keeps that mapper private.
-fn wire_id(id: &Value, rule: Option<&Identifier>, config: &Value) -> Option<String> {
-    let id = id.as_str()?;
-    let token = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
-    let mapping = rule.map_or("identity", |r| r.mapping.as_str());
-    let mapped = if mapping == "identity" {
-        if !(1..=100).contains(&id.len()) || !id.bytes().all(token) {
-            return None;
-        }
-        id.to_owned()
-    } else {
-        if id.len() != 36
-            || !id.bytes().enumerate().all(|(i, b)| match i {
-                8 | 13 | 18 | 23 => b == b'-',
-                _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
-            })
-        {
-            return None;
-        }
-        let hex = id.replace('-', "");
-        let mut n = u128::from_str_radix(&hex, 16).ok()?;
-        match mapping {
-            "strip_hyphens" => hex,
-            "hex_upper" => hex.to_ascii_uppercase(),
-            "decimal" => format!("{n:039}"),
-            "base36" => {
-                let mut digits = [b'0'; 25];
-                for digit in digits.iter_mut().rev() {
-                    *digit = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[(n % 36) as usize];
-                    n /= 36;
-                }
-                String::from_utf8(digits.to_vec()).ok()?
-            }
-            _ => return None,
-        }
-    };
-    let Some(rule) = rule else {
-        return Some(mapped);
-    };
-    let prefix = match &rule.prefix {
-        None => "",
-        Some(key) => config.get(key)?.as_str()?,
-    };
-    let wire = format!("{prefix}{mapped}");
-    (wire.len() <= usize::from(rule.max_length)
-        && wire.bytes().all(|b| match rule.charset.as_str() {
-            "digits" => b.is_ascii_digit(),
-            "alnum" => b.is_ascii_alphanumeric(),
-            "alnum_upper" => b.is_ascii_uppercase() || b.is_ascii_digit(),
-            "token" => token(b),
-            "visible" => b.is_ascii_graphic(),
-            _ => false,
-        }))
-    .then_some(wire)
-}
-
-struct WireIds {
-    order: Option<String>,
-    refund: Option<String>,
+/// The host-mapped order and refund wire ids of a fixture, as `Replay::wire_ids` computes
+/// them. Route path placeholders match these values exactly.
+#[derive(Debug, Default)]
+pub struct WireIds {
+    pub order: Option<String>,
+    pub refund: Option<String>,
 }
 
 impl WireIds {
-    fn from_fixture(identifiers: Option<&Identifiers>, fixture: &Value) -> Self {
-        let input = &fixture["input"];
-        let config = &fixture["config"];
-        Self {
-            order: wire_id(
-                &input.get("order").unwrap_or(input)["order_id"],
-                identifiers.and_then(|i| i.order.as_ref()),
-                config,
-            ),
-            refund: wire_id(
-                &input["refund_id"],
-                identifiers.and_then(|i| i.refund.as_ref()),
-                config,
-            ),
-        }
-    }
-
     fn matches(&self, template: &str, path: &str) -> bool {
         template
             .split('/')
@@ -283,16 +213,7 @@ impl WireIds {
 
 pub fn classify(
     endpoints: &Value,
-    fixture: &Value,
-    request: &Value,
-    routes: &[Route],
-) -> Result<()> {
-    classify_with_identifiers(endpoints, None, fixture, request, routes)
-}
-
-pub(crate) fn classify_with_identifiers(
-    endpoints: &Value,
-    identifiers: Option<&Identifiers>,
+    ids: &WireIds,
     fixture: &Value,
     request: &Value,
     routes: &[Route],
@@ -304,16 +225,7 @@ pub(crate) fn classify_with_identifiers(
         request["url"].as_str().context("request URL")?,
     )?;
     let uses = used(fixture, request, &body)?;
-    match_routes(
-        endpoint,
-        path,
-        request,
-        &body,
-        &uses,
-        routes,
-        &WireIds::from_fixture(identifiers, fixture),
-    )
-    .map(|_| ())
+    match_routes(endpoint, path, request, &body, &uses, routes, ids).map(|_| ())
 }
 
 fn match_routes<'a>(
@@ -385,7 +297,12 @@ pub(crate) fn declared_access(
     Some(json!({"calls":[],"credential_authority":authority}))
 }
 
-pub(crate) fn check(report: &mut Report, m: &Manifest, cases: &[Case]) -> Result<()> {
+pub(crate) fn check(
+    report: &mut Report,
+    m: &Manifest,
+    cases: &[Case],
+    wire_ids: &dyn Fn(&Value) -> WireIds,
+) -> Result<()> {
     if m.r#type != "verification" {
         report
             .checks
@@ -407,7 +324,7 @@ pub(crate) fn check(report: &mut Report, m: &Manifest, cases: &[Case]) -> Result
     let decl = report.declarations.as_ref();
     let routes = decl.map_or(&[][..], |d| d.routes.as_slice());
     for case in cases {
-        let ids = WireIds::from_fixture(m.identifiers.as_ref(), &case.sample);
+        let ids = wire_ids(&case.sample);
         if case.sample["unplaced_signatures"]
             .as_array()
             .is_some_and(|a| !a.is_empty())
@@ -526,45 +443,17 @@ mod tests {
                     };
                     case.sample["input"][key] = "00000000-0000-0000-0000-000000000024".into();
                 }
-                check(&mut report, &manifest, std::slice::from_ref(&case)).unwrap();
+                // WeChat maps order numbers by stripping hyphens and keeps refund ids.
+                let mapped = |s: &Value| WireIds {
+                    order: s["input"]["order_id"]
+                        .as_str()
+                        .map(|id| id.replace('-', "")),
+                    refund: s["input"]["refund_id"].as_str().map(str::to_owned),
+                };
+                check(&mut report, &manifest, std::slice::from_ref(&case), &mapped).unwrap();
                 let calls = &report.verification_access.as_ref().unwrap()["calls"];
                 assert_eq!(calls[0]["classified"], matching_subject, "{template}");
             }
-        }
-    }
-
-    #[test]
-    fn uuid_wire_mappings_use_the_configured_prefix_width_and_charset() {
-        let id = json!("00000000-0000-0000-0000-0000000000ab");
-        for (mapping, mapped) in [
-            ("strip_hyphens", "000000000000000000000000000000ab"),
-            ("hex_upper", "000000000000000000000000000000AB"),
-            ("base36", "000000000000000000000004R"),
-            ("decimal", "000000000000000000000000000000000000171"),
-        ] {
-            let mut rule: Identifier = serde_json::from_value(json!({
-                "mapping":mapping, "prefix":"merchant_prefix", "charset":"alnum", "max_length":64
-            }))
-            .unwrap();
-            let config = json!({"merchant_prefix":"P"});
-            assert_eq!(
-                wire_id(&id, Some(&rule), &config),
-                Some(format!("P{mapped}"))
-            );
-            assert!(wire_id(&id, Some(&rule), &json!({})).is_none());
-            assert!(
-                wire_id(
-                    &json!("00000000-0000-0000-0000-0000000000AB"),
-                    Some(&rule),
-                    &config
-                )
-                .is_none()
-            );
-            rule.charset = "digits".into();
-            assert!(wire_id(&id, Some(&rule), &config).is_none());
-            rule.charset = "alnum".into();
-            rule.max_length = 2;
-            assert!(wire_id(&id, Some(&rule), &config).is_none());
         }
     }
 }

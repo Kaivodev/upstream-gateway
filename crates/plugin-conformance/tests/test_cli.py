@@ -80,8 +80,13 @@ class Commands(unittest.TestCase):
         # The signed callback needs authenticated semantic controls that the family has not recorded.
         self.assertEqual(report["checks"]["identity_binding"], "uncovered")
         missing = {m["operator"] for m in report["mutations"] if m["verdict"]["status"] == "uncovered"}
-        self.assertEqual(missing, {"semantic_control:wrong_payee", "semantic_control:missing_order_id",
-                                   "semantic_control:closed_with_paid_at"})
+        self.assertEqual(missing, {"semantic_control:wrong_payee", "semantic_control:closed_with_paid_at"})
+        # The family routes callbacks by content: its recorded routing refusal stands in for the
+        # callback missing_order_id control.
+        routed, = [m["verdict"] for m in report["mutations"]
+                   if m["fixture"] == "verify_callback/missing_order_id.json"]
+        self.assertEqual(routed["status"], "not_applicable")
+        self.assertIn("content routing refuses", routed["reason"])
 
     def starter(self):
         for path in ["sdk/rust", "third_party/cargo", "wit/v4"]:

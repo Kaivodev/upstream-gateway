@@ -62,7 +62,7 @@ pub struct Events {
     pub evidence: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Field {
     pub fixture: String,
@@ -70,9 +70,11 @@ pub struct Field {
     pub selector: Selector,
     pub class: FieldClass,
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldClass {
+    /// The merchant the message is for. Its value equals a recipe public identity.
+    Payee,
     Identity,
     OrderId,
     RefundId,
@@ -83,13 +85,22 @@ pub enum FieldClass {
     PaidTime,
     Other,
 }
-#[derive(Debug, Deserialize, Serialize)]
+/// A recorded message. `sealed` selects the plaintext of the sealing slot placed in it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Message {
-    Response { exchange: u8 },
-    Callback { callback: CallbackPart },
+    Response {
+        exchange: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sealed: bool,
+    },
+    Callback {
+        callback: CallbackPart,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sealed: bool,
+    },
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CallbackPart {
     Query,
@@ -97,7 +108,7 @@ pub enum CallbackPart {
     Headers,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Selector {
     Json {
@@ -192,7 +203,7 @@ impl Selector {
 }
 impl Message {
     fn valid(&self) -> bool {
-        !matches!(self,Self::Response{exchange} if *exchange>=4)
+        !matches!(self,Self::Response{exchange, ..} if *exchange>=4)
     }
 }
 

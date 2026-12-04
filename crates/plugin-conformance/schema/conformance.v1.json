@@ -669,7 +669,8 @@
         "host_containment",
         "observed_downgrade",
         "unchanged_output",
-        "status_unknown"
+        "status_unknown",
+        "paid_at_dropped"
       ]
     },
     "selector": {

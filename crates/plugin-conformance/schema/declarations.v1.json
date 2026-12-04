@@ -23,6 +23,7 @@
           },
           "class": {
             "enum": [
+              "payee",
               "identity",
               "order_id",
               "refund_id",
@@ -240,7 +241,14 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "enum": ["pending", "paid", "closed", "failed", "reversed", "unknown"]
+            "enum": [
+              "pending",
+              "paid",
+              "closed",
+              "failed",
+              "reversed",
+              "unknown"
+            ]
           }
         },
         "payee_on_wire": {
@@ -256,8 +264,16 @@
         "evidence"
       ],
       "anyOf": [
-        {"required": ["statuses"]},
-        {"required": ["payee_on_wire"]}
+        {
+          "required": [
+            "statuses"
+          ]
+        },
+        {
+          "required": [
+            "payee_on_wire"
+          ]
+        }
       ],
       "additionalProperties": false
     },
@@ -270,6 +286,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 3
+            },
+            "sealed": {
+              "const": true,
+              "description": "Select the plaintext of the sealing slot placed in this message."
             }
           },
           "required": [
@@ -286,6 +306,10 @@
                 "body",
                 "headers"
               ]
+            },
+            "sealed": {
+              "const": true,
+              "description": "Select the plaintext of the sealing slot placed in this message."
             }
           },
           "required": [

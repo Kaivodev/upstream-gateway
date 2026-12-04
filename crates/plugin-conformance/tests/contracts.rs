@@ -286,7 +286,7 @@ fn route_checks_match_action_endpoint_and_observed_signing_credential() {
                 .unwrap(),
         )
         .unwrap();
-        classify(&endpoints, &fixture, req, &decl.routes).is_ok()
+        classify(&endpoints, &Default::default(), &fixture, req, &decl.routes).is_ok()
     };
     assert!(run(route.clone(), &req));
     for (key, v) in [
@@ -330,8 +330,14 @@ fn declarations_cannot_hide_unknown_multiplexed_actions() {
     )
     .unwrap();
     assert!(
-        plugin_conformance::verification::classify(&endpoints, &json!({}), &request, &decl.routes)
-            .is_err()
+        plugin_conformance::verification::classify(
+            &endpoints,
+            &Default::default(),
+            &json!({}),
+            &request,
+            &decl.routes
+        )
+        .is_err()
     );
 }
 
@@ -364,8 +370,14 @@ fn route_selectors_resolve_nested_and_repeated_fields_on_the_exercised_request()
                 "method":"POST","endpoint":"api","path":"/api","credential":null,"use":"none","authority":"read_only",
                 "action":{"selector":selector,"value":action}}]})).unwrap()).unwrap();
             assert_eq!(
-                plugin_conformance::verification::classify(&endpoints, &json!({}), &req, &d.routes)
-                    .is_ok(),
+                plugin_conformance::verification::classify(
+                    &endpoints,
+                    &Default::default(),
+                    &json!({}),
+                    &req,
+                    &d.routes
+                )
+                .is_ok(),
                 pass
             );
         }
