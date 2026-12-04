@@ -12,6 +12,8 @@ pub struct Declarations {
     pub schema: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refunds: Option<Refunds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub events: Option<Events>,
     #[serde(default)]
     pub fields: Vec<Field>,
     #[serde(default)]
@@ -28,6 +30,13 @@ pub struct Refunds {
     pub partial: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_order: Option<NonZeroU64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Events {
+    pub per_order: NonZeroU64,
+    pub evidence: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -185,6 +194,12 @@ pub fn parse(raw: &[u8]) -> Result<Declarations> {
         d.schema == "kaivo.plugin.declarations.v1" && named(&v, &serde_json::to_value(&d)?),
         "invalid declarations version or shape"
     );
+    if let Some(events) = &d.events {
+        ensure!(
+            !events.evidence.trim().is_empty(),
+            "events.evidence requires a protocol reference"
+        );
+    }
     for f in &d.fields {
         ensure!(
             !f.fixture.trim().is_empty() && f.message.valid() && f.selector.valid(),
@@ -198,6 +213,13 @@ pub fn parse(raw: &[u8]) -> Result<Declarations> {
         );
     }
     for r in &d.routes {
+        ensure!(
+            r.path.split('/').all(|segment| matches!(
+                segment,
+                "{order_wire_id}" | "{refund_wire_id}"
+            ) || !segment.contains(['{', '}'])),
+            "route path placeholders must be whole {{order_wire_id}} or {{refund_wire_id}} segments"
+        );
         ensure!(
             !r.endpoint.is_empty()
                 && !r.method.is_empty()
@@ -247,6 +269,15 @@ pub(crate) fn read(
         d.refunds.is_none() || manifest.operations.iter().any(|op| op == "create_refund"),
         "refunds declaration requires the create_refund operation"
     );
+    if d.events.as_ref().is_some_and(|e| e.per_order.get() == 1) {
+        ensure!(
+            manifest
+                .callback
+                .as_ref()
+                .is_none_or(|c| c.events.len() <= 1),
+            "events.per_order = 1 contradicts multiple manifest callback event kinds"
+        );
+    }
     for u in &d.unsigned_messages {
         let (operation, callback) = match u.operation.as_str() {
             "route_callback" | "verify_callback" => ("callback", true),

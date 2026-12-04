@@ -31,6 +31,39 @@ class Schemas(unittest.TestCase):
                 with self.subTest(name=name, shape=shape), self.assertRaises(ValueError):
                     validate(dict(example, refunds=shape), schema, schema)
 
+    def test_event_declaration(self):
+        schema = json.loads((ROOT / "schema/declarations.v1.json").read_bytes())
+        def check(events):
+            validate({"schema": schema["title"], "events": events}, schema, schema)
+        check({"per_order": 1, "evidence": "Synthetic protocol section 2"})
+        for shape in [{}, {"per_order": 1}, {"evidence": "ref"}, {"per_order": 0, "evidence": "ref"},
+                      {"per_order": 1, "evidence": "   "}, {"per_order": True, "evidence": "ref"}]:
+            with self.subTest(shape=shape), self.assertRaises(ValueError):
+                check(shape)
+
+    def test_named_path_segments(self):
+        schema = json.loads((ROOT / "schema/declarations.v1.json").read_bytes())
+        path = schema["properties"]["routes"]["items"]["properties"]["path"]
+        validate("/orders/{order_wire_id}/refunds/{refund_wire_id}", path, schema)
+        for invalid in ["/orders/id-{order_wire_id}", "/orders/{id}"]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate(invalid, path, schema)
+
+    def test_partial_resource_probe(self):
+        schema = json.loads((ROOT / "schema/conformance.v1.json").read_bytes())
+        item = schema["properties"]["resource_probes"]["items"]
+        probe = {"fixture": "create_payment/success", "variant": "attribute/buyer.ip",
+                 "outcome": "transport_connect", "category": "not_sent", "diagnostic": None,
+                 "response_bytes": None, "steps": [{"fuel": 10, "memory_bytes": 1024}]}
+        validate(probe, item, schema)
+        partial = dict(probe, diverged_at_request=0, unmeasured_steps=2)
+        validate(partial, item, schema)
+        for invalid in [-1, False, None]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate(dict(partial, diverged_at_request=invalid), item, schema)
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate(dict(partial, unmeasured_steps=invalid), item, schema)
+
     def test_public_examples_and_closed_objects(self):
         for name in ["declarations", "conformance"]:
             with self.subTest(name=name):

@@ -172,6 +172,14 @@ impl Report {
             resource_peaks: None,
         }
     }
+    pub(crate) fn review(&mut self, path: String, message: String) {
+        self.findings.push(Finding {
+            severity: "review",
+            path,
+            message,
+        });
+    }
+
     pub(crate) fn issue(
         &mut self,
         check: &'static str,

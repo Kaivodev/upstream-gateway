@@ -5,8 +5,8 @@ use crate::{
     probes::{Case, Run, control},
     report::{Report, Scenario, ScenarioStatus, Status},
 };
-use anyhow::{Result, ensure};
-use plugin_package::Manifest;
+use anyhow::{Context, Result, ensure};
+use plugin_package::{Identifiers, Manifest};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -143,9 +143,22 @@ fn callbacks(report: &mut Report, cases: &[Case], run: &mut Run) -> Result<()> {
         "no completed callback containing an event",
         duplicate,
     )?;
+    let event_declaration = report.declarations.as_ref().and_then(|d| d.events.as_ref());
+    let event_limit = event_declaration.map(|e| e.per_order.get());
     let reordered = (|| {
         let mut groups: BTreeMap<_, Vec<&Case>> = BTreeMap::new();
         for c in callbacks {
+            if let Some(limit) = event_limit {
+                let count = c.actual["result"]["events"]
+                    .as_array()
+                    .context("missing callback events")?
+                    .len();
+                ensure!(
+                    count as u64 <= limit,
+                    "{} delivered {count} events for one order, contradicting events.per_order = {limit}",
+                    c.name()
+                );
+            }
             if let Some(order) = c.order()["order_id"].as_str() {
                 groups
                     .entry((order, c.sample["config"].to_string()))
@@ -170,6 +183,15 @@ fn callbacks(report: &mut Report, cases: &[Case], run: &mut Run) -> Result<()> {
                     );
                 }
             }
+            ensure!(
+                event_limit != Some(1) || ids.len() <= 1,
+                "events.per_order = 1 contradicted by distinct event IDs from callbacks for the same order and config: {}",
+                group
+                    .iter()
+                    .map(|c| c.name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
             let distinct = group
                 .iter()
                 .map(|c| events(c).to_string())
@@ -190,6 +212,20 @@ fn callbacks(report: &mut Report, cases: &[Case], run: &mut Run) -> Result<()> {
         }
         Ok((tested > 0).then(|| format!("reversed deliveries for {tested} orders")))
     })();
+    if let Some(events) = event_declaration.filter(|e| e.per_order.get() == 1)
+        && reordered.is_ok()
+    {
+        report.scenarios.push(Scenario {
+            operation: "verify_callback".into(),
+            name: "reordered_events".into(),
+            status: ScenarioStatus::NotApplicable,
+            reason: format!(
+                "events.per_order = 1 permits one event per order ({})",
+                events.evidence
+            ),
+        });
+        return Ok(());
+    }
     record(
         report,
         "verify_callback",
@@ -246,6 +282,7 @@ fn route_key(request: &Value) -> (&str, &str) {
 fn unknown_dispatch(
     report: &Report,
     endpoints: &Value,
+    identifiers: Option<&Identifiers>,
     cases: &[Case],
     run: &mut Run,
 ) -> Result<Option<String>> {
@@ -256,7 +293,14 @@ fn unknown_dispatch(
         .map(|d| d.routes.as_slice())
         .unwrap_or_default();
     let read_only = |case: &Case, request: &Value| {
-        crate::verification::classify(endpoints, &case.sample, request, routes).is_ok()
+        crate::verification::classify_with_identifiers(
+            endpoints,
+            identifiers,
+            &case.sample,
+            request,
+            routes,
+        )
+        .is_ok()
     };
     let requests = |c: &Case| {
         c.sample["exchanges"]
@@ -279,10 +323,13 @@ fn unknown_dispatch(
                 && c.sample["input"]["refund_id"] == input["refund_id"]
                 && c.sample["config"] == create.sample["config"]
         };
-        let following = if let Some((s, pos)) = sequences
+        let position = sequences
             .iter()
-            .find_map(|s| Some((s, s.iter().position(|n| n == create.name())?)))
-        {
+            .find_map(|s| Some((s, s.iter().position(|n| n == create.name())?)));
+        let following = if let Some((s, pos)) = position {
+            if pos + 1 == s.len() {
+                continue;
+            }
             s[pos + 1..]
                 .iter()
                 .map(|n| {
@@ -363,7 +410,11 @@ fn unknown_dispatch(
                 );
             }
         }
-        tested += 1;
+        // Keep the existing cross-fixture checks for unlisted creates. Only a
+        // witnessed sequence can establish coverage when a recipe was supplied.
+        if report.recipe.is_none() || position.is_some() {
+            tested += 1;
+        }
     }
     Ok((tested > 0 && !missing_query)
         .then(|| format!("{tested} unknown dispatch sequences contained only subsequent queries")))
@@ -380,7 +431,13 @@ pub(crate) fn check(
     }
     if m.operations.iter().any(|op| op == "create_refund") {
         refunds::check(report, cases)?;
-        let result = unknown_dispatch(report, &serde_json::to_value(&m.endpoints)?, cases, run);
+        let result = unknown_dispatch(
+            report,
+            &serde_json::to_value(&m.endpoints)?,
+            m.identifiers.as_ref(),
+            cases,
+            run,
+        );
         record(
             report,
             "create_refund",
@@ -506,7 +563,7 @@ mod tests {
             "schema":"kaivo.plugin.declarations.v1","routes":[route("query","read_only"),route("create","money_moving")]
         })).unwrap()).unwrap());
         assert!(
-            unknown_dispatch(&report, &endpoints, &cases, &mut replay)
+            unknown_dispatch(&report, &endpoints, None, &cases, &mut replay)
                 .unwrap()
                 .is_some()
         );
@@ -517,7 +574,7 @@ mod tests {
             .push(second);
         cases[1].actual["requests"] = 2.into();
         cases[1].sample["expected"] = cases[1].actual.clone();
-        assert!(unknown_dispatch(&report, &endpoints, &cases, &mut replay).is_err());
+        assert!(unknown_dispatch(&report, &endpoints, None, &cases, &mut replay).is_err());
     }
 
     #[test]
@@ -539,6 +596,107 @@ mod tests {
                 "refund",
             ),
         ];
-        assert!(unknown_dispatch(&Report::new(), &json!({}), &cases, &mut replay).is_err());
+        assert!(unknown_dispatch(&Report::new(), &json!({}), None, &cases, &mut replay).is_err());
+    }
+
+    #[test]
+    fn recipe_requires_a_witness_and_checks_all_of_its_followups() {
+        let input = json!({"order":{"order_id":"one"},"refund_id":"r"});
+        let unknown = json!({"category":"unknown","requests":1});
+        let mut report = Report::new();
+        let terminal = json!({"name":"create_refund/timeout","actions":[{"run":"create_refund"}]});
+        let mut cases = vec![case(
+            "create_refund/timeout",
+            input.clone(),
+            unknown.clone(),
+            "create",
+        )];
+        report.recipe = Some(json!({"scenarios":[terminal]}));
+        let check =
+            |r: &Report, cs: &[Case]| unknown_dispatch(r, &json!({}), None, cs, &mut replay);
+        assert!(check(&report, &cases).unwrap().is_none());
+
+        cases.push(case(
+            "create_refund/driver_1_0",
+            input.clone(),
+            unknown,
+            "create",
+        ));
+        cases.push(case(
+            "query_refund/after_unknown_create",
+            input,
+            json!({"category":"completed","requests":1}),
+            "lookup",
+        ));
+        let sequence = json!({"name":cases[2].name(),"actions":[{"run":"create_refund"},{"run":"query_refund"}]});
+        report.recipe = Some(json!({"scenarios":[terminal,sequence]}));
+        assert!(
+            check(&report, &cases).unwrap().is_some(),
+            "terminal unknown masked the witnessed query"
+        );
+        let original = cases[2].sample.clone();
+        for (key, change) in [
+            (
+                "input",
+                json!({"order":{"order_id":"one"},"refund_id":"other"}),
+            ),
+            ("config", json!({"account":"other"})),
+            ("credentials", json!({"profile":"other"})),
+        ] {
+            cases[2].sample[key] = change;
+            assert!(check(&report, &cases).is_err(), "{key}");
+            cases[2].sample = original.clone();
+        }
+        cases[2].sample["operation"] = "create_refund".into();
+        cases[2].sample["name"] = "create_refund/retry".into();
+        let scenario = &mut report.recipe.as_mut().unwrap()["scenarios"][1];
+        scenario["name"] = cases[2].name().into();
+        scenario["actions"][1]["run"] = "create_refund".into();
+        assert!(check(&report, &cases).is_err());
+    }
+
+    #[test]
+    fn declared_event_count_is_checked_before_excusing_reorder() {
+        let event = |id: &str| json!({"event_id":id,"body":{"payment":{"order_id":"one"}}});
+        let callback = |id: &str| {
+            case(
+                &format!("verify_callback/{id}"),
+                json!({"order":{"order_id":"one"},"raw":{"body":id}}),
+                json!({"category":"completed","result":{"events":[event(id)]}}),
+                "",
+            )
+        };
+        let check = |limit: Option<u64>, cases: &[Case]| {
+            let mut report = Report::new();
+            if let Some(n) = limit {
+                report.declarations = Some(crate::declarations::parse(&serde_json::to_vec(&json!({
+                    "schema":"kaivo.plugin.declarations.v1","events":{"per_order":n,"evidence":"Synthetic protocol section 2"}
+                })).unwrap()).unwrap());
+            }
+            callbacks(&mut report, cases, &mut replay).unwrap();
+            let rows = serde_json::to_value(&report.scenarios).unwrap();
+            assert_eq!(rows[0]["name"], "duplicate_events");
+            assert_eq!(rows[0]["status"], "passed");
+            rows[1].clone()
+        };
+        let mut cases = [callback("a"), callback("b")];
+        assert_eq!(check(None, &cases[..1])["status"], "uncovered");
+        let row = check(Some(1), &cases[..1]);
+        assert_eq!(row["status"], "not_applicable");
+        assert!(row["reason"].as_str().unwrap().contains("events.per_order"));
+        assert_eq!(check(Some(2), &cases[..1])["status"], "uncovered");
+        assert_eq!(check(Some(2), &cases)["status"], "passed");
+        let row = check(Some(1), &cases);
+        assert_eq!(row["status"], "failed");
+        assert!(row["reason"].as_str().unwrap().contains("distinct event"));
+        cases[1].sample["config"] = json!({"account":"another"});
+        assert_eq!(check(Some(1), &cases)["status"], "not_applicable");
+        cases[1].actual["result"]["events"] = json!([event("b"), event("c"), event("d")]);
+        cases[1].sample["expected"] = cases[1].actual.clone();
+        for limit in [1, 2] {
+            let row = check(Some(limit), &cases);
+            assert_eq!(row["status"], "failed");
+            assert!(row["reason"].as_str().unwrap().contains("3 events"));
+        }
     }
 }

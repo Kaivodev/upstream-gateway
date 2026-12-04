@@ -8,14 +8,18 @@ use base64::prelude::*;
 use plugin_package::Manifest;
 use serde_json::Value;
 
+fn definite_facts(result: &Value) -> Option<&Value> {
+    result
+        .get("payment")
+        .or_else(|| result.get("refund"))
+        .filter(|facts| facts["status"].as_str().is_some_and(|s| s != "unknown"))
+}
+
 pub fn current_facts(baseline: &Value, actual: &Value) -> bool {
     let r = &actual["result"];
-    let facts = r.get("payment").or_else(|| r.get("refund"));
     actual["category"] == "completed"
         && baseline["category"] == "completed"
-        && facts.is_some_and(|f| {
-            f["order_id"].is_string() && f["status"].as_str().is_some_and(|s| s != "unknown")
-        })
+        && definite_facts(r).is_some_and(|f| f["order_id"].is_string())
         && r == &baseline["result"]
         && r.get("state").is_none()
 }
@@ -60,7 +64,11 @@ pub(crate) fn check(
         .collect::<Vec<_>>();
     let mut queries = cases
         .iter()
-        .filter(|c| c.operation().starts_with("query_") && c.actual["category"] == "completed")
+        .filter(|c| {
+            c.operation().starts_with("query_")
+                && c.actual["category"] == "completed"
+                && definite_facts(&c.actual["result"]).is_some()
+        })
         .peekable();
     if queries.peek().is_none() {
         report.issue(
@@ -237,6 +245,78 @@ mod tests {
         );
         assert!(matches!(report.checks["state"], Status::Passed));
     }
+    fn verification_queries(
+        kind: &str,
+        statuses: &[Value],
+        replay_status: &str,
+    ) -> (Value, Vec<String>) {
+        let mut m = manifest();
+        m.r#type = "verification".into();
+        m.requires.clear();
+        m.state = None;
+        let cases: Vec<_> = statuses
+            .iter()
+            .enumerate()
+            .map(|(i, status)| {
+                let name = format!("query_{kind}/case_{i}");
+                let facts = json!({"order_id":"one", "status":status});
+                let input = if kind == "payment" {
+                    json!({"order_id":"one"})
+                } else {
+                    json!({"order":{"order_id":"one"},"refund_id":"two"})
+                };
+                Case {
+                    path: format!("{name}.json"),
+                    sample: json!({"name":name,"operation":format!("query_{kind}"),"input":input}),
+                    actual: json!({"category":"completed","result":{(kind):facts}}),
+                }
+            })
+            .collect();
+        let mut runs = vec![];
+        let mut report = Report::new();
+        check(&mut report, &m, &cases, &mut |sample| {
+            runs.push(sample["name"].as_str().unwrap().to_string());
+            Ok(Observation {
+                actual: json!({"category":"completed","result":{(kind):{"order_id":"one","status":replay_status}}}),
+                matched: true, steps: vec![], descriptors: vec![], lengths: vec![]
+            })
+        }).unwrap();
+        (serde_json::to_value(report).unwrap(), runs)
+    }
+
+    #[test]
+    fn only_definite_query_controls_are_exercised() {
+        for (kind, status) in [("payment", "paid"), ("refund", "succeeded")] {
+            let (report, runs) = verification_queries(
+                kind,
+                &[json!("unknown"), json!(status), Value::Null],
+                status,
+            );
+            assert_eq!(runs, [format!("query_{kind}/case_1")]);
+            assert_eq!(report["scenarios"].as_array().unwrap().len(), 1);
+            assert_eq!(report["checks"]["state"], "passed");
+        }
+    }
+
+    #[test]
+    fn unknown_queries_leave_state_uncovered() {
+        let (report, runs) = verification_queries("payment", &[json!("unknown")], "unknown");
+        assert_eq!(report["checks"]["state"], "uncovered");
+        assert_eq!(
+            report["findings"][0]["message"],
+            "missing positive query fixture"
+        );
+        assert!(runs.is_empty() && report["scenarios"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unknown_variant_of_a_definite_query_fails_state() {
+        let (report, runs) = verification_queries("refund", &[json!("succeeded")], "unknown");
+        assert_eq!(runs, ["query_refund/case_0"]);
+        assert_eq!(report["checks"]["state"], "failed");
+        assert_eq!(report["scenarios"][0]["status"], "failed");
+    }
+
     #[test]
     fn state_evidence_requires_a_positive_query() {
         let mut report = Report::new();

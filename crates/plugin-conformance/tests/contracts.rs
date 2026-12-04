@@ -412,3 +412,45 @@ fn refund_shape_is_strict_and_the_limit_is_optional() {
         assert!(parse(json!({"partial":true,"per_order":limit})).is_err());
     }
 }
+
+#[test]
+fn route_placeholders_are_named_whole_segments() {
+    let parse_path = |path: &str| {
+        declarations::parse(&serde_json::to_vec(&json!({"schema":"kaivo.plugin.declarations.v1",
+            "routes":[{"endpoint":"api","method":"GET","path":path,"use":"none","authority":"read_only"}]})).unwrap())
+    };
+    assert!(parse_path("/orders/{order_wire_id}/refunds/{refund_wire_id}").is_ok());
+    for invalid in [
+        "/x/prefix-{order_wire_id}",
+        "/x/{other}",
+        "/x/{refund_wire_id",
+        "/x/}",
+    ] {
+        assert!(parse_path(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn event_limit_requires_a_positive_count_and_protocol_evidence() {
+    let parse = |events: Value| {
+        declarations::parse(
+            &serde_json::to_vec(&json!({
+                "schema":"kaivo.plugin.declarations.v1", "events":events
+            }))
+            .unwrap(),
+        )
+    };
+    assert!(parse(json!({"per_order":2,"evidence":"Synthetic notification protocol"})).is_ok());
+    for invalid in [
+        Value::Null,
+        json!({}),
+        json!({"per_order":1}),
+        json!({"evidence":"section 3"}),
+        json!({"per_order":0,"evidence":"section 3"}),
+        json!({"per_order":1,"evidence":"  "}),
+        json!({"per_order":true,"evidence":"section 3"}),
+        json!({"per_order":1,"evidence":"section 3","skip":true}),
+    ] {
+        assert!(parse(invalid).is_err());
+    }
+}

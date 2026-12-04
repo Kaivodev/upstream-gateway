@@ -294,6 +294,16 @@
               "null"
             ],
             "minimum": 0
+          },
+          "diverged_at_request": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based index of the request refused by strict replay during a partial attribute measurement."
+          },
+          "unmeasured_steps": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of baseline guest steps after the step that produced the refused request."
           }
         },
         "required": [
@@ -305,7 +315,15 @@
           "diagnostic",
           "response_bytes"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentRequired": {
+          "diverged_at_request": [
+            "unmeasured_steps"
+          ],
+          "unmeasured_steps": [
+            "diverged_at_request"
+          ]
+        }
       }
     },
     "verification_access": {

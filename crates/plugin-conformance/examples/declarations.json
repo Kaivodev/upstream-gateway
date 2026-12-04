@@ -31,7 +31,16 @@
     {
       "endpoint": "api",
       "method": "POST",
-      "path": "/lookup",
+      "path": "/lookup/{order_wire_id}",
+      "action": null,
+      "credential": "verify_token",
+      "use": "placement",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "GET",
+      "path": "/refunds/{refund_wire_id}",
       "action": null,
       "credential": "verify_token",
       "use": "placement",
@@ -44,5 +53,9 @@
       "scope": "read_only",
       "evidence": "Synthetic trade query route"
     }
-  ]
+  ],
+  "events": {
+    "per_order": 1,
+    "evidence": "Synthetic trade protocol, section 2.1 (payment notifications)"
+  }
 }

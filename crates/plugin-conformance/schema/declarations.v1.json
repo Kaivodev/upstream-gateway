@@ -84,7 +84,8 @@
           },
           "path": {
             "type": "string",
-            "pattern": "^/"
+            "pattern": "^(?:/(?:[^/{}]*|\\{(?:order_wire_id|refund_wire_id)\\}))+$",
+            "description": "Literal endpoint-relative path. A whole segment may name the exercised fixture’s host-mapped order or refund wire ID."
           },
           "action": {
             "oneOf": [
@@ -193,6 +194,26 @@
       },
       "required": [
         "partial"
+      ],
+      "additionalProperties": false
+    },
+    "events": {
+      "description": "Protocol limit on callback events for one order.",
+      "type": "object",
+      "properties": {
+        "per_order": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "per_order",
+        "evidence"
       ],
       "additionalProperties": false
     }

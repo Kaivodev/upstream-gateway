@@ -536,6 +536,123 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.invoke("capabilities", "--reviewer", "absent")["rows"], [])
 
 
+class FamilyChecks(unittest.TestCase):
+    setUp = Commands.setUp
+    invoke = Commands.invoke
+
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.trade = Path(temp.name) / "trade"
+        cls.verify = Path(temp.name) / "verify"
+        for pkg in [cls.trade, cls.verify]:
+            subprocess.run([CTL, "build", "--plugin", ROOT / "plugins/epay-v2" / pkg.name,
+                            "--out", pkg, "--allow-uncommitted"], check=True)
+
+    def test_terminal_unknown_and_separate_query_witness(self):
+        pkg = shutil.copytree(self.trade, self.dir / "witness")
+        fixtures = pkg / "fixtures"
+        create = json.loads((fixtures / "create_refund_driver_16_5.json").read_bytes())
+        timeout = json.loads((fixtures / "create_refund_timeout.json").read_bytes())
+        create["name"] = "create_refund/driver_1_0"
+        create["expected"] = timeout["expected"]
+        create["slots"] = []
+        create["exchanges"][0].pop("response")
+        create["exchanges"][0]["error"] = timeout["exchanges"][0]["error"]
+        (fixtures / "create_refund_driver_1_0.json").write_bytes(canonical(create))
+        recipe = self.dir / "recipe.json"
+        recipe.write_bytes(canonical({"version": 1, "role": "trade", "scenarios": [
+            {"name": "create_refund/timeout", "actions": [{"run": "create_refund"}]},
+            {"name": "query_refund/success", "actions": [{"run": "create_refund"}, {"run": "query_refund"}]},
+            {"name": "create_refund/signature_error", "actions": [{"run": "create_refund"}]},
+        ]}))
+        report = self.invoke("conformance", "--dir", pkg, "--recipe", recipe, code=1)
+        self.assertEqual(report["checks"]["replay"], "passed", report["findings"])
+        row = next(s for s in report["scenarios"] if s["name"] == "unknown_dispatch_queries")
+        self.assertEqual(row["status"], "passed", row)
+
+    def test_single_event_protocol_still_requires_duplicate_delivery(self):
+        sidecar = self.dir / "events.json"
+        sidecar.write_bytes(canonical({"schema": SCHEMA,
+            "events": {"per_order": 1, "evidence": "Synthetic protocol section 2"}}))
+        report = self.invoke("conformance", "--dir", self.trade, "--declarations", sidecar, code=1)
+        self.assertEqual(report["checks"]["structure"], "passed", report["findings"])
+        rows = {s["name"]: s for s in report["scenarios"]}
+        self.assertEqual(rows["duplicate_events"]["status"], "passed")
+        self.assertEqual(rows["reordered_events"]["status"], "not_applicable")
+        self.assertIn("events.per_order", rows["reordered_events"]["reason"])
+
+    def test_inspect_event_limit_and_evidence(self):
+        sidecar = self.dir / "events.json"
+        events = {"per_order": 1, "evidence": "Synthetic protocol section 2"}
+        sidecar.write_bytes(canonical({"schema": SCHEMA, "events": events}))
+        args = ("inspect", "--dir", self.trade, "--declarations", sidecar)
+        with self.subTest(output="json"):
+            self.assertEqual(self.invoke(*args)["derived"].get("events"), events)
+        with self.subTest(output="human"):
+            human = self.invoke(*args, human=True)
+            self.assertIn("\nEvents per order\n", human)
+            section = human.split("Events per order\n", 1)[1].split("\n\n", 1)[0]
+            self.assertIn("events.per_order  1", section)
+            self.assertIn('events.evidence  "Synthetic protocol section 2"', section)
+
+    def test_single_event_declaration_disagrees_with_two_manifest_kinds(self):
+        pkg = shutil.copytree(self.trade, self.dir / "events")
+        (pkg / "conformance.json").write_bytes(canonical({"schema": SCHEMA,
+            "events": {"per_order": 1, "evidence": "Synthetic protocol section 2"}}))
+        path = pkg / "manifest.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["callback"]["events"] = ["payment", "refund"]
+        if "callback.event-refund@1" not in manifest["requires"]:
+            manifest["requires"].append("callback.event-refund@1")
+        path.write_bytes(canonical(manifest))
+        report = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(report["checks"]["structure"], "failed")
+        self.assertTrue(any("events.per_order" in f["message"] and "kind" in f["message"]
+                            for f in report["findings"]), report["findings"])
+
+    def test_attribute_in_request_has_partial_measurement(self):
+        report = self.invoke("conformance", "--dir", self.trade, code=1)
+        self.assertEqual(report["checks"]["replay"], "passed", report["findings"])
+        rows = {p["variant"]: p for p in report["resource_probes"]
+                if p["fixture"].endswith("create_payment_success.json")}
+        baseline_steps = len(rows["baseline"]["steps"])
+        for variant in ["attribute/buyer.ip", "attributes_all"]:
+            with self.subTest(variant=variant):
+                probe = rows[variant]
+                self.assertEqual(probe["outcome"], "transport_connect")
+                self.assertEqual(probe["diverged_at_request"], 0)
+                self.assertGreater(probe["steps"][0]["fuel"], 0)
+                self.assertEqual(probe["unmeasured_steps"], baseline_steps - len(probe["steps"]))
+
+        human = self.invoke("conformance", "--dir", self.trade, code=1, human=True)
+        partials = [p for p in report["resource_probes"] if "diverged_at_request" in p]
+        lines = [line[line.index("PARTIAL "):] for line in human.splitlines() if "PARTIAL " in line]
+        expected = [f"PARTIAL {p['fixture']} {p['variant']} diverged_at_request={p['diverged_at_request']} "
+                    f"unmeasured_steps={p['unmeasured_steps']}" for p in partials]
+        self.assertCountEqual(lines, expected)
+
+    def test_only_the_fixture_wire_id_matches_a_path_segment(self):
+        pkg = shutil.copytree(self.verify, self.dir / "verify")
+        path = pkg / "fixtures/query_payment_timeout.json"
+        f = json.loads(path.read_bytes())
+        f["input"]["order_id"] = "query"
+        req = f["exchanges"][0]["request"]
+        body = base64.b64decode(req["body"]).replace(b"test-epay-qp-timeout", b"query")
+        req["body"] = base64.b64encode(body).decode()
+        signed = b"&".join(pair for pair in body.split(b"&") if not pair.startswith((b"sign=", b"sign_type=")))
+        f["signatures"][0]["parts"][0]["sha256"] = hashlib.sha256(signed).hexdigest()
+        path.write_bytes(canonical(f))
+        (pkg / "conformance.json").write_bytes(canonical({"schema": SCHEMA, "routes": [{
+            "method": "POST", "endpoint": "api", "path": "/api/pay/{order_wire_id}",
+            "credential": "query_private_key", "use": "signing", "authority": "read_only"}]}))
+        report = self.invoke("conformance", "--dir", pkg, code=1)
+        self.assertEqual(report["checks"]["replay"], "passed", report["findings"])
+        calls = report["verification_access"]["calls"]
+        self.assertEqual([c["fixture"] for c in calls if c["classified"]],
+                         [next(c["fixture"] for c in calls if c["fixture"].endswith(path.name))])
+
 if __name__ == "__main__":
     os.environ["CARGO_NET_OFFLINE"] = "true"
     unittest.main()

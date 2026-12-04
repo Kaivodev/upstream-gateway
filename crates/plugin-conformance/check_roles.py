@@ -23,13 +23,29 @@ def unique_members(pairs):
     return obj
 
 
-def check_report(report, has_fixtures, exit_code, allow_pending):
+def partial_probes(report):
+    reviews = {}
+    unmeasured = 0
+    for index, probe in enumerate(report["resource_probes"]):
+        if ("diverged_at_request" in probe) != ("unmeasured_steps" in probe):
+            raise ValueError(f"resource_probes/{index} has incomplete partial measurement fields")
+        if "diverged_at_request" in probe:
+            reviews[f"/resource_probes/{index}"] = (
+                f"PARTIAL {probe['fixture']} {probe['variant']} diverged_at_request={probe['diverged_at_request']} "
+                f"unmeasured_steps={probe['unmeasured_steps']}")
+            unmeasured += probe["unmeasured_steps"]
+    return reviews, unmeasured
+
+
+def check_report(report, has_fixtures, exit_code, allow_pending, partial_reviews):
     checks = report["checks"]
     errors = []
     family = []
     explained = set()
     for finding in report["findings"]:
         path = finding["path"]
+        if has_fixtures and finding["severity"] == "review" and partial_reviews.get(path) == finding["message"]:
+            continue
         detail = f"{path} {finding['message']}"
         parts = path.split("/", 3)
         if (has_fixtures and parts[:2] == ["", "checks"] and len(parts) >= 3
@@ -111,9 +127,11 @@ def main():
                     raise ValueError(f"conformance exited {result.returncode}")
                 report = json.loads(result.stdout, object_pairs_hook=unique_members)
                 validate(report, schema, schema)
+                partial_reviews, unmeasured = partial_probes(report)
                 print(f"{name} {time.monotonic()-start:.2f}s {report['checks']} "
-                      f"probes={len(report['resource_probes'])} peaks={report['resource_peaks']}", flush=True)
-                family, errors = check_report(report, has_fixtures, result.returncode, allow_pending)
+                      f"probes={len(report['resource_probes'])} partial_probes={len(partial_reviews)} "
+                      f"unmeasured_steps={unmeasured} peaks={report['resource_peaks']}", flush=True)
+                family, errors = check_report(report, has_fixtures, result.returncode, allow_pending, partial_reviews)
                 if has_fixtures:
                     family_findings[name] = family
                 if errors:

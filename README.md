@@ -72,7 +72,7 @@ changing dependencies.
 
 ### Offline approval commands
 
-All four commands accept `--format human|json`. JSON output is canonical UTF-8 with one trailing newline. Success returns 0, findings or incomplete evidence return 1, and usage, I/O or host failures return 2.
+All four commands accept `--format human|json`. JSON output is canonical UTF-8 with one trailing newline. Successful checks return 0, failed checks or incomplete required evidence return 1, and usage, I/O or host failures return 2.
 
 | Command | Evidence |
 | --- | --- |
@@ -89,6 +89,18 @@ Both commands check simulator evidence references against `--repo PATH`. Running
 The repository gate validates each conformance report and requires lint, structure, baseline replay agreement and registry checks to pass. It prints family findings from scenarios, state, resources and verification routes with a count per fixture-backed role. Use `ALLOW_PENDING_B2=1 make conformance CONFORMANCE_STRICT_FAMILIES=1` to fail the gate on those findings. Direct `pluginctl conformance` exits 1 on a family finding in either mode.
 
 Keep optional public declarations at `plugins/<family>/<role>/conformance.json`. Use `--declarations` to bind that file to a detached build. Inspect and conformance also recognize a sidecar beside the input manifest. The sidecar digest covers its exact file bytes. The package digest covers the canonical manifest and component. The transitional `make conformance` gate checks each role and lists fixture-free roles as `awaiting_fixtures`. [Declaration schema](crates/plugin-conformance/schema/declarations.v1.json) · [Declaration example](crates/plugin-conformance/examples/declarations.json) · [Report schema](crates/plugin-conformance/schema/conformance.v1.json) · [Report example](crates/plugin-conformance/examples/conformance.json)
+
+A verification route can use `{order_wire_id}` and `{refund_wire_id}` as whole path segments. For example, `/v3/pay/transactions/out-trade-no/{order_wire_id}` matches the order number the host maps from that fixture's input and config. All other segments match literally. Method, endpoint, action and credential checks still apply.
+
+With `--recipe`, `unknown_dispatch_queries` needs a sequence in which an unknown refund create is followed exclusively by queries of that same order and refund, using the same config and credentials. A terminal unknown create contributes no follow-up evidence. A separate sequence can supply the witness by exercising its own unknown create and query together.
+
+Protocols with a documented notification limit can declare `"events": {"per_order": 1, "evidence": "Protocol section 2.1"}`. One event per order makes `reordered_events` inapplicable. Two distinct event IDs on completed callbacks for the same order and config contradict a one-event declaration. For any declared limit, a single delivery exceeding it fails the check. Multiple callback event kinds conflict with a one-event declaration. The “Events per order” section of `pluginctl inspect` shows the declared limit and its evidence. A higher limit or an omitted declaration requires the usual reordered deliveries. Duplicate delivery remains a separate required check.
+
+A maximum-attribute probe can measure through the guest step that produces a refused request. Strict replay must have served the preceding exchanges with matching signing descriptors. The recorded request at the refusal index must contain the original value of a changed attribute as a whole token in its URL, header values or decoded body. Raw, percent-encoded, form-encoded and JSON string-escaped values qualify. Adjacent ASCII letters or digits disqualify a match. For a combined probe one changed attribute present in the baseline suffices. A diverging probe for an absent attribute requires a new create fixture with that attribute present (any value).
+
+Each partial row gives the zero-based `diverged_at_request` and the number of `unmeasured_steps` remaining in the baseline, including processing the refused request's response. Each row has a `review` finding pointing to its index in `resource_probes`. Human conformance output displays the finding on its own `PARTIAL` line. The repository gate prints the partial count and total unmeasured steps for each role.
+
+The state check exercises completed payment and refund queries with a definite status. A role with only unknown-status queries reports missing positive query coverage. Each replayed state variant must reproduce the definite baseline facts.
 
 ### Recording v4 fixtures
 

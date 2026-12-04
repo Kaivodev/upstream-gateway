@@ -70,6 +70,34 @@ esac
             for finding in findings:
                 self.assertIn(f"{finding['path']} {finding['message']}", result.stdout)
 
+    def test_partial_probe_counts_and_unmeasured_steps(self):
+        probe = {"fixture": "create.json", "variant": "attribute/buyer.device", "outcome": "transport_connect",
+                 "category": "not_sent", "diagnostic": None, "response_bytes": None,
+                 "steps": [{"fuel": 10, "memory_bytes": 1024}]}
+        rows = [dict(probe, diverged_at_request=0, unmeasured_steps=2),
+                dict(probe, variant="attributes_all", diverged_at_request=0, unmeasured_steps=3), probe]
+        for probes, count, steps in [(rows, 2, 5), ([], 0, 0)]:
+            with self.subTest(count=count):
+                result = self.gate(dict(self.report, resource_probes=probes), 0, strict=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertRegex(result.stdout, rf"plugins/sample/trade [^\n]*partial_probes={count} unmeasured_steps={steps}\b")
+        for key in ["unmeasured_steps", "diverged_at_request"]:
+            row = dict(rows[0])
+            del row[key]
+            self.assertNotEqual(self.gate(dict(self.report, resource_probes=[row]), 0).returncode, 0)
+
+    def test_only_reviews_describing_a_partial_row_are_informational(self):
+        row = {"fixture": "create.json", "variant": "attributes_all", "outcome": "transport_connect",
+               "category": "not_sent", "diagnostic": None, "response_bytes": None,
+               "steps": [{"fuel": 10, "memory_bytes": 1024}], "diverged_at_request": 0, "unmeasured_steps": 2}
+        review = {"severity": "review", "path": "/resource_probes/0",
+                  "message": "PARTIAL create.json attributes_all diverged_at_request=0 unmeasured_steps=2"}
+        for note, code in [(review, 0), (dict(review, severity="error"), 1),
+                           (dict(review, message="other evidence"), 1), (dict(review, path="/resource_probes/1"), 1)]:
+            with self.subTest(note=note):
+                result = self.gate(dict(self.report, resource_probes=[row], findings=[note]), 0, strict=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+
     def test_pending_requires_explicit_opt_in(self):
         for allow in (None, "0", "true", "1"):
             enabled = allow == "1"

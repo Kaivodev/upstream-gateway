@@ -62,6 +62,7 @@ fn derived(m: &Manifest, d: Option<&Declarations>) -> Value {
         "fuel_per_step":fuel,"step_wall_ms":wall.as_millis() as u64,"memory_bytes":Limits::MEMORY_BYTES,
         "response_bytes":m.max_response_bytes.unwrap_or(Limits::BODY_BYTES as u32)},
         "refunds":d.and_then(|d| d.refunds),
+        "events":d.and_then(|d| d.events.as_ref()),
         "verification_access":{"status":status,"routes":routes,"credential_authority":authority,"exceptions":exceptions}})
 }
 
@@ -142,6 +143,7 @@ pub fn human(v: &Value) -> Result<String> {
         ),
         ("Attributes and buyer privacy", &["/manifest/attributes"]),
         ("Refunds", &["/derived/refunds"]),
+        ("Events per order", &["/derived/events"]),
         (
             "Operations and capabilities",
             &[
