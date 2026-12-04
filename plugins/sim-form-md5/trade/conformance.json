@@ -1,0 +1,7 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "refunds": {
+    "partial": false,
+    "per_order": 1
+  }
+}

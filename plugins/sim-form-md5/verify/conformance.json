@@ -1,0 +1,28 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/md5-demo/query",
+      "credential": "query_key",
+      "use": "signing",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/md5-demo/refund-query",
+      "credential": "query_key",
+      "use": "signing",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "query_key",
+      "scope": "read_only",
+      "evidence": "Simulator convention: the form-md5 query_shared_secret signs only payment and refund queries (upstream-sim README, credential table)."
+    }
+  ]
+}
