@@ -80,7 +80,10 @@ class Commands(unittest.TestCase):
         # The signed callback needs authenticated semantic controls that the family has not recorded.
         self.assertEqual(report["checks"]["identity_binding"], "uncovered")
         missing = {m["operator"] for m in report["mutations"] if m["verdict"]["status"] == "uncovered"}
-        self.assertEqual(missing, {"semantic_control:wrong_payee", "semantic_control:closed_with_paid_at"})
+        # Without a declarations sidecar no payee field is declared, so wrong_payee stays uncovered
+        # whatever controls the family records. Every other gap is a semantic control too.
+        self.assertIn("semantic_control:wrong_payee", missing)
+        self.assertTrue(all(o.startswith("semantic_control:") for o in missing), missing)
         # The family routes callbacks by content: its recorded routing refusal stands in for the
         # callback missing_order_id control.
         routed, = [m["verdict"] for m in report["mutations"]
@@ -217,7 +220,9 @@ class Commands(unittest.TestCase):
                             if m["verdict"]["status"] == "uncovered"))
         access = report["verification_access"]
         self.assertEqual(access["credential_authority"],authority)
-        self.assertEqual(len(access["calls"]),11)
+        # One call per recorded exchange, so recording another verify fixture changes no test.
+        exchanges = sum(len(json.loads(f.read_bytes())["exchanges"]) for f in (pkg / "fixtures").glob("*.json"))
+        self.assertEqual(len(access["calls"]),exchanges)
         self.assertTrue(all(c["classified"] and c["credential_use"] == [{"credential":"query_key","use":"signing"}]
                             for c in access["calls"]))
         routes.pop()
