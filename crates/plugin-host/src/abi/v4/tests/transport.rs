@@ -936,6 +936,24 @@ fn transformed_response_identity_preserves_wire_bytes() {
     }
 }
 
+#[test]
+fn placement_free_request_body_limit() {
+    for len in [256 * 1024, 256 * 1024 + 1] {
+        let mut f = Fixture::default();
+        f.set("mode", "transport-sized-body");
+        f.set("body", &len.to_string());
+        let (f, out) = run(f, query());
+        let wire = f.wire.lock().unwrap();
+        if len == 256 * 1024 {
+            assert_eq!(error(&out), None);
+            assert_eq!((out.requests, wire.len()), (1, 1));
+            assert_eq!(wire[0].body.len(), len);
+        } else {
+            assert_eq!(error(&out), Some(Error::NotSent("request_limit")));
+            assert_eq!((out.requests, wire.len()), (0, 0));
+        }
+    }
+}
 
 #[test]
 fn rejected_requests_never_write_and_operation_wide_limits_hold() {

@@ -231,7 +231,11 @@ fn request(target: String, mode: &str) -> Request {
                 runtime::config("target").unwrap_or_else(|| format!("/{target}"))
             },
             headers,
-            body: runtime::config("body").unwrap_or_default().into_bytes(),
+            body: if mode == "transport-sized-body" {
+                vec![b'x'; runtime::config("body").unwrap().parse().unwrap()]
+            } else {
+                runtime::config("body").unwrap_or_default().into_bytes()
+            },
         };
     }
     let body = match mode {
