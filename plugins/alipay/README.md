@@ -117,7 +117,7 @@ The evidence labels follow the simulator README's Alipay comparison table. The m
 
 ## Required scenarios
 
-The recipes record 34 trade scenarios and 13 verification scenarios. Trade includes all 22 required cases, four additional precreate cases and eight conformance scenarios. Both roles query the same simulator orders and refunds. Apply each switch using `PUT /__test/scenarios/alipay-demo/<wire-order-id>`. “Pay” means POST the QR cashier URL. The recording guide includes the simulator configuration and commands. [Recording guide](record/README.md)
+The recipes record 35 trade scenarios (76 fixtures) and 13 verification scenarios (13 fixtures). Trade includes all 22 required cases, four additional precreate cases and nine conformance scenarios. Both roles query the same simulator orders and refunds. Apply each switch using `PUT /__test/scenarios/alipay-demo/<wire-order-id>`. “Pay” means POST the QR cashier URL. The recording guide includes the simulator configuration and commands. [Recording guide](record/README.md)
 
 The table gives the dispatch category and includes the code and diagnostic when present.
 
@@ -157,16 +157,17 @@ The table gives the dispatch category and includes the code and diagnostic when 
 | Trade | `query_refund/after_create_signature_error` | completed, refund status `succeeded`, binding `refund-id` | Replace the `create_refund/signature_error` order override with `{"callback_disabled":true}` to clear `response_invalid_signature=true`. Query its original 75-fen refund ID. |
 | Both | `query_payment/missing_order_id` | unknown / `upstream_unknown` (`malformed`) | Pay, then set `content_query_missing_order_id=true`. Both roles query the same order. The signed response omits `out_trade_no` and retains `trade_no`. |
 | Trade | `verify_callback/closed_with_paid_at` | completed, one payment event with status `unknown`, binding `order-id`, observed `paid_at` and no movements | Set `callback_disabled=false` and `content_callback_closed_with_paid_time=true` before payment. The signed `TRADE_CLOSED` form keeps `out_trade_no` and `gmt_payment` and omits refund fields. Wait for it, route by content and verify against the same order. |
+| Trade | `query_refund/after_unknown_create` | completed, refund status `succeeded`, binding `refund-id` | Pay 300 fen, then create a 75-fen refund with `api_fault=disconnect`. After the unknown dispatch, clear the fault and query the same order and refund ID. |
 
 ### Conformance evidence
 
 Both roles returned `unknown` for signed queries with the wrong payee (`identity_mismatch`) or a missing order ID (`malformed`). Trade rejected the signed wrong-payee callback with `identity_mismatch`. Both the closed query and the closed payment notification completed with payment status `unknown`, the observed `paid_at` and no movements. For `verify_callback/missing_order_id`, content routing refuses the form in `route_callback/malformed`, so conformance treats verification as not applicable.
 
-Trade recorded two distinct verified payment events for one partially refunded order. The two `query_refund/after_create_*` scenarios supply the follow-up queries for `unknown_dispatch_queries` and confirm that both original refunds succeeded.
+Trade recorded two distinct verified payment events for one partially refunded order. `query_refund/after_unknown_create` supplies the in-sequence follow-up query for `unknown_dispatch_queries`. The refund create returned `unknown` with `transport_response`, and the next dispatch queried the same refund ID and observed `succeeded`. The two `query_refund/after_create_*` scenarios also confirm their original refunds succeeded.
 
 Offline page pay records the full 2,048-byte `order.return_url`, so the attribute probe reproduces the signed redirect at the declared maximum.
 
-The trade sidecar identifies both read-only query actions on `POST /gateway.do` by their form method. The verify sidecar declares the same two routes and the authority of each verification credential. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
+The trade sidecar identifies both read-only query actions on `POST /gateway.do` by their form method declares `seller_id` as the payee of the query response and the notification, and declares the payment statuses each message class can express: queries report pending, paid, closed or unknown, and notifications also reversed. The verify sidecar declares the same two routes, the query statuses and the authority of each verification credential. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
 
 ### Additional protocol coverage
 

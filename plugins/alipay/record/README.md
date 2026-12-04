@@ -90,6 +90,7 @@ The table gives the dispatch category and includes the code and diagnostic when 
 | Trade | `query_refund/after_create_signature_error` | completed, refund status `succeeded`, binding `refund-id` | Replace the `create_refund/signature_error` order override with `{"callback_disabled":true}` to clear `response_invalid_signature=true`. Query its original 75-fen refund ID. |
 | Both | `query_payment/missing_order_id` | unknown / `upstream_unknown` (`malformed`) | Pay, then set `content_query_missing_order_id=true`. Both roles query the same order. The signed response omits `out_trade_no` and retains `trade_no`. |
 | Trade | `verify_callback/closed_with_paid_at` | completed, one payment event with status `unknown`, binding `order-id`, observed `paid_at` and no movements | Set `callback_disabled=false` and `content_callback_closed_with_paid_time=true` before payment. The signed `TRADE_CLOSED` form keeps `out_trade_no` and `gmt_payment` and omits refund fields. Wait for it, route by content and verify against the same order. |
+| Trade | `query_refund/after_unknown_create` | completed, refund status `succeeded`, binding `refund-id` | Pay 300 fen, then create a 75-fen refund with `api_fault=disconnect`. After the unknown dispatch, clear the fault and query the same order and refund ID. |
 
 The callback listener registers `{{callback}}/callback` and acknowledges delivery with HTTP 200 and the plain text `success`. This gives the content-routed Alipay host the required empty `path_suffix`.
 

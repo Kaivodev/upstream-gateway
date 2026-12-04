@@ -1,5 +1,30 @@
 {
   "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/alipay_trade_query_response/seller_id"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "form",
+        "name": "seller_id",
+        "occurrence": 0
+      },
+      "class": "payee"
+    }
+  ],
   "routes": [
     {
       "endpoint": "api",
@@ -33,5 +58,24 @@
       "use": "signing",
       "authority": "read_only"
     }
-  ]
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Payment query (alipay.trade.query) trade_status: WAIT_BUYER_PAY is pending, TRADE_SUCCESS and TRADE_FINISHED are paid, an expired TRADE_CLOSED without payment evidence is closed, and any payment evidence on an unpaid or closed status is unknown. Queries carry no refund fee, so they never report reversed (README, Payment evidence; protocol/src/payments.rs)."
+  },
+  "callback": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "reversed",
+      "unknown"
+    ],
+    "evidence": "trade_status_sync notifications use the query mapping, and a TRADE_CLOSED notification whose cumulative refund_fee equals the signed total is reversed; a partial fee is unknown with charge and refund movements (README, Payment evidence; protocol/src/payments.rs)."
+  }
 }

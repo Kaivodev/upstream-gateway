@@ -1,5 +1,18 @@
 {
   "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/alipay_trade_query_response/seller_id"
+      },
+      "class": "payee"
+    }
+  ],
   "routes": [
     {
       "endpoint": "api",
@@ -45,5 +58,14 @@
       "scope": "unknown",
       "evidence": "Signs as the separately provisioned query application named by query_app_id. The simulator grants that application only the two query methods. Read-only provisioning on Alipay itself is unconfirmed (README, Known gaps)."
     }
-  ]
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Payment query (alipay.trade.query) trade_status: WAIT_BUYER_PAY is pending, TRADE_SUCCESS and TRADE_FINISHED are paid, an expired TRADE_CLOSED without payment evidence is closed, and any payment evidence on an unpaid or closed status is unknown. Queries carry no refund fee, so they never report reversed (README, Payment evidence; protocol/src/payments.rs)."
+  }
 }
