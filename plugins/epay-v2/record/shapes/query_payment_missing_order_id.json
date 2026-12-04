@@ -1,0 +1,63 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "cache-control": ["no-store"],
+      "content-type": ["application/json; charset=utf-8"],
+      "x-content-type-options": ["nosniff"]
+    },
+    "body": "eyJhZGR0aW1lIjoiMjAyNi0wMS0wMiAxMTowNDowNSIsImFwaV90cmFkZV9ubyI6IlNJTTIwMjYwMTAyMTEwNDA1MDg1MzM4IiwiYnV5ZXIiOiJ0ZXN0LWJ1eWVyIiwiY2xpZW50aXAiOiIxMjcuMC4wLjIiLCJjb2RlIjowLCJlbmR0aW1lIjoiMjAyNi0wMS0wMiAxMTowNDowNSIsIm1vbmV5IjoiMy4wMCIsIm1zZyI6InN1Y2Nlc3MiLCJuYW1lIjoiVGVzdCBFUGF5IGl0ZW0iLCJwYXJhbSI6IiIsInBpZCI6MTAwMiwicmVmdW5kbW9uZXkiOiIwLjAwIiwic2lnbiI6Int7c2xvdDowOmpzb259fSIsInNpZ25fdHlwZSI6IlJTQSIsInN0YXR1cyI6MSwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUwODUzMzgiLCJ0eXBlIjoid3hwYXkifQ=="
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "epay_public_keys",
+      "key_id": "primary",
+      "parts_from": [
+        {"literal": "YWRkdGltZT0="},
+        {"json_string": "/addtime"},
+        {"literal": "JmFwaV90cmFkZV9ubz0="},
+        {"json_string": "/api_trade_no"},
+        {"literal": "JmJ1eWVyPQ=="},
+        {"json_string": "/buyer"},
+        {"literal": "JmNsaWVudGlwPQ=="},
+        {"json_string": "/clientip"},
+        {"literal": "JmNvZGU9"},
+        {"json": "/code"},
+        {"literal": "JmVuZHRpbWU9"},
+        {"json_string": "/endtime"},
+        {"literal": "Jm1vbmV5PQ=="},
+        {"json_string": "/money"},
+        {"literal": "Jm1zZz0="},
+        {"json_string": "/msg"},
+        {"literal": "Jm5hbWU9"},
+        {"json_string": "/name"},
+        {"literal": "JnBpZD0="},
+        {"json": "/pid"},
+        {"literal": "JnJlZnVuZG1vbmV5PQ=="},
+        {"json_string": "/refundmoney"},
+        {"literal": "JnN0YXR1cz0="},
+        {"json": "/status"},
+        {"literal": "JnRpbWVzdGFtcD0="},
+        {"json_string": "/timestamp"},
+        {"literal": "JnRyYWRlX25vPQ=="},
+        {"json_string": "/trade_no"},
+        {"literal": "JnR5cGU9"},
+        {"json_string": "/type"}
+      ]
+    }
+  ],
+  "buyer_fields": [
+    {
+      "at": {"json": "/clientip"},
+      "generator": "ip"
+    },
+    {
+      "at": {"json": "/buyer"},
+      "generator": "text"
+    }
+  ]
+}

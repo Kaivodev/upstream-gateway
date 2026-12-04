@@ -1,0 +1,33 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/pay/query",
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/pay/refundquery",
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "epay_public_keys",
+      "scope": "read_only",
+      "evidence": "Approved EPay V2 public keys only verify response signatures. They authorize no request."
+    },
+    {
+      "credential": "query_private_key",
+      "scope": "unknown",
+      "evidence": "Signs the two query endpoints for the configured PID. The simulator registers it as a separate query key. The production read-only arrangement needs approval (README, Known gaps)."
+    }
+  ]
+}

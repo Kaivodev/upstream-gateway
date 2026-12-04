@@ -18,7 +18,10 @@
     "query_refund_success": "shapes/query_refund_success.json",
     "query_refund_rejected": "shapes/query_refund_rejected.json",
     "query_refund_signature_error": "shapes/query_refund_signature_error.json",
-    "query_refund_amount_mismatch": "shapes/query_refund_amount_mismatch.json"
+    "query_refund_amount_mismatch": "shapes/query_refund_amount_mismatch.json",
+    "query_payment_wrong_payee": "shapes/query_payment_wrong_payee.json",
+    "query_payment_closed_with_paid_at": "shapes/query_payment_closed_with_paid_at.json",
+    "query_payment_missing_order_id": "shapes/query_payment_missing_order_id.json"
   },
   "scenarios": [
     {
@@ -337,6 +340,92 @@
           },
           "response_shape": "query_refund_amount_mismatch",
           "expect": {"category": "unknown", "requests": 1, "responses": 1, "code": "amount_mismatch"}
+        }
+      ]
+    },
+    {
+      "name": "query_payment/wrong_payee",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-wrong-payee",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_wrong_payee",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "identity_mismatch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/closed_with_paid_at",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-closed-with-paid-at",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_closed_with_paid_at",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "test-epay-qp-closed-with-paid-at",
+                "upstream_id": "20260102110405139365",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "unknown",
+                "paid_at": "2026-01-02T03:04:05Z",
+                "binding": "order-id",
+                "movements": [],
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/missing_order_id",
+      "clock": "2026-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2026-01-02T03:04:05Z"}}},
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "test-epay-qp-missing-order-id",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2026-01-02T03:04:00Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_missing_order_id",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "invalid_response"
+          }
         }
       ]
     }

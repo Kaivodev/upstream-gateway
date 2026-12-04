@@ -17,7 +17,8 @@ For a signed payment query, “none” covers absent, null and zero `refundmoney
 | Upstream `status` | Cumulative `refundmoney` | Payment status | `paid_at` | Final movements |
 | --- | --- | --- | --- | --- |
 | 0 | None | pending | Absent | None |
-| 0 | Positive | unknown | Absent | None |
+| 0 with a nonempty `endtime` | None | unknown | From `endtime` | None |
+| 0 | Positive | unknown | From `endtime` if present | None |
 | Unrecognized value | Any | unknown | Absent | None |
 | Any | Greater than `money` | unknown | Absent | None |
 | 1 | None | paid | From `endtime` if present | None |
@@ -105,7 +106,7 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 | Payment query `status` | recalled | Values 0, 1 and 2 denote unpaid, paid and fully refunded. Interpret each with cumulative refund evidence using the table above. |
 | Payment query `money` | recalled | Original payment amount in yuan. Require the signed value even for a pending observation. |
 | Payment query `refundmoney` | recalled | Cumulative returned amount. The simulator treats absent, null and zero as no refund. The plugin compares positive amounts in canonical minor units. |
-| Payment query `endtime` | recalled | Local payment time at UTC+08:00. Use only with status 1 or 2 and a refund within the charge. |
+| Payment query `endtime` | recalled | Local payment time at UTC+08:00. Use it with status 0, 1 or 2 and a refund within the charge. Status 0 with a payment time is contradictory and yields unknown. |
 | Payment query `pid` | recalled | Require the configured merchant number as a string or integer in canonical decimal spelling. |
 | Close and refund order identity | simulator convention | Success contains `out_trade_no` and `trade_no`. Both are required. Returned `pid` must match. |
 | Refund `refund_no` | recalled | Required upstream refund number. Match any number already known to the owner. |
@@ -130,7 +131,7 @@ The trade manifest accepts the payment methods `alipay` and `wxpay`. The callbac
 
 ## Required scenarios
 
-The trade package includes 51 recorded fixtures (25 required cases and 26 setup operations). The verification package includes 10 recorded lookups. Each scenario override is a whole-object PUT to `/__test/scenarios/epay2-demo/<wire-order-id>`. The identity mapping uses the synthetic order ID verbatim. “Both” applies separately to trade and verify. See the recording instructions for the frozen clock, order setup and reproduction commands. [Recording instructions](record/README.md)
+Trade has 65 recorded fixtures covering 32 named scenarios and 33 setup operations. Verify has 13 recorded queries. Each scenario override is a whole-object PUT to `/__test/scenarios/epay2-demo/<wire-order-id>`. The identity mapping uses the synthetic order ID verbatim. “Both” applies separately to trade and verify. See the recording instructions for the frozen clock, order setup and reproduction commands. [Recording instructions](record/README.md)
 
 | Role | Scenario | Recorded category / code (diagnostic) | Simulator switch or action |
 | --- | --- | --- | --- |
@@ -159,6 +160,13 @@ The trade package includes 51 recorded fixtures (25 required cases and 26 setup 
 | Trade | `route_callback/malformed` | not_sent / plugin_error (malformed) | Set `callback_disabled=false` and `content_missing_order_id=true` before paying. The simulator omits `out_trade_no` before signing the GET. |
 | Trade | `verify_callback/success` | completed | With `callback_disabled=false`, pay, wait for the GET, route it and verify it against the same order. |
 | Trade | `verify_callback/signature_error` | rejected / callback_invalid (signature_error) | Set `callback_invalid_signature=true` before paying. Route the GET and verify it against the same order. |
+| Both | `query_payment/wrong_payee` | unknown / upstream_unknown (identity_mismatch) | Pay the order, then set `identity_mismatch=true`. Both roles query the same signed response with PID 1001. |
+| Both | `query_payment/closed_with_paid_at` | completed (unknown, order-id binding, `paid_at` from `endtime`, no movements) | Pay the order, then set `content_closed_with_paid_time=true`. Both roles receive signed integer `status=0` with a nonempty `endtime`. |
+| Trade | `verify_callback/wrong_payee` | rejected / callback_invalid (identity_mismatch) | Set `identity_mismatch=true` and `callback_disabled=false` before the cashier POST. Wait for the signed GET with PID 1001, route it by content and verify the routed order. |
+| Trade | `query_refund/after_create_timeout` | completed (succeeded, refund-id binding) | Replace the override on `test-epay-cr-timeout` with `{}`. Query the existing refund `test-refund-cr-timeout`. |
+| Trade | `query_refund/after_create_signature_error` | completed (succeeded, refund-id binding) | Replace the override on `test-epay-cr-signature-error` with `{}`. Query the existing refund `test-refund-cr-signature-error`. |
+| Both | `query_payment/missing_order_id` | unknown / upstream_unknown (invalid_response) | Pay a new order, then set `content_query_missing_order_id=true`. Both roles query that order and receive a signed response without `out_trade_no`. |
+| Trade | `verify_callback/closed_with_paid_at` | rejected / callback_invalid (unsupported_event) | Set `content_callback_closed_with_paid_time=true` and `callback_disabled=false` before payment. Wait for the signed `TRADE_CLOSED` GET with `endtime`, route by `out_trade_no` and verify against the same order. |
 
 | Other protocol cases | Simulator control or input variation | Observation |
 | --- | --- | --- |
@@ -168,13 +176,25 @@ The trade package includes 51 recorded fixtures (25 required cases and 26 setup 
 | Missing order, unknown response and out-of-order observations | `query_not_found=true`, `query_unknown=true`, or `query_sequence=["1","0","2"]`. | The unsigned query refusal yields `Rejected("upstream_refused")` and leaves order existence unresolved. Empty 502 is unknown. Each signed status is interpreted with its reported refund amount. |
 | Partial and full refunds | Pay once, use `refund_result=success` and create distinct partial refunds. Query after a partial refund and again after the cumulative amount reaches the charge. | Unknown with movements for the partial refund, reversed with balanced final movements for the full refund. |
 | Missing amount | In signed samples, omit `money` from payment query, refund query (leave `reducemoney` present) and notification. | Each yields `malformed`. The notification cannot produce an event or acknowledgement. |
-| Contradictory refund evidence | Pair status 0 with a refund, 1 with a full refund, 2 with a missing or partial refund, or any status with an excessive refund. Also try an unknown numeric status. | Unknown with no movements. Only status 1 or 2 can retain `endtime`, and an excessive refund suppresses it. |
+| Contradictory refund evidence | Pair status 0 with a refund, 1 with a full refund, 2 with a missing or partial refund, or any status with an excessive refund. Also try an unknown numeric status. | Unknown with no movements. Status 0, 1 or 2 retains `endtime`, and an excessive refund suppresses it. |
 | Null cumulative refund | Sign a payment query with null `refundmoney`, then repeat with zero and with the field omitted. | The three inputs select the same no-refund row in the payment query table. |
 | Required identifiers | Remove each order identifier from a signed close or refund success. Remove each refund identifier from refund create and query. | Missing identifiers invalidate the observation. |
 | Refund success followed by failure and unknown create outcome | `refund_sequence=["processing","success","failed"]` on the same refund. Separately use `refund_result=unknown`, then clear the transport fault and query the same refund number. | Report each query observation, including success followed by failure. Recover an ambiguous refund create by querying its number. |
-| Duplicate and delayed events | `callback_copies=2`, `callback_delay_ms` and optionally `callback_disabled=true`. Query a paid or refunded order before a delayed copy arrives. Inspect test deliveries for acknowledgement and event ID. | Copies keep their event ID and signed timestamp. A payment event can arrive after newer query evidence. EPay V2 only emits paid events and has no distinct out-of-order-event switch. |
+| Duplicate and delayed events | `callback_copies=2`, `callback_delay_ms` and optionally `callback_disabled=true`. Query a paid or refunded order before a delayed copy arrives. Inspect test deliveries for acknowledgement and event ID. | Copies keep their event ID and signed timestamp. A payment event can arrive after newer query evidence. |
 | Identity and amount mismatches | `identity_mismatch=true` changes query/notification PID. `query_amount` and `callback_amount` replace reported amounts. For other endpoints vary the expected wire order or refund identifier against a signed sample. | Wrong identities fail. Reported amounts reach the host for comparison with the input. |
 | Key rotation and signature failures | `signing_key=secondary` on replies and notifications. Use `response_invalid_signature=true` or `callback_invalid_signature=true` to damage the corresponding signature. For an unapproved signer, omit that public key from the test set. | Either approved key can verify. An invalid signature or unapproved signer produces `signature_error`. Certificate serial mismatch is inapplicable because these messages carry no serial. |
+
+### Conformance evidence
+
+Both query roles refuse a signed response with the wrong PID (`identity_mismatch`) or a missing `out_trade_no` (`invalid_response`). A signed query with `status=0` and a nonempty `endtime` completes with payment status `unknown`, the observed `paid_at` and no movements.
+
+Trade routes both signed notifications to their orders. Verification rejects the wrong PID with `identity_mismatch`. It rejects a `TRADE_CLOSED` notification that retains `endtime` with `unsupported_event`. For `verify_callback/missing_order_id`, content routing refuses the notification at `route_callback/malformed`, so conformance treats verification as not applicable.
+
+EPay V2 has one payment event per order, which a later sidecar revision will declare as `events.per_order: 1`. The `query_refund/after_create_timeout` and `query_refund/after_create_signature_error` scenarios supply the follow-up queries for `unknown_dispatch_queries`.
+
+Recipe v1 generates the buyer-private values `clientip=127.0.0.2` and `device=alipay`. Under the updated conformance rules, an attribute probe that stops at a changed create request counts as a partial measurement.
+
+The verification sidecar declares both query routes and credential authority, including the unknown production scope of the query signing key. [Verification declarations](verify/conformance.json)
 
 ## Known gaps
 

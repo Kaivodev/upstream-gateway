@@ -1,6 +1,6 @@
 # Recording EPay V2
 
-The trade package includes 51 recorded fixtures (25 required cases and 26 setup operations). The verification package includes 10 recorded lookups. These sets were recorded against upstream-sim revision `65c376a`.
+Trade has 65 recorded fixtures covering 32 named scenarios and 33 setup operations. Verify has 13 recorded queries. Recording requires upstream-sim main at `35594c8` or later for record mode and both identity-control switches.
 
 ## Account and wire format
 
@@ -12,7 +12,7 @@ Use a test instance containing only `epay2-demo` with PID `1002`, style `epay-v2
 | Verify | `query_private_key` | `generated_query_private_key_pem` |
 | Both | `epay_public_keys` | `sim_set` maps `primary` to `upstream_public_key_pem` and `secondary` to `upstream_secondary_public_key_pem`. |
 
-EPay messages carry no key ID. The recorder independently checks each RSA slot against the simulator's default primary signer. API shapes include the simulator's `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` headers. Signed JSON selectors retain integer spelling, decode strings and skip nulls and empty values. For callback GETs, the selector sorts decoded query fields and skips empty values, `sign` and `sign_type`. The recorder generates the buyer IP and replaces notification buyer values with `test-buyer`.
+EPay messages carry no key ID. The recorder independently checks each RSA slot against the simulator's default primary signer. API shapes include the simulator's `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` headers. Signed JSON selectors retain integer spelling, decode strings and skip nulls and empty values. For callback GETs, the selector sorts decoded query fields and skips empty values, `sign` and `sign_type`. Recipe v1 generates the buyer-private values `clientip=127.0.0.2` and `device=alipay` for create and substitutes `test-buyer` for buyer identifiers in paid queries and notifications. Under the updated conformance rules, an attribute probe that stops at a changed create request counts as a partial measurement.
 
 ## Capture order
 
@@ -20,11 +20,11 @@ Trade starts with `POST /__test/reset` and `PUT /__test/record-mode` with `{"ena
 
 Trade creates orders for 300 CNY minor units and refunds for 100. It requests `method=jump` with `pay_instruction=qrcode`. A POST to the HTTP cashier URL in `/pay_info` pays the order. The content-routing listener uses the shared path `/callback` and acknowledges delivery with HTTP 200 and body `success`. For malformed routing, record mode omits `out_trade_no` before signing.
 
-Run trade first, then verify against the same running simulator. Verify reapplies the clock and order overrides and queries the exact orders and refunds left by trade. A trade rerun starts by resetting all accounts' business state.
+Run trade first, then verify against the same running simulator. Verify reapplies the clock and queries the orders and refunds left by trade. Its original lookups reapply the corresponding overrides. The three signed semantic queries inherit their paid orders and active overrides from trade. A trade rerun starts by resetting all accounts' business state.
 
 ## Start a local simulator
 
-Use upstream-sim with record-mode support. Supply a fresh test-only control token of at least 16 bytes in the caller's `UPSTREAM_SIM_CONTROL_TOKEN` environment variable; the simulator and the recorder must inherit the same token. Start the simulator from its own checkout with only this public account configuration. The simulator generates the RSA keys in memory on startup.
+Supply a fresh test-only control token of at least 16 bytes in the caller's `UPSTREAM_SIM_CONTROL_TOKEN` environment variable; the simulator and the recorder must inherit the same token. Start the simulator from its own checkout with only this public account configuration. The simulator generates the RSA keys in memory on startup.
 
 ```sh
 export UPSTREAM_SIM_ENV=test
@@ -93,6 +93,13 @@ The override action is `PUT /__test/scenarios/epay2-demo/<wire-order-id>`. PUT r
 | Trade | `route_callback/malformed` | not_sent / plugin_error (malformed) | Set `callback_disabled=false` and `content_missing_order_id=true` before paying. The simulator omits `out_trade_no` before signing the GET. |
 | Trade | `verify_callback/success` | completed | With `callback_disabled=false`, pay, wait for the GET, route it and verify it against the same order. |
 | Trade | `verify_callback/signature_error` | rejected / callback_invalid (signature_error) | Set `callback_invalid_signature=true` before paying. Route the GET and verify it against the same order. |
+| Both | `query_payment/wrong_payee` | unknown / upstream_unknown (identity_mismatch) | Pay the order, then set `identity_mismatch=true`. Both roles query the same signed response with PID 1001. |
+| Both | `query_payment/closed_with_paid_at` | completed (unknown, order-id binding, `paid_at` from `endtime`, no movements) | Pay the order, then set `content_closed_with_paid_time=true`. Both roles receive signed integer `status=0` with a nonempty `endtime`. |
+| Trade | `verify_callback/wrong_payee` | rejected / callback_invalid (identity_mismatch) | Set `identity_mismatch=true` and `callback_disabled=false` before the cashier POST. Wait for the signed GET with PID 1001, route it by content and verify the routed order. |
+| Trade | `query_refund/after_create_timeout` | completed (succeeded, refund-id binding) | Replace the override on `test-epay-cr-timeout` with `{}`. Query the existing refund `test-refund-cr-timeout`. |
+| Trade | `query_refund/after_create_signature_error` | completed (succeeded, refund-id binding) | Replace the override on `test-epay-cr-signature-error` with `{}`. Query the existing refund `test-refund-cr-signature-error`. |
+| Both | `query_payment/missing_order_id` | unknown / upstream_unknown (invalid_response) | Pay a new order, then set `content_query_missing_order_id=true`. Both roles query that order and receive a signed response without `out_trade_no`. |
+| Trade | `verify_callback/closed_with_paid_at` | rejected / callback_invalid (unsupported_event) | Set `content_callback_closed_with_paid_time=true` and `callback_disabled=false` before payment. Wait for the signed `TRADE_CLOSED` GET with `endtime`, route by `out_trade_no` and verify against the same order. |
 
 ## Recorded setup operations
 
@@ -100,10 +107,12 @@ Trade also records the successful operations that prepare or route a delivery fo
 
 | Operation | Driver suffixes | Recorded category | Active order override |
 | --- | --- | --- | --- |
-| `create_payment` | `4_2`, `5_2`, `6_2`, `7_2`, `8_2`, `9_2`, `10_2`, `11_2`, `12_2`, `13_2`, `14_2`, `15_2`, `16_2`, `18_2`, `19_2`, `20_2` | completed | `{"callback_disabled":true,"pay_instruction":"qrcode"}` |
+| `create_payment` | `4_2`, `5_2`, `6_2`, `7_2`, `8_2`, `9_2`, `10_2`, `11_2`, `12_2`, `13_2`, `14_2`, `15_2`, `16_2`, `18_2`, `19_2`, `20_2`, `25_2`, `26_2`, `30_2` | completed | `{"callback_disabled":true,"pay_instruction":"qrcode"}` |
 | `create_refund` | `16_5`, `18_5`, `19_5`, `20_5` | completed | `{"refund_result":"success"}` |
 | `create_payment` | `21_2`, `23_2` | completed | `{"callback_disabled":false,"pay_instruction":"qrcode"}` |
 | `create_payment` | `22_2` | completed | `{"callback_disabled":false,"content_missing_order_id":true,"pay_instruction":"qrcode"}` |
 | `route_callback` | `23_5` | completed | `{"callback_disabled":false,"pay_instruction":"qrcode"}` |
 | `create_payment` | `24_2` | completed | `{"callback_disabled":false,"callback_invalid_signature":true,"pay_instruction":"qrcode"}` |
 | `route_callback` | `24_5` | completed | `{"callback_disabled":false,"callback_invalid_signature":true,"pay_instruction":"qrcode"}` |
+| `create_payment`, `route_callback` | `27_2` (create), `27_5` (route) | completed | `{"callback_disabled":false,"identity_mismatch":true,"pay_instruction":"qrcode"}` |
+| `create_payment`, `route_callback` | `31_2` (create), `31_5` (route) | completed | `{"callback_disabled":false,"content_callback_closed_with_paid_time":true,"pay_instruction":"qrcode"}` |

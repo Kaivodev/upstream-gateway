@@ -528,8 +528,9 @@ fn payment_query_status_time_and_movements_require_consistent_evidence() {
     let partial = vec![("charge", "250"), ("refund", "125")];
     let full = vec![("charge", "250"), ("refund", "250")];
     for (status, returned, want, amounts, paid_at) in [
-        ("0", None, "pending", vec![], false),
-        ("0", Some(r#""1""#), "unknown", vec![], false),
+        // `query_fields` carries `endtime`, which contradicts unpaid status 0.
+        ("0", None, "unknown", vec![], true),
+        ("0", Some(r#""1""#), "unknown", vec![], true),
         (r#""1""#, None, "paid", vec![], true),
         ("1", Some(r#""0.00""#), "paid", vec![], true),
         // Standard 4.8 uses unknown here. A paid result's final movements must net
@@ -573,6 +574,28 @@ fn payment_query_status_time_and_movements_require_consistent_evidence() {
             .collect::<Vec<_>>();
         assert_eq!(seen, amounts, "status={status} refundmoney={returned:?}");
     }
+}
+
+#[test]
+fn unpaid_query_with_a_payment_time_is_unknown_and_keeps_the_time() {
+    let o = order();
+    let mut f = query_fields();
+    f.insert("status", "0");
+    let p = done(query(&f, &o));
+    assert_eq!(p.status, "unknown");
+    assert_eq!(p.paid_at.map(|t| (t.seconds, t.nanos)), Some(NOW));
+    assert!(p.movements.is_empty());
+    for stamp in [Some(r#""""#), Some("null"), None] {
+        match stamp {
+            Some(s) => f.insert("endtime", s),
+            None => f.remove("endtime"),
+        };
+        let p = done(query(&f, &o));
+        assert_eq!(p.status, "pending", "{stamp:?}");
+        assert!(p.paid_at.is_none(), "{stamp:?}");
+    }
+    f.insert("endtime", r#""2023-12-01T00:00:00""#);
+    is_unknown(query(&f, &o), "invalid_response");
 }
 
 #[test]
@@ -731,6 +754,10 @@ fn null_refundmoney_means_no_observed_refund() {
         let mut fields = query_fields();
         fields.insert("refundmoney", "null");
         fields.insert("status", status);
+        if status == "0" {
+            // An unpaid status with a payment time is a separate, contradictory case.
+            fields.remove("endtime");
+        }
         let p = done(query(&fields, &order()));
         assert_eq!(p.status, expected);
         assert_eq!(p.paid_at.is_some(), paid_at);

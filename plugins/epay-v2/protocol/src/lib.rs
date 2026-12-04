@@ -173,6 +173,9 @@ fn queried_payment(doc: &Value<'_>, order: &Order) -> Result<Payment, Failure> {
         }
     } else {
         p.status = match status {
+            // An unpaid status cannot carry a payment time. Report the contradiction
+            // as unknown with the observed time instead of pending.
+            "0" if wire::paid_at(doc)?.is_some() => PaymentStatus::Unknown,
             "0" => PaymentStatus::Pending,
             "1" => PaymentStatus::Paid,
             _ => PaymentStatus::Unknown,
@@ -180,7 +183,7 @@ fn queried_payment(doc: &Value<'_>, order: &Order) -> Result<Payment, Failure> {
         .as_str()
         .into();
     }
-    if matches!(status, "1" | "2") {
+    if matches!(status, "0" | "1" | "2") {
         p.paid_at = wire::paid_at(doc)?;
     }
     Ok(p)

@@ -1,0 +1,35 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "cache-control": ["no-store"],
+      "content-type": ["application/json; charset=utf-8"],
+      "x-content-type-options": ["nosniff"]
+    },
+    "body": "eyJjb2RlIjowLCJtc2ciOiJzdWNjZXNzIiwicGF5X2luZm8iOiJodHRwOlwvXC8xMjcuMC4wLjE6MTk0NzFcL2Nhc2hpZXJcL2Q5YTg2M2VjZGRjYTliNGNiYzg3OWIxNTFkNDViMmM4IiwicGF5X3R5cGUiOiJxcmNvZGUiLCJzaWduIjoie3tzbG90OjA6anNvbn19Iiwic2lnbl90eXBlIjoiUlNBIiwidGltZXN0YW1wIjoiMTc2NzMyMzA0NSIsInRyYWRlX25vIjoiMjAyNjAxMDIxMTA0MDUxMzkzNjUifQ=="
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "epay_public_keys",
+      "key_id": "primary",
+      "parts_from": [
+        {"literal": "Y29kZT0="},
+        {"json": "/code"},
+        {"literal": "Jm1zZz0="},
+        {"json_string": "/msg"},
+        {"literal": "JnBheV9pbmZvPQ=="},
+        {"json_string": "/pay_info"},
+        {"literal": "JnBheV90eXBlPQ=="},
+        {"json_string": "/pay_type"},
+        {"literal": "JnRpbWVzdGFtcD0="},
+        {"json_string": "/timestamp"},
+        {"literal": "JnRyYWRlX25vPQ=="},
+        {"json_string": "/trade_no"}
+      ]
+    }
+  ]
+}
