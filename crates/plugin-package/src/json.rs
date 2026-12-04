@@ -2,17 +2,17 @@ use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visit
 use serde_json::Value;
 use std::fmt;
 use std::fmt::Write;
-struct Node(usize);
-impl<'de> DeserializeSeed<'de> for Node {
+struct Node<const FRACTIONS: bool>(usize);
+impl<'de, const FRACTIONS: bool> DeserializeSeed<'de> for Node<FRACTIONS> {
     type Value = Value;
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
         d.deserialize_any(self)
     }
 }
-impl<'de> Visitor<'de> for Node {
+impl<'de, const FRACTIONS: bool> Visitor<'de> for Node<FRACTIONS> {
     type Value = Value;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("integer-only JSON, at most 64 containers deep")
+        f.write_str("JSON, at most 64 containers deep")
     }
     fn visit_unit<E: de::Error>(self) -> Result<Value, E> {
         Ok(Value::Null)
@@ -29,12 +29,19 @@ impl<'de> Visitor<'de> for Node {
     fn visit_u64<E: de::Error>(self, v: u64) -> Result<Value, E> {
         Ok(v.into())
     }
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Value, E> {
+        if FRACTIONS && v.is_finite() {
+            Ok(v.into())
+        } else {
+            Err(E::custom("expected an integer"))
+        }
+    }
     fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
         if self.0 >= 64 {
             return Err(de::Error::custom("depth limit"));
         }
         let mut arr = Vec::new();
-        while let Some(v) = a.next_element_seed(Node(self.0 + 1))? {
+        while let Some(v) = a.next_element_seed(Node::<FRACTIONS>(self.0 + 1))? {
             arr.push(v)
         }
         Ok(Value::Array(arr))
@@ -48,15 +55,18 @@ impl<'de> Visitor<'de> for Node {
             if map.contains_key(&k) {
                 return Err(de::Error::custom("duplicate field"));
             }
-            map.insert(k, a.next_value_seed(Node(self.0 + 1))?);
+            map.insert(k, a.next_value_seed(Node::<FRACTIONS>(self.0 + 1))?);
         }
         Ok(Value::Object(map))
     }
 }
 pub fn object(b: &[u8]) -> anyhow::Result<Value> {
+    strict_object::<false>(b)
+}
+pub(crate) fn strict_object<const FRACTIONS: bool>(b: &[u8]) -> anyhow::Result<Value> {
     anyhow::ensure!(b.len() <= 1 << 20, "JSON size limit");
     let mut d = serde_json::Deserializer::from_slice(b);
-    let v = Node(0)
+    let v = Node::<FRACTIONS>(0)
         .deserialize(&mut d)
         .map_err(|_| anyhow::anyhow!("invalid strict JSON"))?;
     d.end().map_err(|_| anyhow::anyhow!("trailing JSON data"))?;

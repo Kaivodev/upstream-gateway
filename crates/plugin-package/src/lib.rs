@@ -9,4 +9,4 @@ mod registry;
 pub use admission::{Admitted, Code, Enabled, Mode, Rejection, admit};
 pub use digest::{fixtures_sha256, package_sha256};
 pub use manifest::*;
-pub use registry::{Capability, Registry, Review, ReviewKind, Risk, Tier};
+pub use registry::{Capability, Promotion, Registry, Review, ReviewKind, Risk, Tier};

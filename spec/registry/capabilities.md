@@ -47,41 +47,41 @@ or relinquishing a right, and R3 cryptography and transport primitives.
 | implemented | `op.query_refund@1` | R0 | Query a refund. |  |
 | implemented | `order.state@1` | R3 | Store per-order plugin state. |  |
 | implemented | `query.inferred-close@1` | R0 | Infer closure from the unpaid timeout. |  |
-| stub | `callback.dynamic-ack@1` | R3 | Generate a callback acknowledgement dynamically. |  |
-| stub | `callback.event-dispute@1` | R0 | Receive dispute events. |  |
-| stub | `callback.header-authorization@1` | R3 | Forward the Authorization header of a callback to the plugin. |  |
-| stub | `callback.route-sealed@1` | R3 | Route a sealed callback. |  |
-| stub | `crypto.seal@1` | R3 | Seal authenticated plaintext. |  |
-| stub | `crypto.signer@1` | R3 | Delegate signing. |  |
-| stub | `crypto.sm@1` | R3 | Use SM cryptography. |  |
-| stub | `http.redirect-response@1` | R3 | Inspect HTTP redirect responses. |  |
-| stub | `http.secret-basic@1` | R3 | Authenticate with HTTP Basic credentials. |  |
-| stub | `identifier.allocated@1` | R3 | Allocate short merchant order numbers from a mapping table. |  |
-| stub | `instruction.app-params@1` | R1 | Return application parameters. |  |
-| stub | `instruction.bank-transfer@1` | R1 | Return bank transfer instructions. |  |
-| stub | `instruction.collect@1` | R1 | Request additional input. |  |
-| stub | `instruction.crypto-address@1` | R1 | Return a cryptocurrency address. |  |
-| stub | `instruction.deep-link@1` | R1 | Return a deep link. |  |
-| stub | `instruction.display@1` | R1 | Return display instructions. |  |
-| stub | `op.advance_payment@1` | R1 | Advance a payment. |  |
-| stub | `op.capture_payment@1` | R2 | Capture a payment. |  |
-| stub | `op.fetch_statement@1` | R0 | Fetch a statement. |  |
-| stub | `op.list_disputes@1` | R0 | List disputes. |  |
-| stub | `op.list_payments@1` | R0 | List payments. |  |
-| stub | `op.open_session@1` | R3 | Open an upstream session. |  |
-| stub | `op.query_balance@1` | R0 | Query a balance. |  |
-| stub | `op.query_dispute@1` | R0 | Query a dispute. |  |
-| stub | `op.reauthorize_payment@1` | R2 | Reauthorize a payment. |  |
-| stub | `op.reverse_payment@1` | R2 | Reverse a payment. |  |
-| stub | `op.void_payment@1` | R2 | Void a payment. |  |
-| stub | `query.replay@1` | R3 | Replay a query. |  |
-| stub | `resource.large@1` | R3 | Request the large resource class. |  |
-| stub | `runtime.sequence@1` | R3 | Use a runtime sequence. |  |
-| stub | `session.token@1` | R3 | Use a session token. |  |
-| stub | `transport.client-cert@1` | R3 | Authenticate with a client certificate. |  |
-| stub | `transport.private-ca@1` | R3 | Trust a private certificate authority. |  |
-| stub | `type.signer@1` | R3 | Supply a signing package. |  |
-| stub | `type.statement@1` | R0 | Supply a statement package. |  |
+| stub | `callback.dynamic-ack@1` | R3 | Generate a callback acknowledgement dynamically. | promotion: about 1 person-day (dynamic acknowledgement and handshake) |
+| stub | `callback.event-dispute@1` | R0 | Receive dispute events. | promotion: about 2.5 person-days (dispute queries and events) |
+| stub | `callback.header-authorization@1` | R3 | Forward the Authorization header of a callback to the plugin. | promotion: about 1 person-day (callback Authorization header) |
+| stub | `callback.route-sealed@1` | R3 | Route a sealed callback. | promotion: about 1 person-day (sealed callback routing) |
+| stub | `crypto.seal@1` | R3 | Seal authenticated plaintext. | promotion: about 1 person-day (RSA-OAEP field encryption (seal)) |
+| stub | `crypto.signer@1` | R3 | Delegate signing. | promotion: about 6 person-days (signing components) |
+| stub | `crypto.sm@1` | R3 | Use SM cryptography. | promotion: about 2.5 person-days (SM2 and SM3) |
+| stub | `http.redirect-response@1` | R3 | Inspect HTTP redirect responses. | promotion: about 1 person-day (redirect as response and Basic authentication) |
+| stub | `http.secret-basic@1` | R3 | Authenticate with HTTP Basic credentials. | promotion: about 1 person-day (redirect as response and Basic authentication) |
+| stub | `identifier.allocated@1` | R3 | Allocate short merchant order numbers from a mapping table. | promotion: about 2 person-days (host-allocated short order numbers) |
+| stub | `instruction.app-params@1` | R1 | Return application parameters. | promotion: about 1.5 person-days (deep link, app parameter, bank transfer and crypto address instructions) |
+| stub | `instruction.bank-transfer@1` | R1 | Return bank transfer instructions. | promotion: about 1.5 person-days (deep link, app parameter, bank transfer and crypto address instructions) |
+| stub | `instruction.collect@1` | R1 | Request additional input. | promotion: about 4.5 person-days (continue with collect and display instructions) |
+| stub | `instruction.crypto-address@1` | R1 | Return a cryptocurrency address. | promotion: about 1.5 person-days (deep link, app parameter, bank transfer and crypto address instructions) |
+| stub | `instruction.deep-link@1` | R1 | Return a deep link. | promotion: about 1.5 person-days (deep link, app parameter, bank transfer and crypto address instructions) |
+| stub | `instruction.display@1` | R1 | Return display instructions. | promotion: about 4.5 person-days (continue with collect and display instructions) |
+| stub | `op.advance_payment@1` | R1 | Advance a payment. | promotion: about 4.5 person-days (continue with collect and display instructions) |
+| stub | `op.capture_payment@1` | R2 | Capture a payment. | promotion: about 5 person-days (authorization, capture, void and reauthorization) |
+| stub | `op.fetch_statement@1` | R0 | Fetch a statement. | promotion: about 3 person-days (paged statements (statement package)) |
+| stub | `op.list_disputes@1` | R0 | List disputes. | promotion: about 2.5 person-days (dispute queries and events) |
+| stub | `op.list_payments@1` | R0 | List payments. | promotion: about 1.5 person-days (payment listing) |
+| stub | `op.open_session@1` | R3 | Open an upstream session. | promotion: about 3.5 person-days (session tokens) |
+| stub | `op.query_balance@1` | R0 | Query a balance. | promotion: about 1 person-day (balance query) |
+| stub | `op.query_dispute@1` | R0 | Query a dispute. | promotion: about 2.5 person-days (dispute queries and events) |
+| stub | `op.reauthorize_payment@1` | R2 | Reauthorize a payment. | promotion: about 5 person-days (authorization, capture, void and reauthorization) |
+| stub | `op.reverse_payment@1` | R2 | Reverse a payment. | promotion: about 1.5 person-days (reversal) |
+| stub | `op.void_payment@1` | R2 | Void a payment. | promotion: about 5 person-days (authorization, capture, void and reauthorization) |
+| stub | `query.replay@1` | R3 | Replay a query. | promotion: about 1 person-day (same-key query replay) |
+| stub | `resource.large@1` | R3 | Request the large resource class. | promotion: about 0.5 person-days (capability review and fuel re-measurement for the large class) |
+| stub | `runtime.sequence@1` | R3 | Use a runtime sequence. | promotion: about 1 person-day (strictly increasing sequence) |
+| stub | `session.token@1` | R3 | Use a session token. | promotion: about 3.5 person-days (session tokens) |
+| stub | `transport.client-cert@1` | R3 | Authenticate with a client certificate. | promotion: about 2 person-days (client certificates and private CA) |
+| stub | `transport.private-ca@1` | R3 | Trust a private certificate authority. | promotion: about 2 person-days (client certificates and private CA) |
+| stub | `type.signer@1` | R3 | Supply a signing package. | promotion: about 6 person-days (signing components) |
+| stub | `type.statement@1` | R0 | Supply a statement package. | promotion: about 3 person-days (paged statements (statement package)) |
 | reserved | `crypto.aes-cbc@1` | R3 | Use AES-CBC encryption. |  |
 | reserved | `crypto.ecdsa-p256@1` | R3 | Use P-256 ECDSA signatures. |  |
 | reserved | `crypto.ed25519@1` | R3 | Use Ed25519 signatures. |  |

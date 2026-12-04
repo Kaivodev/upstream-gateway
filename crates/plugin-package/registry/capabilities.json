@@ -29,13 +29,21 @@
       "name": "callback.dynamic-ack@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Generate a callback acknowledgement dynamically."
+      "summary": "Generate a callback acknowledgement dynamically.",
+      "promotion": {
+        "work": "dynamic acknowledgement and handshake",
+        "person_days": 1
+      }
     },
     {
       "name": "callback.event-dispute@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "Receive dispute events."
+      "summary": "Receive dispute events.",
+      "promotion": {
+        "work": "dispute queries and events",
+        "person_days": 2.5
+      }
     },
     {
       "name": "callback.event-payment@1",
@@ -53,7 +61,11 @@
       "name": "callback.header-authorization@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Forward the Authorization header of a callback to the plugin."
+      "summary": "Forward the Authorization header of a callback to the plugin.",
+      "promotion": {
+        "work": "callback Authorization header",
+        "person_days": 1
+      }
     },
     {
       "name": "callback.route-content@1",
@@ -65,7 +77,11 @@
       "name": "callback.route-sealed@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Route a sealed callback."
+      "summary": "Route a sealed callback.",
+      "promotion": {
+        "work": "sealed callback routing",
+        "person_days": 1
+      }
     },
     {
       "name": "callback.route-url@1",
@@ -149,13 +165,21 @@
       "name": "crypto.seal@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Seal authenticated plaintext."
+      "summary": "Seal authenticated plaintext.",
+      "promotion": {
+        "work": "RSA-OAEP field encryption (seal)",
+        "person_days": 1
+      }
     },
     {
       "name": "crypto.signer@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Delegate signing."
+      "summary": "Delegate signing.",
+      "promotion": {
+        "work": "signing components",
+        "person_days": 6
+      }
     },
     {
       "name": "crypto.sm4@1",
@@ -167,7 +191,11 @@
       "name": "crypto.sm@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Use SM cryptography."
+      "summary": "Use SM cryptography.",
+      "promotion": {
+        "work": "SM2 and SM3",
+        "person_days": 2.5
+      }
     },
     {
       "name": "http.conflict-refusal@1",
@@ -185,13 +213,21 @@
       "name": "http.redirect-response@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Inspect HTTP redirect responses."
+      "summary": "Inspect HTTP redirect responses.",
+      "promotion": {
+        "work": "redirect as response and Basic authentication",
+        "person_days": 1
+      }
     },
     {
       "name": "http.secret-basic@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Authenticate with HTTP Basic credentials."
+      "summary": "Authenticate with HTTP Basic credentials.",
+      "promotion": {
+        "work": "redirect as response and Basic authentication",
+        "person_days": 1
+      }
     },
     {
       "name": "http.secret-form@1",
@@ -221,43 +257,71 @@
       "name": "identifier.allocated@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Allocate short merchant order numbers from a mapping table."
+      "summary": "Allocate short merchant order numbers from a mapping table.",
+      "promotion": {
+        "work": "host-allocated short order numbers",
+        "person_days": 2
+      }
     },
     {
       "name": "instruction.app-params@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Return application parameters."
+      "summary": "Return application parameters.",
+      "promotion": {
+        "work": "deep link, app parameter, bank transfer and crypto address instructions",
+        "person_days": 1.5
+      }
     },
     {
       "name": "instruction.bank-transfer@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Return bank transfer instructions."
+      "summary": "Return bank transfer instructions.",
+      "promotion": {
+        "work": "deep link, app parameter, bank transfer and crypto address instructions",
+        "person_days": 1.5
+      }
     },
     {
       "name": "instruction.collect@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Request additional input."
+      "summary": "Request additional input.",
+      "promotion": {
+        "work": "continue with collect and display instructions",
+        "person_days": 4.5
+      }
     },
     {
       "name": "instruction.crypto-address@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Return a cryptocurrency address."
+      "summary": "Return a cryptocurrency address.",
+      "promotion": {
+        "work": "deep link, app parameter, bank transfer and crypto address instructions",
+        "person_days": 1.5
+      }
     },
     {
       "name": "instruction.deep-link@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Return a deep link."
+      "summary": "Return a deep link.",
+      "promotion": {
+        "work": "deep link, app parameter, bank transfer and crypto address instructions",
+        "person_days": 1.5
+      }
     },
     {
       "name": "instruction.display@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Return display instructions."
+      "summary": "Return display instructions.",
+      "promotion": {
+        "work": "continue with collect and display instructions",
+        "person_days": 4.5
+      }
     },
     {
       "name": "instruction.form-post@1",
@@ -281,7 +345,11 @@
       "name": "op.advance_payment@1",
       "tier": "stub",
       "risk": "R1",
-      "summary": "Advance a payment."
+      "summary": "Advance a payment.",
+      "promotion": {
+        "work": "continue with collect and display instructions",
+        "person_days": 4.5
+      }
     },
     {
       "name": "op.callback@1",
@@ -293,7 +361,11 @@
       "name": "op.capture_payment@1",
       "tier": "stub",
       "risk": "R2",
-      "summary": "Capture a payment."
+      "summary": "Capture a payment.",
+      "promotion": {
+        "work": "authorization, capture, void and reauthorization",
+        "person_days": 5
+      }
     },
     {
       "name": "op.close_payment@1",
@@ -317,37 +389,61 @@
       "name": "op.fetch_statement@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "Fetch a statement."
+      "summary": "Fetch a statement.",
+      "promotion": {
+        "work": "paged statements (statement package)",
+        "person_days": 3
+      }
     },
     {
       "name": "op.list_disputes@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "List disputes."
+      "summary": "List disputes.",
+      "promotion": {
+        "work": "dispute queries and events",
+        "person_days": 2.5
+      }
     },
     {
       "name": "op.list_payments@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "List payments."
+      "summary": "List payments.",
+      "promotion": {
+        "work": "payment listing",
+        "person_days": 1.5
+      }
     },
     {
       "name": "op.open_session@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Open an upstream session."
+      "summary": "Open an upstream session.",
+      "promotion": {
+        "work": "session tokens",
+        "person_days": 3.5
+      }
     },
     {
       "name": "op.query_balance@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "Query a balance."
+      "summary": "Query a balance.",
+      "promotion": {
+        "work": "balance query",
+        "person_days": 1
+      }
     },
     {
       "name": "op.query_dispute@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "Query a dispute."
+      "summary": "Query a dispute.",
+      "promotion": {
+        "work": "dispute queries and events",
+        "person_days": 2.5
+      }
     },
     {
       "name": "op.query_payment@1",
@@ -365,19 +461,31 @@
       "name": "op.reauthorize_payment@1",
       "tier": "stub",
       "risk": "R2",
-      "summary": "Reauthorize a payment."
+      "summary": "Reauthorize a payment.",
+      "promotion": {
+        "work": "authorization, capture, void and reauthorization",
+        "person_days": 5
+      }
     },
     {
       "name": "op.reverse_payment@1",
       "tier": "stub",
       "risk": "R2",
-      "summary": "Reverse a payment."
+      "summary": "Reverse a payment.",
+      "promotion": {
+        "work": "reversal",
+        "person_days": 1.5
+      }
     },
     {
       "name": "op.void_payment@1",
       "tier": "stub",
       "risk": "R2",
-      "summary": "Void a payment."
+      "summary": "Void a payment.",
+      "promotion": {
+        "work": "authorization, capture, void and reauthorization",
+        "person_days": 5
+      }
     },
     {
       "name": "order.state@1",
@@ -395,31 +503,51 @@
       "name": "query.replay@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Replay a query."
+      "summary": "Replay a query.",
+      "promotion": {
+        "work": "same-key query replay",
+        "person_days": 1
+      }
     },
     {
       "name": "resource.large@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Request the large resource class."
+      "summary": "Request the large resource class.",
+      "promotion": {
+        "work": "capability review and fuel re-measurement for the large class",
+        "person_days": 0.5
+      }
     },
     {
       "name": "runtime.sequence@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Use a runtime sequence."
+      "summary": "Use a runtime sequence.",
+      "promotion": {
+        "work": "strictly increasing sequence",
+        "person_days": 1
+      }
     },
     {
       "name": "session.token@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Use a session token."
+      "summary": "Use a session token.",
+      "promotion": {
+        "work": "session tokens",
+        "person_days": 3.5
+      }
     },
     {
       "name": "transport.client-cert@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Authenticate with a client certificate."
+      "summary": "Authenticate with a client certificate.",
+      "promotion": {
+        "work": "client certificates and private CA",
+        "person_days": 2
+      }
     },
     {
       "name": "transport.file@1",
@@ -431,7 +559,11 @@
       "name": "transport.private-ca@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Trust a private certificate authority."
+      "summary": "Trust a private certificate authority.",
+      "promotion": {
+        "work": "client certificates and private CA",
+        "person_days": 2
+      }
     },
     {
       "name": "transport.stream@1",
@@ -455,13 +587,21 @@
       "name": "type.signer@1",
       "tier": "stub",
       "risk": "R3",
-      "summary": "Supply a signing package."
+      "summary": "Supply a signing package.",
+      "promotion": {
+        "work": "signing components",
+        "person_days": 6
+      }
     },
     {
       "name": "type.statement@1",
       "tier": "stub",
       "risk": "R0",
-      "summary": "Supply a statement package."
+      "summary": "Supply a statement package.",
+      "promotion": {
+        "work": "paged statements (statement package)",
+        "person_days": 3
+      }
     }
   ]
 }

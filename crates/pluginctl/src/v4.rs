@@ -32,8 +32,12 @@ fn development(bytes: &[u8]) -> Result<Admitted> {
         .map(|c| c.name.clone())
         .collect::<Vec<_>>();
     let enabled = Enabled::explicit(registry, &implemented, Mode::Development)?;
-    admit(bytes, registry, &enabled, Mode::Development)
-        .map_err(|r| anyhow!("{}: {:?}", r.code.as_str(), r.names))
+    admit(bytes, registry, &enabled, Mode::Development).map_err(|r| {
+        match r.promotion_message(registry) {
+            Some(message) => anyhow!(message),
+            None => anyhow!("{}: {:?}", r.code.as_str(), r.names),
+        }
+    })
 }
 
 pub struct Material {

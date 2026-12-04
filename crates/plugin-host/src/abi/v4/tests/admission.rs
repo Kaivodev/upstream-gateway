@@ -196,6 +196,8 @@ fn exact_names_and_shapes() {
     for import in [
         "wasi:cli/environment@0.2.0",
         "kaivo:upstream-draft/runtime@4.0.0-rc.1",
+        "kaivo:upstream-draft/runtime-ext@0.1.0",
+        "kaivo:crypto-draft/crypto-ext@0.1.0",
         "kaivo:crypto/crypto@1.0.0-rc.2",
         "kaivo:upstream/runtime@4.0.0-rc.2",
         "kaivo:upstream/types@4.0.0",
@@ -207,6 +209,13 @@ fn exact_names_and_shapes() {
         );
         reject(h, m(), &wasm, "component_import", vec![import.into()]);
     }
+    let draft = "kaivo:upstream-draft/advance-payment@0.1.0";
+    let wasm = dummy_with_dependency(
+        WIT,
+        &format!("export query-payment; export {draft};"),
+        Some(&ping_interface(draft)),
+    );
+    reject(h, m(), &wasm, "component_export", vec![draft.into()]);
     let other = name("query-payment").replace("rc.1", "rc.2");
     let wasm = dummy_with_dependency(
         WIT,

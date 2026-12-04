@@ -1,0 +1,8 @@
+// This package is unstable. The host does not link it, and it is not in the corpus.
+package kaivo:crypto-draft@0.1.0;
+
+interface crypto-ext {
+    use kaivo:crypto/crypto@1.0.0-rc.1.{operand};
+    // Randomness and nonces come from the host. The key is a credential or is derived from one.
+    seal: func(algorithm: string, key: operand, data: list<operand>, aad: list<u8>) -> result<list<u8>, string>;
+}

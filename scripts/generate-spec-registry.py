@@ -36,7 +36,7 @@ def capabilities(data):
     fields(data, ["capabilities"])
     rows = {tier: [] for tier in TIERS}
     for entry in data["capabilities"]:
-        fields(entry, ["tier", "name", "risk", "summary"], ["frozen_generation", "review"])
+        fields(entry, ["tier", "name", "risk", "summary"], ["frozen_generation", "review", "promotion"])
         notes = []
         if "frozen_generation" in entry:
             notes.append("`frozen_generation: " + json.dumps(entry["frozen_generation"]) + "`")
@@ -44,6 +44,12 @@ def capabilities(data):
             review = entry["review"]
             fields(review, ["id", "reviewer", "kind", "date", "commit", "text"])
             notes.extend(f"{key} = {cell(value)}" for key, value in review.items())
+        if "promotion" in entry:
+            promotion = entry["promotion"]
+            fields(promotion, ["work", "person_days"])
+            days = promotion["person_days"]
+            unit = "person-day" if days == 1 else "person-days"
+            notes.append(f"promotion: about {days:g} {unit} ({cell(promotion['work'])})")
         tier = entry["tier"]
         rows[tier].append(f"| {tier} | `{cell(entry['name'])}` | {cell(entry['risk'])} | "
                           f"{cell(entry['summary'])} | {'; '.join(notes)} |")

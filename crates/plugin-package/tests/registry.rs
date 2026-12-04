@@ -122,7 +122,7 @@ fn registered_values_and_codes() {
 
 #[test]
 fn bad_registry_entries_are_rejected() {
-    let c = json!({"name":"x.ok@1","tier":"stub","risk":"R0","summary":"Synthetic."});
+    let c = json!({"name":"x.ok@1","tier":"implemented","risk":"R0","summary":"Synthetic."});
     for (key, value) in [
         ("name", json!("bad")),
         ("name", json!("x.n@01")),
@@ -301,4 +301,136 @@ fn package_replay_and_component_rejections_have_registered_codes() {
         Code::ALL.map(Code::as_str).as_slice(),
         Registry::codes("admission")
     );
+}
+
+#[test]
+fn promotion_estimates_match_the_appendix() {
+    let raw: Value = serde_json::from_str(include_str!("../registry/capabilities.json")).unwrap();
+    let mut expected = std::collections::BTreeMap::new();
+    for (work, days, names) in [
+        (
+            "continue with collect and display instructions",
+            4.5,
+            "op.advance_payment instruction.collect instruction.display",
+        ),
+        (
+            "authorization, capture, void and reauthorization",
+            5.0,
+            "op.capture_payment op.void_payment op.reauthorize_payment",
+        ),
+        ("reversal", 1.5, "op.reverse_payment"),
+        ("payment listing", 1.5, "op.list_payments"),
+        (
+            "dispute queries and events",
+            2.5,
+            "op.query_dispute op.list_disputes callback.event-dispute",
+        ),
+        ("balance query", 1.0, "op.query_balance"),
+        (
+            "paged statements (statement package)",
+            3.0,
+            "op.fetch_statement type.statement",
+        ),
+        ("session tokens", 3.5, "session.token op.open_session"),
+        (
+            "client certificates and private CA",
+            2.0,
+            "transport.client-cert transport.private-ca",
+        ),
+        ("SM2 and SM3", 2.5, "crypto.sm"),
+        ("RSA-OAEP field encryption (seal)", 1.0, "crypto.seal"),
+        ("signing components", 6.0, "crypto.signer type.signer"),
+        (
+            "dynamic acknowledgement and handshake",
+            1.0,
+            "callback.dynamic-ack",
+        ),
+        ("sealed callback routing", 1.0, "callback.route-sealed"),
+        ("strictly increasing sequence", 1.0, "runtime.sequence"),
+        (
+            "callback Authorization header",
+            1.0,
+            "callback.header-authorization",
+        ),
+        (
+            "host-allocated short order numbers",
+            2.0,
+            "identifier.allocated",
+        ),
+        ("same-key query replay", 1.0, "query.replay"),
+        (
+            "redirect as response and Basic authentication",
+            1.0,
+            "http.redirect-response http.secret-basic",
+        ),
+        (
+            "deep link, app parameter, bank transfer and crypto address instructions",
+            1.5,
+            "instruction.deep-link instruction.app-params instruction.bank-transfer instruction.crypto-address",
+        ),
+        (
+            "capability review and fuel re-measurement for the large class",
+            0.5,
+            "resource.large",
+        ),
+    ] {
+        for name in names.split_whitespace() {
+            assert!(expected.insert(format!("{name}@1"), (work, days)).is_none());
+        }
+    }
+    for row in raw["capabilities"].as_array().unwrap() {
+        let name = row["name"].as_str().unwrap();
+        if row["tier"] == "stub" {
+            let (work, days) = expected.remove(name).unwrap();
+            assert_eq!(row["promotion"]["work"], work, "{name}");
+            assert_eq!(
+                row["promotion"]["person_days"].as_f64(),
+                Some(days),
+                "{name}"
+            );
+        } else {
+            assert!(row.get("promotion").is_none(), "{name}");
+        }
+    }
+    assert!(expected.is_empty());
+}
+
+#[test]
+fn registry_validates_promotion_by_tier_and_work() {
+    let stub = json!({"name":"x.first@1","tier":"stub","risk":"R0","summary":"Synthetic."});
+    let parse = |rows: &[Value]| Registry::parse(&json!({"capabilities":rows}).to_string());
+    assert!(parse(std::slice::from_ref(&stub)).is_err());
+    let mut valid = stub.clone();
+    valid["promotion"] = json!({"work":"w".repeat(120),"person_days":0.5});
+    assert!(parse(std::slice::from_ref(&valid)).is_ok());
+    for tier in ["implemented", "reserved"] {
+        let mut row = valid.clone();
+        row["tier"] = json!(tier);
+        assert!(parse(std::slice::from_ref(&row)).is_err());
+        row["promotion"] = Value::Null;
+        assert!(parse(&[row]).is_err());
+    }
+    for (key, value) in [
+        ("work", json!("")),
+        ("work", json!("w".repeat(121))),
+        ("work", json!("w\n")),
+        ("work", json!("w\u{7f}")),
+        ("work", json!("é")),
+        ("extra", json!(true)),
+        ("person_days", json!(0)),
+        ("person_days", json!(-1)),
+        ("person_days", json!(20.5)),
+        ("person_days", json!(1.25)),
+        ("person_days", json!("1")),
+    ] {
+        let mut row = valid.clone();
+        row["promotion"][key] = value;
+        assert!(parse(&[row]).is_err(), "{key}");
+    }
+    let mut other = valid.clone();
+    other["name"] = json!("x.second@1");
+    assert!(parse(&[valid.clone(), other.clone()]).is_ok());
+    other["promotion"]["person_days"] = json!(20);
+    assert!(parse(std::slice::from_ref(&other)).is_ok());
+    assert!(parse(&[valid, other]).is_err());
 }

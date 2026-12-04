@@ -149,6 +149,8 @@ pub(super) fn admitted(m: Manifest) -> Result<plugin_package::Admitted, LoadErro
             for row in rows["capabilities"].as_array_mut().unwrap() {
                 if row["name"] == "resource.large@1" {
                     row["tier"] = json!("implemented");
+                    // An implemented row carries no promotion estimate.
+                    row.as_object_mut().unwrap().remove("promotion");
                 }
             }
             Registry::parse(&rows.to_string()).unwrap()

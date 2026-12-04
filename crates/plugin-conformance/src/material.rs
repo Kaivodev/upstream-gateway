@@ -40,11 +40,12 @@ fn development(bytes: &[u8]) -> Result<Admitted> {
         } else {
             ""
         };
-        Finding::error(
-            path,
-            format!("{} {}", r.code.as_str(), r.names.join(" ")).trim_end(),
-        )
-        .into()
+        let message = r.promotion_message(registry).unwrap_or_else(|| {
+            format!("{} {}", r.code.as_str(), r.names.join(" "))
+                .trim_end()
+                .to_owned()
+        });
+        Finding::error(path, message).into()
     })
 }
 

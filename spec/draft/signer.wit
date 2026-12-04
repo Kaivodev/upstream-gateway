@@ -1,0 +1,15 @@
+// This package is unstable. The host does not link it, and it is not in the corpus.
+package kaivo:signer@0.1.0;
+
+interface signer {
+    record request {
+        operation: string,             // sign, verify, seal, open, derive
+        key: list<u8>,                 // only the one key granted to this component
+        public-key: option<list<u8>>,
+        input: list<u8>,
+        extra: list<list<u8>>,         // nonce, aad, a signature to verify and so on, as the manifest declares
+        random: list<u8>,              // randomness from the host, of the declared length
+    }
+    run: func(request: request) -> result<list<u8>, string>;
+}
+world signing-component { export signer; }

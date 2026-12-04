@@ -1,6 +1,6 @@
 use crate::json;
 use anyhow::{Result, anyhow, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::LazyLock};
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -59,6 +59,24 @@ impl Review {
     }
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Promotion {
+    pub work: String,
+    pub person_days: f64,
+}
+
+impl std::fmt::Display for Promotion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let unit = if self.person_days == 1.0 {
+            "person-day"
+        } else {
+            "person-days"
+        };
+        write!(f, "about {} {unit} for {}", self.person_days, self.work)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capability {
@@ -66,6 +84,7 @@ pub struct Capability {
     pub tier: Tier,
     pub risk: Risk,
     pub summary: String,
+    pub promotion: Option<Promotion>,
     pub review: Option<Review>,
     pub frozen_generation: Option<bool>,
 }
@@ -130,13 +149,42 @@ impl Registry {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Data {
-            capabilities: Vec<Capability>,
+            capabilities: Vec<serde_json::Value>,
         }
-        let value = json::object(source.as_bytes())?;
+        let value = json::strict_object::<true>(source.as_bytes())?;
         let data: Data = serde_json::from_value(value)
             .map_err(|_| anyhow!("invalid capability registry fields"))?;
         let mut capabilities = BTreeMap::new();
-        for c in data.capabilities {
+        let mut estimates = BTreeMap::new();
+        for row in data.capabilities {
+            ensure!(
+                row.is_object() && row.get("promotion").is_none_or(|p| p.is_object()),
+                "expected named capability and promotion fields"
+            );
+            let c: Capability = serde_json::from_value(row)
+                .map_err(|_| anyhow!("invalid capability registry fields"))?;
+            ensure!(
+                c.promotion.is_some() == (c.tier == Tier::Stub),
+                "only stubs require promotion"
+            );
+            if let Some(p) = &c.promotion {
+                ensure!(
+                    (1..=120).contains(&p.work.len())
+                        && p.work.bytes().all(|b| (b' '..=b'~').contains(&b)),
+                    "invalid promotion work"
+                );
+                let days = p.person_days;
+                ensure!(
+                    days > 0.0 && days <= 20.0 && (days * 2.0).fract() == 0.0,
+                    "invalid promotion person-days"
+                );
+                ensure!(
+                    estimates
+                        .insert(p.work.clone(), days)
+                        .is_none_or(|prev| prev == days),
+                    "inconsistent promotion estimate"
+                );
+            }
             ensure!(capability_name(&c.name), "invalid capability name");
             ensure!(!c.summary.trim().is_empty(), "empty capability summary");
             ensure!(

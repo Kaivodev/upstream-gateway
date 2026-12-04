@@ -1,0 +1,84 @@
+// This package is unstable. The host does not link it, and it is not in the corpus.
+package kaivo:upstream-draft@0.1.0;
+
+interface types {
+    use kaivo:upstream/types@4.0.0-rc.1.{order, money, attribute, request, response, payment, extra, failure, utc-time};
+    record capture { order-id: string, capture-id: string, upstream-capture-id: option<string>, money: money, status: string }
+    record reversal { order-id: string, reversal-id: string, status: string }       // closed, refunded, pending, failed, unknown
+    record dispute {
+        dispute-id: string, category: string, order-id: option<string>, upstream-id: option<string>,
+        money: option<money>, status: string, reason: option<string>,
+        opened-at: option<utc-time>, respond-by: option<utc-time>,
+    }
+    record balance { account: string, kind: string, money: money }
+    record ledger-row {
+        row-id: string, kind: string, order-id: option<string>, refund-id: option<string>,
+        upstream-id: option<string>, negative: bool, money: money, fee: option<money>,
+        occurred-at: utc-time, batch: option<string>,
+    }
+    record page-request { after: option<string>, limit: u32 }
+    record window { begin: utc-time, end: utc-time }
+}
+interface advance-payment {            // continue: buyer-input, confirm, refresh, continue
+    use types.{order, attribute, request, response, payment, extra, failure};
+    record input { order: order, reason: string, step-id: string, attributes: list<attribute> }
+    variant step { request(request), done(tuple<payment, extra>), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface capture-payment {
+    use types.{order, money, request, response, capture, extra, failure};
+    record input { order: order, capture-id: string, money: money, final: bool }
+    variant step { request(request), done(tuple<capture, extra>), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface void-payment {
+    use types.{order, request, response, payment, extra, failure};
+    variant step { request(request), done(tuple<payment, extra>), fail(failure) }
+    run: func(order: order, responses: list<response>) -> step;
+}
+interface reauthorize-payment {
+    use types.{order, request, response, payment, extra, failure};
+    variant step { request(request), done(tuple<payment, extra>), fail(failure) }
+    run: func(order: order, responses: list<response>) -> step;
+}
+interface reverse-payment {            // closes when unpaid, refunds when paid
+    use types.{order, request, response, reversal, extra, failure};
+    record input { order: order, reversal-id: string }
+    variant step { request(request), done(tuple<reversal, extra>), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface list-payments {
+    use types.{window, page-request, request, response, payment, failure};
+    record page { items: list<payment>, next: option<string> }
+    variant step { request(request), done(page), fail(failure) }
+    run: func(window: window, page: page-request, responses: list<response>) -> step;
+}
+interface query-dispute {
+    use types.{request, response, dispute, failure};
+    variant step { request(request), done(dispute), fail(failure) }
+    run: func(dispute-id: string, responses: list<response>) -> step;
+}
+interface list-disputes {
+    use types.{window, page-request, request, response, dispute, failure};
+    record page { items: list<dispute>, next: option<string> }
+    variant step { request(request), done(page), fail(failure) }
+    run: func(window: window, page: page-request, responses: list<response>) -> step;
+}
+interface query-balance {
+    use types.{request, response, balance, failure};
+    variant step { request(request), done(list<balance>), fail(failure) }
+    run: func(responses: list<response>) -> step;
+}
+interface fetch-statement {            // statement rows through a paged interface
+    use types.{window, page-request, request, response, ledger-row, failure};
+    record input { kind: string, window: window, page: page-request }
+    record page { rows: list<ledger-row>, next: option<string> }
+    variant step { request(request), done(page), fail(failure) }
+    run: func(input: input, responses: list<response>) -> step;
+}
+interface open-session {               // obtains a short-lived token; the host takes it as the manifest says and the plugin never sees it
+    use types.{request, response, failure};
+    variant step { request(request), accept, fail(failure) }
+    run: func(session: string, responses: list<response>) -> step;
+}
+interface runtime-ext { sequence: func(name: string) -> u64; }

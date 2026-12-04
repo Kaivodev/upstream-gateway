@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use plugin_package::{Enabled, Registry, ReviewKind, Tier, json::object};
+use plugin_package::{Enabled, Promotion, Registry, ReviewKind, Tier, json::object};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -196,7 +196,7 @@ pub fn listing(
             "commit":r.commit,"text":r.text,"kind":match r.kind{ReviewKind::Human=>"human",ReviewKind::Session=>"session"}}));
         rows.push(json!({"name":c.name,"tier":tier(c.tier),"risk":risk_name,"summary":c.summary,
             "host_supported":c.tier==Tier::Implemented,"enabled_by_default":enabled.contains(&c.name),
-            "frozen_generation":c.frozen_generation.unwrap_or(false),"review":review,
+            "frozen_generation":c.frozen_generation.unwrap_or(false),"review":review,"promotion":c.promotion,
             "simulator_coverage":coverage.entries.get(&c.name).map(Vec::as_slice).unwrap_or_default()}));
     }
     Ok(
@@ -219,6 +219,10 @@ pub fn human(v: &Value) -> Result<String> {
             r["frozen_generation"],
             r["summary"].as_str().unwrap()
         )?;
+        if !r["promotion"].is_null() {
+            let promotion: Promotion = serde_json::from_value(r["promotion"].clone())?;
+            writeln!(s, "  promotion: {promotion}")?;
+        }
         writeln!(
             s,
             "  review {}  simulator evidence {}",

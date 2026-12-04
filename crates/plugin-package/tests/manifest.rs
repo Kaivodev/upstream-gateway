@@ -8,10 +8,13 @@ use std::sync::LazyLock;
 
 /// Every registered capability implemented and enabled, so only the manifest can be at fault.
 static PERMISSIVE: LazyLock<(Registry, Enabled)> = LazyLock::new(|| {
-    let source = include_str!("../registry/capabilities.json")
-        .replace("\"stub\"", "\"implemented\"")
-        .replace("\"reserved\"", "\"implemented\"");
-    let r = Registry::parse(&source).unwrap();
+    let mut source: Value =
+        serde_json::from_str(include_str!("../registry/capabilities.json")).unwrap();
+    for row in source["capabilities"].as_array_mut().unwrap() {
+        row["tier"] = json!("implemented");
+        row.as_object_mut().unwrap().remove("promotion");
+    }
+    let r = Registry::parse(&source.to_string()).unwrap();
     let names: Vec<_> = r.capabilities().keys().cloned().collect();
     let e = Enabled::explicit(&r, &names, Mode::Development).unwrap();
     (r, e)

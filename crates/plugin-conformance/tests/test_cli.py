@@ -570,6 +570,24 @@ class Commands(unittest.TestCase):
         sidecar.write_bytes(canonical(declared))
         self.invoke("inspect", "--dir", target, code=1)
 
+    def test_placeholder_refusals(self):
+        target = self.dir / "package"
+        shutil.copytree(self.root / "sim", target)
+        manifest = target / "manifest.json"
+        value = json.loads(manifest.read_bytes())
+        value["requires"].append("crypto.seal@1")
+        manifest.write_bytes(canonical(value))
+        expected = ("capability_not_implemented: crypto.seal@1 (promotion: crypto.seal@1 "
+                    "about 1 person-day for RSA-OAEP field encryption (seal))")
+        with self.subTest(command="lint"):
+            finding, = self.invoke("lint", "--dir", target, code=1)["findings"]
+            self.assertEqual(finding["message"], expected)
+        with self.subTest(command="package"):
+            result = subprocess.run([CTL, "package", "--dir", target, "--out", self.dir / "out"],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(expected, result.stderr)
+
     def test_capability_rows(self):
         d = self.invoke("capabilities", "--unreviewed", "--tier", "implemented", "--risk", "R2")
         rows = d["rows"]
@@ -578,6 +596,12 @@ class Commands(unittest.TestCase):
         self.assertEqual([frozen[k] for k in ["host_supported","enabled_by_default","frozen_generation","review"]],
                          [True, True, True, None])
         registry = json.loads((ROOT / "crates/plugin-package/registry/capabilities.json").read_bytes())
+        listing = self.invoke("capabilities")
+        self.assertEqual(listing["schema"], "kaivo.plugin.capabilities.v1")
+        self.assertEqual({r["name"]: r["promotion"] for r in listing["rows"]},
+                         {r["name"]: r.get("promotion") for r in registry["capabilities"]})
+        self.assertIn("about 4.5 person-days for continue with collect and display instructions",
+                      self.invoke("capabilities", "--tier", "stub", human=True))
         mappings = json.loads((ROOT / "crates/plugin-conformance/registry/simulator-coverage.json").read_bytes())
         self.assertEqual(d["missing_coverage"], sorted(c["name"] for c in registry["capabilities"]
                                                       if c["tier"] == "implemented" and c["name"] not in mappings))

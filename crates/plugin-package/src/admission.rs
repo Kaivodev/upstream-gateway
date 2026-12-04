@@ -1,12 +1,15 @@
 use crate::{
-    CallbackBody, Manifest, Registry, Risk, Tier,
+    CallbackBody, Capability, Manifest, Registry, Risk, Tier,
     manifest::{manifest_object, requirement},
     registry::capability_name,
 };
 use anyhow::{Result, anyhow, ensure};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -52,6 +55,53 @@ impl Code {
 pub struct Rejection {
     pub code: Code,
     pub names: Vec<String>,
+}
+
+impl Rejection {
+    /// Format an inactive-capability refusal using only names and estimates from this registry.
+    pub fn promotion_message(&self, registry: &Registry) -> Option<String> {
+        if self.code != Code::CapabilityNotImplemented {
+            return None;
+        }
+        let mut rejected = self
+            .names
+            .iter()
+            .map(|name| registry.capabilities().get(name))
+            .collect::<Option<Vec<_>>>()?;
+        rejected.sort_unstable_by_key(|c| &c.name);
+        let mut groups: BTreeMap<Option<&str>, Vec<&Capability>> = BTreeMap::new();
+        for &c in &rejected {
+            groups
+                .entry(c.promotion.as_ref().map(|p| p.work.as_str()))
+                .or_default()
+                .push(c);
+        }
+        let names = |group: &[&Capability]| {
+            group
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut groups: Vec<_> = groups.into_values().collect();
+        groups.sort_unstable_by_key(|group| &group[0].name);
+        let parts: Vec<_> = groups
+            .iter()
+            .map(|group| {
+                let names = names(group);
+                match &group[0].promotion {
+                    Some(p) => format!("{names} {p}"),
+                    None => format!("{names} reserved without a draft"),
+                }
+            })
+            .collect();
+        Some(format!(
+            "{}: {} (promotion: {})",
+            self.code.as_str(),
+            names(&rejected),
+            parts.join("; ")
+        ))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

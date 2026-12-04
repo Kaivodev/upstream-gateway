@@ -23,7 +23,7 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 
 ## Development
 
-Install the Rust toolchain in `rust-toolchain.toml`, wasm-tools 1.263.0 and wit-bindgen-cli 0.63.0. The builder also uses Python 3.14.7, Git and tar. Run `cargo fetch --locked` for the host. Guest sources and generated bindings are included. Run `make check plugins replay repro` to test, package, replay and compare two independent builds. Reports are under `dist/reports/`. Run `make bench calibrate stress` for measurements and `make deny vet` for admission checks.
+Install the Rust toolchain in `rust-toolchain.toml`, wasm-tools 1.263.0 and wit-bindgen-cli 0.63.0. The builder also uses Python 3.14.7, Git and tar. Run `cargo fetch --locked` for the host. Guest sources and generated bindings are included. Run `make check plugins replay repro` to test, package, replay and compare two independent builds. `make check` also parses the unstable WIT packages in `spec/draft/` and checks their isolation. Reports are under `dist/reports/`. Run `make bench calibrate stress` for measurements and `make deny vet` for admission checks.
 
 ### Frozen ABI v3 commands
 
@@ -82,7 +82,7 @@ All four commands accept `--format human|json`. JSON output is canonical UTF-8 w
 | `pluginctl lint --plugin ROLE [--previous DIR]` | Checks source naming, Cargo operation features and manifest admission. An explicit predecessor enables the SemVer check. |
 | `pluginctl lint --dir DIR [--previous DIR]` | Checks the built manifest bytes, component limits and exact ABI v4 interfaces. |
 | `pluginctl inspect --dir DIR [--previous DIR] [--declarations FILE] [--previous-declarations FILE]` | Shows provenance, endpoints, credential authority, callback ingress, resources and individual changes. It validates fixture structure without executing cases. |
-| `pluginctl capabilities [--repo PATH] [--tier T] [--risk R] [--reviewer NAME] [--unreviewed]` | Lists compiled capabilities, default enablement, reviews and simulator mappings. Filters intersect. |
+| `pluginctl capabilities [--repo PATH] [--tier T] [--risk R] [--reviewer NAME] [--unreviewed]` | Lists compiled capabilities, default enablement, stub promotion estimates, reviews and simulator mappings. Filters intersect. |
 | `pluginctl conformance --dir DIR [--repo PATH] [--recipe FILE] [--declarations FILE]` | Replays twice, measures baseline and boundary steps, challenges query state, checks linked scenarios, classifies exercised verification requests, and runs the negative-response catalogue: altered copies of every recorded message of a completed fixture, which the plugin must refuse. Exit 1 identifies a failed, uncovered or pending check. |
 
 Both commands check simulator evidence references against `--repo PATH`. Running from the gateway root selects that checkout by default. Detached runs report `coverage_references: unchecked`.

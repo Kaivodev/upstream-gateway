@@ -7,7 +7,11 @@ fn strings(names: &[&str]) -> Vec<String> {
     names.iter().map(|s| s.to_string()).collect()
 }
 fn cap(name: &str, tier: &str, risk: &str) -> Value {
-    json!({"name":name,"tier":tier,"risk":risk,"summary":"Synthetic capability."})
+    let mut row = json!({"name":name,"tier":tier,"risk":risk,"summary":"Synthetic capability."});
+    if tier == "stub" {
+        row["promotion"] = json!({"work":"Synthetic work","person_days":1});
+    }
+    row
 }
 fn registry(rows: &[Value]) -> Registry {
     Registry::parse(&json!({"capabilities":rows}).to_string()).unwrap()
@@ -558,4 +562,86 @@ fn invalid_configuration_names_identify_the_offending_entry() {
         assert!(message.contains(reason), "{message}");
         assert!(!message.contains('\n'));
     }
+}
+
+#[test]
+fn every_placeholder_is_refused_even_with_all_implemented_capabilities() {
+    use plugin_package::Tier;
+    let r = Registry::host();
+    let caps = r.capabilities();
+    let names: Vec<_> = caps
+        .values()
+        .filter(|c| c.tier == Tier::Implemented)
+        .map(|c| c.name.clone())
+        .collect();
+    let enabled = Enabled::explicit(r, &names, Mode::Development).unwrap();
+    let defaults = Enabled::default_for(r);
+    let mut base = verification();
+    base["type"] = json!("payment");
+    admit(&canonical(&base), r, &enabled, Mode::Development).unwrap();
+    for c in caps.values().filter(|c| c.tier != Tier::Implemented) {
+        let name = &c.name;
+        assert!(!defaults.contains(name));
+        for mode in [Mode::Production, Mode::Development] {
+            assert!(
+                Enabled::explicit(r, std::slice::from_ref(name), mode).is_err(),
+                "{name}"
+            );
+        }
+        let mut m = base.clone();
+        let (base_name, _) = name.split_once('@').unwrap();
+        if let Some(op) = base_name.strip_prefix("op.") {
+            m["operations"].as_array_mut().unwrap().push(json!(op));
+        } else if let Some(kind) = base_name.strip_prefix("type.") {
+            m["type"] = json!(kind);
+        } else {
+            m["requires"] = json!([name]);
+        }
+        let rejection = admit(&canonical(&m), r, &enabled, Mode::Development).unwrap_err();
+        assert_eq!(rejection.code, Code::CapabilityNotImplemented);
+        assert_eq!(rejection.names.as_slice(), std::slice::from_ref(name));
+        let detail = match &c.promotion {
+            Some(p) => format!(
+                "about {} person-day{} for {}",
+                p.person_days,
+                if p.person_days == 1.0 { "" } else { "s" },
+                p.work
+            ),
+            None => "reserved without a draft".to_string(),
+        };
+        assert_eq!(
+            rejection.promotion_message(r).unwrap(),
+            format!("capability_not_implemented: {name} (promotion: {name} {detail})")
+        );
+    }
+}
+
+#[test]
+fn promotion_message_groups_rejected_names_and_sorts_by_first_name() {
+    let r = Registry::host();
+    let mut m = verification();
+    m["type"] = json!("payment");
+    m["requires"] = json!([
+        "transport.websocket@1",
+        "instruction.collect@1",
+        "crypto.ed25519@1",
+        "resource.large@1"
+    ]);
+    m["operations"] = json!(["query_payment", "advance_payment"]);
+    let rejected = admit(
+        &canonical(&m),
+        r,
+        &Enabled::default_for(r),
+        Mode::Development,
+    )
+    .unwrap_err();
+    assert_eq!(
+        rejected.promotion_message(r).unwrap(),
+        concat!(
+            "capability_not_implemented: crypto.ed25519@1, instruction.collect@1, op.advance_payment@1, resource.large@1, transport.websocket@1 ",
+            "(promotion: crypto.ed25519@1, transport.websocket@1 reserved without a draft; ",
+            "instruction.collect@1, op.advance_payment@1 about 4.5 person-days for continue with collect and display instructions; ",
+            "resource.large@1 about 0.5 person-days for capability review and fuel re-measurement for the large class)"
+        )
+    );
 }

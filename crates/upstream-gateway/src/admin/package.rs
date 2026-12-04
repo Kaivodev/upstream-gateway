@@ -64,7 +64,14 @@ fn invalid_manifest() -> Status {
     Status::failed_precondition("manifest_invalid")
 }
 
-fn rejection(code: &str, names: &[String]) -> Status {
+fn rejection(error: plugin_package::Rejection) -> Status {
+    if let Some(message) = error.promotion_message(Registry::host()) {
+        return Status::failed_precondition(message);
+    }
+    status(error.code.as_str(), &error.names)
+}
+
+fn status(code: &str, names: &[String]) -> Status {
     Status::failed_precondition(if names.is_empty() {
         code.to_owned()
     } else {
@@ -75,9 +82,9 @@ fn rejection(code: &str, names: &[String]) -> Status {
 fn load_error(error: &v4::LoadError) -> Status {
     // Component import/export names are controlled by the component, and can contain private data.
     if error.code == "capability_undeclared" {
-        rejection(error.code, &error.names)
+        status(error.code, &error.names)
     } else {
-        rejection(error.code, &[])
+        status(error.code, &[])
     }
 }
 
@@ -149,8 +156,7 @@ impl Packages {
                 Ok(PackageManifest::V3(Box::new(m)))
             }
             4 => {
-                let a = admit(bytes, Registry::host(), enabled, mode.into())
-                    .map_err(|e| rejection(e.code.as_str(), &e.names))?;
+                let a = admit(bytes, Registry::host(), enabled, mode.into()).map_err(rejection)?;
                 let m = a.manifest();
                 if m.r#type != role.world()
                     || !mode.allow_uncommitted() && m.build.source_commit == "uncommitted"
@@ -378,6 +384,88 @@ fn v4_descriptor(admitted: &Admitted) -> PackageDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn assert_placeholder_refusals(startup: bool) {
+        use crate::tests::v4::package;
+        use plugin_package::{Tier, json::canonical};
+        use serde_json::json;
+
+        let registry = Registry::host();
+        let mode = Mode::Development {
+            allow_loopback_http: false,
+            allow_private_http: false,
+            allow_uncommitted: false,
+        };
+        let implemented = registry
+            .capabilities()
+            .values()
+            .filter(|c| c.tier == Tier::Implemented)
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>();
+        let settings = RuntimeSettings {
+            enabled: Enabled::explicit(registry, &implemented, mode.into()).unwrap(),
+            ..Default::default()
+        };
+        let packages = Packages::new(Role::Trade, mode, settings).unwrap();
+        let mut wire = package();
+        assert!(packages.unpack(&wire).is_ok());
+        let base: serde_json::Value = serde_json::from_slice(&wire.manifest_json).unwrap();
+        for cap in registry
+            .capabilities()
+            .values()
+            .filter(|c| c.tier != Tier::Implemented)
+        {
+            let mut manifest = base.clone();
+            let (name, _) = cap.name.split_once('@').unwrap();
+            if let Some(op) = name.strip_prefix("op.") {
+                manifest["operations"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(op));
+            } else if let Some(kind) = name.strip_prefix("type.") {
+                manifest["type"] = json!(kind);
+            } else {
+                manifest["requires"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(cap.name));
+            }
+            wire.manifest_json = canonical(&manifest);
+            wire.package_sha256 = package_sha256(&wire.manifest_json, &wire.plugin_wasm).to_vec();
+            let error = if startup {
+                packages.unpack(&wire).err().unwrap()
+            } else {
+                packages.manifest(&wire.manifest_json).err().unwrap()
+            };
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+            let detail = match cap.name.as_str() {
+                "op.advance_payment@1" => {
+                    "about 4.5 person-days for continue with collect and display instructions"
+                        .to_owned()
+                }
+                "crypto.ed25519@1" => "reserved without a draft".to_owned(),
+                _ => cap.promotion.as_ref().map_or_else(
+                    || "reserved without a draft".to_owned(),
+                    ToString::to_string,
+                ),
+            };
+            let name = &cap.name;
+            assert_eq!(
+                error.message(),
+                format!("capability_not_implemented: {name} (promotion: {name} {detail})")
+            );
+        }
+    }
+
+    #[test]
+    fn registration_refuses_every_placeholder() {
+        assert_placeholder_refusals(false);
+    }
+
+    #[test]
+    fn startup_unpack_refuses_every_placeholder() {
+        assert_placeholder_refusals(true);
+    }
 
     // Samples share the v3 package limits: 256 files, 1 MiB each, 3 MiB together.
     #[test]
