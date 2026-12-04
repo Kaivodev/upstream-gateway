@@ -1,0 +1,29 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "GET",
+      "path": "/api.php",
+      "action": {
+        "selector": {
+          "kind": "query",
+          "name": "act",
+          "occurrence": 0
+        },
+        "value": "order"
+      },
+      "credential": "merchant_key",
+      "use": "placement",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "merchant_key",
+      "scope": "money_moving",
+      "evidence": "EPay V1 has a single merchant key. It signs payment creation, and the upstream-sim epay-v1 style also accepts it for refunds (README credential table, A136).",
+      "exception": "No read-only key exists. The verification role places the key only on the api.php act=order query route."
+    }
+  ]
+}

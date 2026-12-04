@@ -1,0 +1,7 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "events": {
+    "per_order": 1,
+    "evidence": "EPay V1 notifies one payment per order: only TRADE_SUCCESS is a payment and its event ID is trade_no (README, Notification; Kaivo backend internal/module/payment/transport/http/epay). Retries repeat the same notification. The simulator's EPay V1 style refuses callback_out_of_order."
+  }
+}

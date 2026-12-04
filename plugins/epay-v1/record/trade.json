@@ -20,6 +20,7 @@
   }
  },
  "buyer_inputs": {
+  "buyer.device": "enum",
   "buyer.ip": "ip"
  },
  "config": {

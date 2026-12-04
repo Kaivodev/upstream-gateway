@@ -72,7 +72,7 @@ Both roles declare one placement: `{"in": "query", "name": "key", "credential": 
 | Attribute | Type | Use |
 | --- | --- | --- |
 | `buyer.ip` | `ip`, required, privacy `buyer` | mapi `clientip`. |
-| `buyer.device` | `token`, optional, at most 32, privacy `buyer` | mapi `device`. The plugin also applies the v3 rule (1–32 of `a-z`, `0-9`, `_`). |
+| `buyer.device` | `enum` of `alipay`, `mobile`, `pc`, `qq` and `wechat`, optional, privacy `buyer` | mapi `device`. These are the values the upstream accepts; it defaults to `pc` when absent. `simulator convention` (upstream-sim README, `/mapi.php` fields), as for EPay V2. The plugin also keeps the v3 check (1–32 of `a-z`, `0-9`, `_`). |
 
 ### Callback
 
@@ -126,6 +126,8 @@ The recipes drive a loopback upstream-sim in its test environment with record mo
 
 The manifest lists only `niuniuapi.qihongmy.cn`, so the recipes use `https://niuniuapi.qihongmy.cn` as the logical gateway and the fixtures carry that host. The recorder never resolves it: every connection goes to the pinned loopback simulator. Nothing contacts the real site.
 
+Every create carries both declared buyer attributes with the recorder's synthetic values: `buyer.ip` 127.0.0.2 and `buyer.device` `alipay`, the first enum value. The conformance attribute probes need each attribute in the baseline request.
+
 | Operation | Scenario | Simulator switch or setup | Recorded outcome |
 | --- | --- | --- | --- |
 | `create_payment` | `success` | None | completed: pending, redirect instruction from `payurl`, binding `reference`, order amount echoed |
@@ -147,6 +149,8 @@ The manifest lists only `niuniuapi.qihongmy.cn`, so the recipes use `https://niu
 
 The recorder treats its own read deadline as a failure, not as a timeout fixture, so the timeouts are dispatched requests whose connection the simulator closes without a response. The EPay V1 notification has no time field, so the "closed with a payment time" content control does not exist for this family. Not recorded: duplicate notifications (`callback_copies`), delayed notifications and malformed responses (`api_fault=malformed`). The protocol tests cover those paths.
 
+The trade sidecar declares one payment event per order (`events.per_order: 1`): only `TRADE_SUCCESS` is a payment, and the simulator's EPay V1 style refuses `callback_out_of_order`. The verification sidecar declares the `act=order` query route and records the merchant key as money-moving, with the exception that no read-only key exists. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
+
 ## Differences from v3
 
 - The inferred close also needs the owner's `pay_before`. The v4 host refuses `timeout_inferred_close` before `pay_before + unpaid_timeout_seconds`, or without `pay_before`, and the refusal would fail the whole query (standard 4.8, A161 ①). In v3 the threshold counted from `addtime` alone. The standard counts it from the payment deadline, so the configured value should shrink by the instruction lifetime for the same total wait. If payment does not send `pay_before` for EPay orders, they stay pending until the owner closes them another way.
@@ -155,6 +159,7 @@ The recorder treats its own read deadline as a failure, not as a timeout fixture
 - The owner's upstream ID is compared with `trade_no` in queries and notifications.
 - The endpoint base URL is validated by the host from the `base_url` configuration type, not by the plugin.
 - `bank_mode` and `instruction` inputs no longer exist. The method list stays `alipay` and `wxpay`.
+- `buyer.device` is an enum of the five values the upstream accepts: `alipay`, `mobile`, `pc`, `qq` and `wechat`. v3 accepted and sent any 1–32 characters of `a-z`, `0-9` and `_`, which the upstream would refuse. The v4 host now refuses any other value before dispatch.
 
 ## Known gaps
 
