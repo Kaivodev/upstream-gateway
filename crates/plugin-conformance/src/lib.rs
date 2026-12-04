@@ -5,12 +5,15 @@ mod diff;
 pub mod inspect;
 pub mod lint;
 mod material;
+mod mutations;
+pub use mutations::DEFECT_PART;
 mod probes;
 pub mod report;
 pub mod resources;
 pub mod scenarios;
 pub mod state;
 pub mod verification;
+mod wire;
 
 use anyhow::{Error, Result};
 use plugin_host::abi::v4::LoadError;

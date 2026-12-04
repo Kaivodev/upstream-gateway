@@ -1,7 +1,6 @@
 """Run the offline checks for every role, retaining all family findings."""
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,8 +9,7 @@ import time
 
 from schema_validation import validate
 
-FAMILY_CHECKS = {"scenarios", "state", "resources", "verification_only"}
-B2_CHECKS = {"mutations", "identity_binding"}
+FAMILY_CHECKS = {"scenarios", "state", "resources", "verification_only", "mutations", "identity_binding"}
 
 
 def unique_members(pairs):
@@ -37,7 +35,7 @@ def partial_probes(report):
     return reviews, unmeasured
 
 
-def check_report(report, has_fixtures, exit_code, allow_pending, partial_reviews):
+def check_report(report, has_fixtures, exit_code, partial_reviews):
     checks = report["checks"]
     errors = []
     family = []
@@ -67,8 +65,6 @@ def check_report(report, has_fixtures, exit_code, allow_pending, partial_reviews
             accepted = status == ("passed" if has_fixtures else "awaiting_fixtures")
         elif not has_fixtures:
             accepted = status == "pending"
-        elif name in B2_CHECKS:
-            accepted = status == "passed" or (allow_pending and status == "pending")
         else:
             accepted = (status == "passed" or (name != "resources" and status == "not_applicable")
                         or name in explained)
@@ -88,9 +84,6 @@ def main():
     parser.add_argument("--strict-families", action="store_true")
     options = parser.parse_args()
     root = options.repo.resolve()
-    allow_pending = os.environ.get("ALLOW_PENDING_B2") == "1"
-    if allow_pending:
-        print("ALLOW_PENDING_B2=1 permits pending mutations and identity_binding", flush=True)
     schema = json.loads((Path(__file__).parent / "schema/conformance.v1.json").read_bytes())
     ctl = root / "target/debug/pluginctl"
     listing = json.loads(subprocess.check_output([ctl, "capabilities", "--repo", root, "--format", "json"]),
@@ -115,8 +108,6 @@ def main():
                 subprocess.run([ctl, "build", "--plugin", role, "--out", built, "--allow-uncommitted"], check=True)
                 subprocess.run([ctl, "lint", "--dir", built], check=True)
                 args = [ctl, "conformance", "--dir", built, "--repo", root, "--format", "json"]
-                if allow_pending:
-                    args.extend(["--allow-pending", "mutations,identity_binding"])
                 for flag, path in [("--declarations", role / "conformance.json"),
                                    ("--recipe", role.parent / "record" / f"{role.name}.json")]:
                     if path.is_file():
@@ -131,7 +122,7 @@ def main():
                 print(f"{name} {time.monotonic()-start:.2f}s {report['checks']} "
                       f"probes={len(report['resource_probes'])} partial_probes={len(partial_reviews)} "
                       f"unmeasured_steps={unmeasured} peaks={report['resource_peaks']}", flush=True)
-                family, errors = check_report(report, has_fixtures, result.returncode, allow_pending, partial_reviews)
+                family, errors = check_report(report, has_fixtures, result.returncode, partial_reviews)
                 if has_fixtures:
                     family_findings[name] = family
                 if errors:

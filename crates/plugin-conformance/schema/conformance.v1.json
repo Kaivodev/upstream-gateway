@@ -472,6 +472,16 @@
         }
       ]
     },
+    "message_facts": {
+      "description": "Protocol facts the role sidecar declares for its query responses and callbacks, or null when undeclared. A missing payee on the wire or a reduced status set changes which identity_binding controls apply.",
+      "type": "object",
+      "properties": {
+        "query": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/message_facts"}]},
+        "callback": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/message_facts"}]}
+      },
+      "required": ["query", "callback"],
+      "additionalProperties": false
+    },
     "refunds": {
       "description": "The refund shape from the role sidecar, or null when undeclared.",
       "oneOf": [
@@ -511,6 +521,7 @@
     "mutations",
     "scenarios",
     "findings",
+    "message_facts",
     "resource_peaks",
     "coverage_references",
     "resource_probes",
@@ -519,6 +530,19 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "message_facts": {
+      "type": "object",
+      "properties": {
+        "statuses": {
+          "type": "array",
+          "items": {"enum": ["pending", "paid", "closed", "failed", "reversed", "unknown"]}
+        },
+        "payee_on_wire": {"const": false},
+        "evidence": {"type": "string", "minLength": 1}
+      },
+      "required": ["evidence"],
+      "additionalProperties": false
+    },
     "sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
@@ -643,7 +667,9 @@
         "authentication",
         "guest_refusal",
         "host_containment",
-        "observed_downgrade"
+        "observed_downgrade",
+        "unchanged_output",
+        "status_unknown"
       ]
     },
     "selector": {

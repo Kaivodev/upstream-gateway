@@ -14,6 +14,10 @@ pub struct Declarations {
     pub refunds: Option<Refunds>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events: Option<Events>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<MessageFacts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub callback: Option<MessageFacts>,
     #[serde(default)]
     pub fields: Vec<Field>,
     #[serde(default)]
@@ -31,6 +35,25 @@ pub struct Refunds {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_order: Option<NonZeroU64>,
 }
+
+/// Protocol facts about an upstream message class (query response or callback), with
+/// checkable evidence. They are cross-checked against the recorded fixtures.
+/// - `statuses`: the payment statuses the class can express. Without `closed`, the class's
+///   closed-with-paid-time control is inapplicable; another recorded status contradicts it.
+/// - `payee_on_wire: false`: the class carries no payee; an authenticated per-merchant
+///   credential binds it. The wrong-payee control is then inapplicable. A recipe public
+///   identity on the wire, or a role without credentials, contradicts it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageFacts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payee_on_wire: Option<bool>,
+    pub evidence: String,
+}
+pub const PAYMENT_STATUSES: [&str; 6] =
+    ["pending", "paid", "closed", "failed", "reversed", "unknown"];
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -206,6 +229,21 @@ pub fn parse(raw: &[u8]) -> Result<Declarations> {
             "invalid field declaration"
         );
     }
+    for c in d.query.iter().chain(&d.callback) {
+        let statuses = c.statuses.as_deref().unwrap_or_default();
+        let unique = statuses.iter().collect::<BTreeSet<_>>();
+        ensure!(
+            (c.statuses.is_some() || c.payee_on_wire.is_some())
+                && c.statuses.as_ref().is_none_or(|s| !s.is_empty())
+                && unique.len() == statuses.len()
+                && statuses
+                    .iter()
+                    .all(|s| PAYMENT_STATUSES.contains(&s.as_str()))
+                && c.payee_on_wire != Some(true)
+                && !c.evidence.trim().is_empty(),
+            "invalid message facts declaration"
+        );
+    }
     for u in &d.unsigned_messages {
         ensure!(
             !u.operation.is_empty() && !u.evidence.trim().is_empty() && u.message.valid(),
@@ -278,6 +316,14 @@ pub(crate) fn read(
             "events.per_order = 1 contradicts multiple manifest callback event kinds"
         );
     }
+    ensure!(
+        d.query.is_none() || manifest.operations.iter().any(|op| op == "query_payment"),
+        "query declaration requires the query_payment operation"
+    );
+    ensure!(
+        d.callback.is_none() || manifest.operations.iter().any(|op| op == "callback"),
+        "callback declaration requires the callback operation"
+    );
     for u in &d.unsigned_messages {
         let (operation, callback) = match u.operation.as_str() {
             "route_callback" | "verify_callback" => ("callback", true),

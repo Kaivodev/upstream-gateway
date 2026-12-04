@@ -194,9 +194,11 @@ fn recipe_validation_needs_only_source_and_confines_paths() -> Result<()> {
             "escape" => v["shapes"] = json!({"foreign":"../trade/manifest.json"}),
             "control" => v["scenarios"][0]["actions"][0]["control"]["path"] = "/lookup".into(),
             "source" => v["credentials"]["trade_token"] = json!({"value":"private"}),
-            "missing" => {
-                v["scenarios"].as_array_mut().unwrap().pop();
-            }
+            // Drop a required case; the trailing semantic control is an optional extra.
+            "missing" => v["scenarios"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|s| s["name"] != "query_payment/amount_mismatch"),
             "slot" => v["scenarios"][0]["slots"] = json!([{"op":"hmac"}]),
             _ => (),
         }
@@ -419,6 +421,7 @@ impl Peer {
                         "redirect" => (302, String::new()),
                         "success" => (200, "order-id|73|USD|txn".into()),
                         "amount_mismatch" => (200, "order-id|74|USD|txn".into()),
+                        "missing_order_id" => (200, "|73|USD|txn".into()),
                         "replay_fault" => (403, "{{slot:9}}".into()),
                         "rejected" => (403, String::new()),
                         "signature_error" => (401, String::new()),

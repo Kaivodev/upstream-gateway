@@ -1,6 +1,6 @@
 # Recording a payment role
 
-Build the role at `dist/build/<manifest code>`. Use `pluginctl record --plugin plugins/<family>/<role> --recipe plugins/<family>/record/<role>.json --check-recipe` to validate declarations offline. For capture, replace `--check-recipe` with `--sim http://127.0.0.1:<port> --out <new directory>`. A development build with uncommitted provenance also needs `--allow-uncommitted`. The generated trade and verification recipes exercise the five lookup classifications against a synthetic peer.
+Build the role at `dist/build/<manifest code>`. Use `pluginctl record --plugin plugins/<family>/<role> --recipe plugins/<family>/record/<role>.json --check-recipe` to validate declarations offline. For capture, replace `--check-recipe` with `--sim http://127.0.0.1:<port> --out <new directory>`. A development build with uncommitted provenance also needs `--allow-uncommitted`. The generated trade and verification recipes exercise the five lookup classifications against a synthetic peer, plus the `query_payment/missing_order_id` semantic control. Each role's `conformance.json` declares that the synthetic lookup can report only `pending`, so it cannot express a closed payment, and that it carries no payee: the merchant's own bearer token binds the response. A real family replaces these facts with its protocol's own, with evidence.
 
 The recorder’s diagnostic mode adds one stderr line before the usual error. The shared CLI parser still needs to expose this mode as `pluginctl record --diagnose`. A missing selector produces a line like this.
 

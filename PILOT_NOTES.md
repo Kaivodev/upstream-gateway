@@ -1451,7 +1451,7 @@ The scenario driver checks duplicate and reversed event deliveries, links partia
 
 The table records the first observed failure for each check. The additional nested-selector, delivery-order, matched signing-route and missing-follow-up driver examples first ran green and supply positive and negative controls.
 
-B2 owns the `mutations` and `identity_binding` obligations. Remove `ALLOW_PENDING_B2` and `--allow-pending` when B2 merges. The repository gate and generated starter pass the two-name allowance only with `ALLOW_PENDING_B2=1`. CI sets it in the conformance step. The reproducibility recipe sets it for its synthetic starter acceptance. Direct conformance continues to exit 1 for pending mandatory checks. The starter's fallback declaration applies to its fixed synthetic lookup route and verify token.
+B2 owns the `mutations` and `identity_binding` obligations. Until B2 merged, the repository gate and the generated starter accepted those two checks as pending only with `ALLOW_PENDING_B2=1`, which CI and the reproducibility recipe set. B2 removed the switch; see S4b part 2. The starter's fallback declaration applies to its fixed synthetic lookup route and verify token.
 
 #### B1 local verification
 
@@ -1590,3 +1590,89 @@ Binding regeneration had zero tracked drift. The unfiltered `nice -n 10 make che
 The remaining gateway tests, workspace doctests and guest SDK and protocol checks passed separately. `make replay repro` passed all 101 legacy replay cases, reproduced all six packages byte for byte and passed v4 two-checkout acceptance for both generated roles. Offline deny and frozen vet passed. The two focused CLI tests also passed after the EPay assertion was scoped to the measured fixtures, so a family can supply the missing device evidence without breaking the tool's own test.
 
 Builds used Rust 1.99.1 and `nice -n 10` at effective niceness 10. The process gate polled at 30-second intervals and used macOS libproc for exact process names when system pgrep could not enumerate them.
+
+## S4b part 2: negative-response catalogue (B2)
+
+This part was written directly in the S4 session. The provider stopped two Codex attempts with a cybersecurity flag, and the user decided that this session writes it. It reuses the S3g strict case runner through `Replay::observe_fixtures`. The only host addition is the read-only `Replay::wire_ids`, which applies the manifest's identifier rules to a fixture's own input and config. Replay judgement is unchanged.
+
+`crates/plugin-conformance/src/mutations.rs` builds altered copies of every recorded message of each fixture whose baseline category is `completed`. That covers each HTTP response, and for callbacks the forwarded body and query. `src/wire.rs` edits bytes in place, so every untouched byte, signature included, stays as recorded. Edits never touch a slot placeholder, since the fixture would stop being admissible. Signed messages are never re-signed. A signature or ciphertext slot is instead made to compute over other bytes, by appending a data part or extending the AEAD associated data, while the message stays unchanged.
+
+| Operator | Check | Required |
+| --- | --- | --- |
+| `empty`, `malformed`, `truncated` | mutations | refuse |
+| `status_502`, `redirect_302` (2xx responses) | mutations | refuse |
+| `amount_plus_one` (minor units and major units at the manifest scale, whole tokens only) | mutations | refuse |
+| `order_number_substituted`, `refund_number_substituted` (host-mapped wire ids, whole tokens) | mutations | refuse |
+| `field_removed`, `field_changed`, `duplicate_key_first`, `duplicate_key_last` (JSON members and form pairs not classified as amount, number or identity) | mutations | refuse, or complete with the identical outcome. A changed outcome is `not_applicable` only when the decoded value equals a whole scalar value of the baseline result. |
+| `identity_substituted:<field>` (recipe `public_identities.*.expected`) | identity_binding | refuse |
+| `order_binding_removed`, `refund_binding_removed` | identity_binding | refuse, or complete with a weaker binding |
+| `signature_altered`, `ciphertext_altered`, `signature_removed` (responses; the slot moves to an extra header) | identity_binding | refuse |
+
+Judgement uses the actual outcome, never `Report::passed()`.
+
+- A response edit counts only when the plugin reached the altered exchange, and the signing trace up to it matches the baseline. Otherwise the result is `uncovered`.
+- A refusal is attributed to the altered exchange only if the run stopped there. A plugin that sent a further request after it is `uncovered`.
+- A host ingress refusal of the altered response is host containment.
+- `not_sent` after a dispatch fails.
+- Refusals are labelled by where they were enforced:
+  - `host_containment`, first: a host code such as `amount_mismatch`, `redirect_forbidden`, `output_*`, `response_*` or `unsubstantiated_result`. The plugin accepted what the host then stopped.
+  - `authentication`: a signed message, an edit of its bytes (not of its status line), and a refusal whose code or diagnostic names a signature failure.
+  - `guest_refusal`: any other refusal.
+- A harness failure is a tooling finding under `/tooling/`, never a family finding. That covers an unchanged control that diverges from strict replay or cannot run, and a variant that cannot run, `signature_removed` included. The repository gate fails on it in either mode. A raw slot cannot move into a header, so no `signature_removed` variant is generated for it.
+- An identical completed outcome on an unrelated field is `unchanged_output`.
+- A weaker binding after removal is `observed_downgrade`.
+
+**Authenticated semantic controls.** A signed message cannot be altered without failing authentication, so the checks behind authentication need correctly signed but semantically wrong messages. Each message class is judged on its own: query responses as `query_payment/*` where the manifest declares `query_payment`, and callbacks as `verify_callback/*` where it declares `callback`. A class is signed when one of its recorded fixtures places a signing or sealing slot in that message. A sidecar cannot change this.
+
+- A signed class requires the recorded scenarios `<op>/wrong_payee`, `<op>/missing_order_id` and `<op>/closed_with_paid_at`.
+- An unsigned class is altered directly instead. `wrong_payee` and `missing_order_id` are `not_applicable` when at least one `identity_substituted` or `order_binding_removed` variant of that class ran and was judged, and `uncovered` otherwise. Byte edits do not know which field is the status, so no direct mutation shows that contradictory status evidence yields `unknown`. `closed_with_paid_at` therefore needs the recorded scenario whether or not the class is signed.
+- A recorded control must be the contradiction it is named for, whatever the scenario is called. It is `uncovered` when:
+  - a slot in its message starts with the recorder's deliberate wrong-message part (a recorded bad signature);
+  - its refusal names a signature failure;
+  - its class is signed and its message carries no signing slot;
+  - its message bodies equal another fixture's of the class (a copy);
+  - the host refused it for an unrelated code. Only `output_identity` stands for `wrong_payee`, `output_identity` or `output_reference` for `missing_order_id`, and `output_status` or `output_time` for `closed_with_paid_at`;
+  - for `wrong_payee`: its JSON or form field names differ from those of every completed fixture of the class, or cannot be read (a different message, or an absent rather than different payee), the recipe declares no public identity, no other fixture of the class carries one, or the control still carries any of them. Which identity is the payee is not declared yet, so a control must change all of them; a follow-up adds declared payee fields;
+  - for `missing_order_id`: the control still carries its own host-mapped order number, or no other fixture of the class carries its order number.
+  - Message content includes the plaintext of a sealing slot, all of its parts joined, so an encrypted callback is checked by what it carries.
+- A recorded scenario is otherwise always judged.
+  - `wrong_payee` must not complete.
+  - `missing_order_id` must refuse, or complete with only `reference` or `none` bindings (`observed_downgrade`).
+  - `closed_with_paid_at` must refuse, or complete with every payment result `unknown`, no movements and no refund result (`status_unknown`). It may carry the observed paid time, as standard 4.8 allows. A native closed status with a paid time can mean an unpaid timeout or a payment later refunded in full. It fails when it completes as paid, closed, failed, pending or reversed, carries movements, or has no payment result.
+- The sidecar's `query` and `callback` objects declare protocol facts of each message class, with `evidence`. They are facts with checkable evidence, not exemptions. `inspect` and the report's `message_facts` show them together.
+  - `statuses` lists the payment statuses the class can express. For example, EPay V1 queries report only paid or unpaid. Without `closed`, that class's `closed_with_paid_at` is `not_applicable`. A recorded result of the class that completes with an undeclared payment status fails that control. A close the plugin inferred from time (`timeout_inferred_close`) is not a wire status and does not count.
+  - `payee_on_wire: false` states that the class carries no payee and that an authenticated per-merchant credential binds it. The evidence names that credential. That class's `wrong_payee` is then `not_applicable`. The control fails instead when any recipe public identity or fixture config value (three bytes or more) appears as a whole token in a recorded message of the class, raw or form-decoded, or when the role has no credential at all.
+- A missing control is `uncovered`.
+
+**Generated starter.** The starter's synthetic lookup is unsigned and carries neither a status nor a payee. It now records `query_payment/missing_order_id` (a lookup without the order number, which it refuses), and each role's generated `conformance.json` declares `statuses: ["pending"]` and `payee_on_wire: false`. The verification role's route and authority declaration moved from `ci/check.sh` into that file.
+
+**Removed switch.** `ALLOW_PENDING_B2` and `--allow-pending` are gone from the CLI, the generated starter, the Makefile and CI. The repository gate now treats findings from `mutations` and `identity_binding` like the other family findings: printed, and failing only with `CONFORMANCE_STRICT_FAMILIES=1`. A pending B2 check is a tooling error.
+
+**Results on the twelve recorded roles** (this machine, debug build):
+
+| Role | Time | Results |
+| --- | --- | --- |
+| `alipay/trade` | 72 s | 745 variants passed |
+| `epay-v2/trade` | 89 s | 1,057 passed |
+| `wechat-v3/trade` | 61 s | 655 passed, 1 with no effect |
+| `sim-json-rsa/trade` | 38 s | 642 passed |
+| every other role | 1–14 s | |
+
+- Every signed family reports its three semantic controls as uncovered until S7 records them.
+- `epay-v1` trade and verify each have four failures. Removing `endtime`, or removing, changing or duplicating `addtime`, completes with a different result in an unsigned query response. The changed values are reformatted rather than copied into the output, so the carried-value exception does not apply. The family owner should decide whether those fields must be validated.
+- `make conformance` on all twelve roles took about five minutes.
+
+**Detection evidence.**
+
+- `an_accepting_plugin_fails_every_operator` builds every operator for a signed JSON fixture and feeds the judge a plugin that completes. Every operator fails, and a signed edit never changes the slot inputs of the altered message.
+- End to end, `test_catalogue_catches_a_plugin_that_ignores_the_order_number` patches the generated starter so that it no longer compares the order number, and removes its unit tests. Conformance then fails `order_number_substituted` and `malformed`.
+- A starter that accepts any status is contained by the host, because a 502 cannot substantiate a result. `test_host_contains_a_plugin_that_accepts_any_status` pins that.
+- The judge's unit tests cover unreached targets, a diverged signing trace, `not_sent` after dispatch, carried values and binding downgrades.
+
+**Not covered.**
+
+- A reflected credential cannot be expressed in a fixture, because replay generates fresh keys the fixture never sees. The S3g outcome scanner covers it on the host side.
+- Signature removal is applied to responses only. Moving a callback signature slot would change callback ingress.
+- `unchanged_output` passes any field outside the amount, order, refund and recipe identity values when the outcome is byte-identical. That includes algorithm labels such as `sign_type`, which is right only for a plugin with a fixed algorithm. Without `--recipe` no identity values are known, so merchant identity fields fall under this rule too.
+- A `closed_with_paid_at` control's content is checked only as far as the rules above go (no copy, no unrelated host code). A plugin refusal for another reason, such as EPay V2's `unsupported_event` for a closed callback, is credited as a refusal. A `missing_order_id` control whose order number was replaced rather than removed also passes; `order_number_substituted` covers that change separately. Which field carries the native status and paid time is not known generically; review of the recipe's simulator switch covers the rest.
+- A declaration is cross-checked against the recorded fixtures only. A family that never records the contradicting case (for example a closed WeChat query) can declare `statuses` without `closed` undetected, and `payee_on_wire: false` is checked only against recipe identities and config values. The evidence text is not machine-checked; `inspect`, the report and the `DECLARED` lines show it for the approver.

@@ -29,13 +29,7 @@ impl Options {
                 "--declarations",
                 "--previous-declarations",
             ],
-            "conformance" => &[
-                "--dir",
-                "--recipe",
-                "--declarations",
-                "--repo",
-                "--allow-pending",
-            ],
+            "conformance" => &["--dir", "--recipe", "--declarations", "--repo"],
             _ => &["--tier", "--risk", "--reviewer", "--unreviewed", "--repo"],
         };
         let mut argv = argv.map(|s| {
@@ -66,13 +60,6 @@ impl Options {
             None
         };
         let opts = Self { values: opts, repo };
-        ensure!(
-            matches!(
-                opts.get("--allow-pending"),
-                None | Some("mutations,identity_binding")
-            ),
-            "expected --allow-pending mutations,identity_binding"
-        );
         ensure!(
             matches!(opts.get("--format"), None | Some("human" | "json")),
             "expected --format human|json"
@@ -136,6 +123,12 @@ fn human(name: &str, v: &Value) -> Result<String> {
         for (item, status) in v["checks"].as_object().unwrap() {
             writeln!(out, "  {item}  {}", status.as_str().unwrap())?
         }
+        // Declared protocol facts change which identity controls apply: show them first.
+        for (class, facts) in v["message_facts"].as_object().into_iter().flatten() {
+            if !facts.is_null() {
+                writeln!(out, "  DECLARED {class} message facts  {facts}")?;
+            }
+        }
         for key in [
             "refunds",
             "baseline",
@@ -169,16 +162,12 @@ fn human(name: &str, v: &Value) -> Result<String> {
     }
     Ok(out)
 }
-fn conformance_failed(value: &Value, allow_pending: bool) -> bool {
+fn conformance_failed(value: &Value) -> bool {
     !value["checks"].as_object().is_some_and(|checks| {
         !checks.is_empty()
-            && checks.iter().all(|(name, status)| {
-                status == "passed"
-                    || status == "not_applicable"
-                    || (status == "pending"
-                        && allow_pending
-                        && matches!(name.as_str(), "mutations" | "identity_binding"))
-            })
+            && checks
+                .values()
+                .all(|status| status == "passed" || status == "not_applicable")
     })
 }
 fn run(name: &str, argv: impl Iterator<Item = OsString>) -> Result<i32> {
@@ -192,9 +181,7 @@ fn run(name: &str, argv: impl Iterator<Item = OsString>) -> Result<i32> {
             json!({"schema":format!("kaivo.plugin.{name}.v1"),"passed":false,"findings":[f]})
         }
     };
-    let failed = value["passed"] == false
-        || name == "conformance"
-            && conformance_failed(&value, opts.get("--allow-pending").is_some());
+    let failed = value["passed"] == false || name == "conformance" && conformance_failed(&value);
     let mut stdout = io::stdout().lock();
     if opts.get("--format") == Some("json") {
         stdout.write_all(&canonical(&value))?;
@@ -217,16 +204,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_named_pending_checks_can_change_the_exit() {
-        let mut report = json!({"checks":{"resources":"passed","state":"not_applicable","mutations":"pending","identity_binding":"pending"}});
-        assert!(conformance_failed(&report, false));
-        assert!(!conformance_failed(&report, true));
+    fn only_passed_and_not_applicable_checks_pass() {
+        let mut report = json!({"checks":{"resources":"passed","state":"not_applicable","mutations":"passed","identity_binding":"passed"}});
+        assert!(!conformance_failed(&report));
         for failure in ["failed", "pending", "uncovered", "awaiting_fixtures"] {
-            report["checks"]["resources"] = failure.into();
-            assert!(conformance_failed(&report, true));
+            for check in ["resources", "mutations", "identity_binding"] {
+                let mut r = report.clone();
+                r["checks"][check] = failure.into();
+                assert!(conformance_failed(&r), "{check} {failure}");
+            }
         }
-        report["checks"]["resources"] = "passed".into();
-        report["checks"]["mutations"] = "failed".into();
-        assert!(conformance_failed(&report, true));
+        report["checks"] = json!({});
+        assert!(conformance_failed(&report));
     }
 }

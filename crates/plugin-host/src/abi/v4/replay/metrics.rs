@@ -80,6 +80,43 @@ impl Replay {
     }
 }
 
+/// Host-mapped wire identifiers of a fixture, for conformance locators. Read-only:
+/// it applies the manifest's identifier rules to the fixture's own input and config.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WireIds {
+    pub order: Option<String>,
+    pub refund: Option<String>,
+}
+impl Replay {
+    pub fn wire_ids(&self, sample: &Value) -> WireIds {
+        use crate::abi::v4::identifiers;
+        let default = identifiers::identity();
+        let (order_rule, refund_rule) = identifiers::rules(self.loaded.manifest(), &default);
+        let config: crate::abi::v4::Config = sample["config"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+            .collect();
+        let input = &sample["input"];
+        let subject = &input["subject"];
+        let order = subject["wire_id"].as_str().map(str::to_owned).or_else(|| {
+            let id = input["order"]["order_id"]
+                .as_str()
+                .or(input["order_id"].as_str())?;
+            identifiers::wire(id, order_rule, &config).ok()
+        });
+        let refund = subject["wire_refund_id"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| {
+                let id = input["refund_id"].as_str()?;
+                identifiers::wire(id, refund_rule, &config).ok()
+            });
+        WireIds { order, refund }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

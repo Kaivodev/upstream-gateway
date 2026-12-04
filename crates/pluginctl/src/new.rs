@@ -41,6 +41,8 @@ fn sample(case: &str, token: &str) -> Value {
         let body = match case {
             "success" => "order-id|73|USD|txn",
             "amount_mismatch" => "order-id|74|USD|txn",
+            // Authenticated semantic control: a lookup without the order number.
+            "missing_order_id" => "|73|USD|txn",
             _ => "",
         };
         exchange["response"] = json!({"status":status,"headers":{},"body":b64(body)});
@@ -61,6 +63,10 @@ fn sample(case: &str, token: &str) -> Value {
             expected["diagnostic"] = "signature_error".into();
         }
         "amount_mismatch" => expected["code"] = "amount_mismatch".into(),
+        "missing_order_id" => {
+            expected["code"] = "upstream_unknown".into();
+            expected["diagnostic"] = "invalid_response".into();
+        }
         "timeout" => expected["code"] = "transport_response".into(),
         "rejected" => expected["code"] = "declined".into(),
         _ => unreachable!(),
@@ -181,6 +187,7 @@ pub fn create(root: &Path, family: &str) -> Result<()> {
             "timeout",
             "signature_error",
             "amount_mismatch",
+            "missing_order_id",
         ] {
             let fixture = sample(case, &token);
             let shape = fixture["exchanges"][0].get("response");
@@ -198,6 +205,16 @@ pub fn create(root: &Path, family: &str) -> Result<()> {
                 &canonical(&sample(case, &token)),
             )?;
         }
+        // The synthetic lookup carries neither a status nor a payee: it cannot express a closed
+        // payment, and the merchant's own bearer token binds each response to the merchant.
+        let mut sidecar = json!({"schema":"kaivo.plugin.declarations.v1",
+            "query":{"statuses":["pending"],"payee_on_wire":false,
+                "evidence":"The synthetic lookup response carries no payment status and no payee. The starter reports every match as pending. Each merchant account has its own shared bearer token, sent in the Authorization header, which binds the response to that merchant."}});
+        if role == "verify" {
+            sidecar["routes"] = json!([{"endpoint":"api","method":"POST","path":"/lookup","credential":token,"use":"placement","authority":"read_only"}]);
+            sidecar["credential_authority"] = json!([{"credential":token,"scope":"read_only","evidence":"Synthetic starter lookup credential"}]);
+        }
+        write(&format!("{role}/conformance.json"), &canonical(&sidecar))?;
         let recipe = json!({"version":1,"role":role,"account":family,"endpoints":{"api":"sim"},
             "credentials":{(token):{"sim":if role=="verify" {"read_token"} else {"trade_token"}}},
             "scenarios":scenarios});

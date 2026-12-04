@@ -37,6 +37,10 @@ pub enum Label {
     GuestRefusal,
     HostContainment,
     ObservedDowngrade,
+    /// An unrelated field changed and the completed outcome stayed byte-identical.
+    UnchangedOutput,
+    /// An ambiguous native status completed as `unknown`, without a paid time or movements.
+    StatusUnknown,
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -122,6 +126,8 @@ pub struct Report {
     baseline: Option<Baseline>,
     declarations_sha256: Option<String>,
     pub(crate) refunds: Option<declarations::Refunds>,
+    /// Declared protocol facts per message class, shown beside the verdicts they affect.
+    message_facts: Value,
     recipe_sha256: Option<String>,
     #[serde(skip)]
     pub(crate) recipe: Option<Value>,
@@ -159,6 +165,7 @@ impl Report {
             baseline: None,
             declarations_sha256: None,
             refunds: None,
+            message_facts: serde_json::json!({"query": null, "callback": null}),
             recipe_sha256: None,
             recipe: None,
             declarations: None,
@@ -193,6 +200,22 @@ impl Report {
         self.findings
             .push(Finding::error(&format!("/checks/{check}/{case}"), reason));
     }
+    /// A harness failure rather than a family finding. It fails the check, and the
+    /// repository gate treats every finding outside `/checks/` as a tooling error.
+    pub(crate) fn tooling(&mut self, check: &'static str, case: &str, reason: impl Into<String>) {
+        self.checks.insert(check, Status::Failed);
+        self.findings
+            .push(Finding::error(&format!("/tooling/{check}/{case}"), reason));
+    }
+    /// Sets a check's status unless an issue already decided it.
+    pub(crate) fn settle(&mut self, check: &'static str, status: Status) {
+        if matches!(self.checks.get(check), Some(Status::Pending)) {
+            self.checks.insert(check, status);
+        }
+    }
+    pub(crate) fn mutation(&mut self, case: MutationCase) {
+        self.mutations.push(case);
+    }
     fn failed(&mut self, key: &'static str, e: anyhow::Error) -> Result<()> {
         if is_fault(&e) {
             return Err(e);
@@ -214,6 +237,7 @@ impl Report {
         let host = p.structure()?;
         if let Some((d, hash)) = declarations::read(&p.dir, declaration, m)? {
             self.refunds = d.refunds;
+            self.message_facts = serde_json::json!({"query": d.query, "callback": d.callback});
             self.declarations = Some(d);
             self.declarations_sha256 = Some(hash);
         }

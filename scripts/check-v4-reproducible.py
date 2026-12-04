@@ -13,7 +13,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 CTL = ROOT / "target/debug/pluginctl"
-CASES = {"success", "rejected", "timeout", "signature_error", "amount_mismatch"}
+CASES = {"success", "rejected", "timeout", "signature_error", "amount_mismatch", "missing_order_id"}
 
 
 def run(cwd, *args, error=None):
@@ -86,7 +86,7 @@ def acceptance(tmp):
             if "response" in exchange:
                 assert exchange["response"]["headers"] == {}
                 assert base64.b64decode(exchange["response"]["body"], validate=True) in {
-                    b"", b"order-id|73|USD|txn", b"order-id|74|USD|txn"}
+                    b"", b"order-id|73|USD|txn", b"order-id|74|USD|txn", b"|73|USD|txn"}
 
     def build(checkout, role, out, *extra, error=None):
         return run(checkout, CTL, "build", "--plugin", f"plugins/demo-pay/{role}",
@@ -100,7 +100,7 @@ def acceptance(tmp):
         report = out.with_suffix(".report")
         digests = run(checkout, CTL, "replay", "--dir", package, "--out", report)
         result = json.loads(report.read_bytes())
-        assert result["passed"] and len(result["cases"]) == 5
+        assert result["passed"] and len(result["cases"]) == len(CASES)
         assert {json.loads(f.read_bytes())["name"].split("/")[1]
                 for f in (package / "fixtures").iterdir()} == CASES
         assert len(digests.splitlines()) == 3

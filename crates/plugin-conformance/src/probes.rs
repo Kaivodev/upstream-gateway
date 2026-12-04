@@ -5,6 +5,7 @@ use plugin_host::{abi::v4::replay::Replay, package::Fixtures};
 use plugin_package::{Manifest, json::canonical};
 use serde_json::Value;
 
+#[derive(Clone)]
 pub(crate) struct Case {
     pub path: String,
     pub sample: Value,
@@ -79,6 +80,7 @@ pub(crate) fn run(
     state::check(report, manifest, &cases, &mut run)?;
     scenarios::check(report, manifest, &cases, &mut run)?;
     verification::check(report, manifest, &cases)?;
+    crate::mutations::check(report, manifest, replay, &cases, &mut run)?;
     Ok(())
 }
 

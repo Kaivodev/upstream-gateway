@@ -71,7 +71,6 @@ jobs:
       - name: Check ABI v4 conformance evidence
         run: nice -n 10 make conformance CONFORMANCE_REPO="$GITHUB_WORKSPACE"
         env:
-          ALLOW_PENDING_B2: '1' # Remove when B2 lands.
           CARGO_NET_OFFLINE: 'true'
       # Linux runs these through make check, which macOS skips.
       - name: Test the conformance tooling

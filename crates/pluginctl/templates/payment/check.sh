@@ -15,17 +15,8 @@ for role in trade verify; do
     "$ctl" package --dir "$out/$role-build" --out "$out/$role"
     "$ctl" replay --dir "$out/$role" --out "$out/$role-report.json"
     declarations="$family/$role/conformance.json"
-    if [ "$role" = verify ] && [ ! -f "$declarations" ]; then
-        declarations="$out/starter-verify.json"
-        cat > "$declarations" <<'JSON'
-{"schema":"kaivo.plugin.declarations.v1","routes":[{"endpoint":"api","method":"POST","path":"/lookup","credential":"verify_token","use":"placement","authority":"read_only"}],"credential_authority":[{"credential":"verify_token","scope":"read_only","evidence":"Synthetic starter lookup credential"}]}
-JSON
-    fi
     (
         set -- --dir "$out/$role"
-        if [ "${ALLOW_PENDING_B2:-}" = 1 ]; then
-            set -- "$@" --allow-pending mutations,identity_binding
-        fi
         if [ -f "$declarations" ]; then set -- "$@" --declarations "$declarations"; fi
         if [ -n "${CONFORMANCE_REPO:-}" ]; then
             set -- "$@" --repo "$CONFORMANCE_REPO"

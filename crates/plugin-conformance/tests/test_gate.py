@@ -9,7 +9,7 @@ import unittest
 
 CRATE = Path(__file__).resolve().parents[1]
 CHECKER = CRATE / "check_roles.py"
-FAMILY_CHECKS = ("scenarios", "state", "resources", "verification_only")
+FAMILY_CHECKS = ("scenarios", "state", "resources", "verification_only", "mutations", "identity_binding")
 
 
 class Gate(unittest.TestCase):
@@ -41,18 +41,16 @@ esac
         self.empty["coverage_references"] = "checked"
         self.report = {**self.empty, "checks": {**self.empty["checks"], "replay": "passed",
                        "state": "not_applicable", "scenarios": "passed",
-                       "verification_only": "not_applicable", "resources": "passed"},
+                       "verification_only": "not_applicable", "resources": "passed",
+                       "mutations": "passed", "identity_binding": "passed"},
                        "baseline": dict.fromkeys(("package_sha256", "fixtures_sha256", "regression_sha256"), "0" * 64)}
 
-    def gate(self, report, code, *, strict=False, allow="1", lint=0):
+    def gate(self, report, code, *, strict=False, lint=0):
         path = self.root / "report.json"
         path.write_text(report if isinstance(report, str) else json.dumps(report))
         listing = self.root / "capabilities.json"
         listing.write_text(json.dumps(self.listing))
         env = dict(os.environ, REPORT=str(path), REPORT_EXIT=str(code), LINT_EXIT=str(lint), LISTING=str(listing))
-        env.pop("ALLOW_PENDING_B2", None)
-        if allow is not None:
-            env["ALLOW_PENDING_B2"] = allow
         return subprocess.run([sys.executable, "-B", CHECKER, "--repo", self.root,
                                *(["--strict-families"] if strict else [])],
                               env=env, capture_output=True, text=True)
@@ -61,12 +59,13 @@ esac
         findings = [{"severity": "error", "path": f"/checks/{key}/case", "message": f"{key} evidence"}
                     for key in FAMILY_CHECKS]
         report = dict(self.report, findings=findings)
-        report["checks"].update(scenarios="uncovered", state="uncovered", resources="failed", verification_only="failed")
+        report["checks"].update(scenarios="uncovered", state="uncovered", resources="failed", verification_only="failed",
+                                mutations="failed", identity_binding="uncovered")
         for strict in (False, True):
             result = self.gate(report, 1, strict=strict)
             self.assertEqual(result.returncode, int(strict), result.stderr)
             self.assertIn("family findings", result.stdout)
-            self.assertRegex(result.stdout, r"plugins/sample/trade\s+4 findings")
+            self.assertRegex(result.stdout, r"plugins/sample/trade\s+6 findings")
             for finding in findings:
                 self.assertIn(f"{finding['path']} {finding['message']}", result.stdout)
 
@@ -98,12 +97,25 @@ esac
                 result = self.gate(dict(self.report, resource_probes=[row], findings=[note]), 0, strict=True)
                 self.assertEqual(result.returncode, code, result.stderr)
 
-    def test_pending_requires_explicit_opt_in(self):
-        for allow in (None, "0", "true", "1"):
-            enabled = allow == "1"
-            result = self.gate(self.report, int(not enabled), allow=allow)
-            self.assertEqual(result.returncode, int(not enabled), result.stderr)
-            self.assertEqual("--allow-pending mutations,identity_binding" in result.stderr, enabled)
+    def test_pending_mutation_checks_are_tooling_errors(self):
+        for check in ("mutations", "identity_binding"):
+            report = dict(self.report, checks={**self.report["checks"], check: "pending"})
+            result = self.gate(report, 1)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(f"{check} pending", result.stderr)
+            self.assertNotIn("--allow-pending", result.stderr)
+
+    def test_harness_failures_fail_the_default_gate(self):
+        # A diverging control or an unrunnable variant is reported under /tooling/, even when
+        # family findings of the same check are present.
+        for message in ("unchanged control diverged from strict replay",
+                        "/f: variant could not run: out of memory in wasm engine"):
+            findings = [{"severity": "error", "path": "/checks/mutations/case/field_removed", "message": "family"},
+                        {"severity": "error", "path": "/tooling/mutations/case", "message": message}]
+            report = dict(self.report, findings=findings, checks={**self.report["checks"], "mutations": "failed"})
+            result = self.gate(report, 1)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(f"/tooling/mutations/case {message}", result.stderr)
 
     def test_clean_fixture_backed_role_passes_in_strict_mode(self):
         self.assertEqual(self.gate(self.report, 0, strict=True).returncode, 0)
@@ -144,7 +156,7 @@ esac
     def test_fixture_free_role_and_lint(self):
         self.fixtures.joinpath("case.json").unlink()
         for strict in (False, True):
-            self.assertEqual(self.gate(self.empty, 1, strict=strict, allow=None).returncode, 0)
+            self.assertEqual(self.gate(self.empty, 1, strict=strict).returncode, 0)
         self.assertNotEqual(self.gate(self.report, 1).returncode, 0)
         (self.role / "manifest.json").write_text('{"abi_version":"4"}')
         self.assertNotEqual(self.gate(self.empty, 1, lint=1).returncode, 0)

@@ -72,8 +72,8 @@ family-check: ctl
 	@set -e; for script in $(wildcard plugins/*/ci/check.sh); do sh "$$script"; done
 repro: ctl
 	python3 scripts/check-reproducible.py
-	# Exercise the generated starter with its temporary B2 opt-in.
-	ALLOW_PENDING_B2=1 CONFORMANCE_REPO="$(CONFORMANCE_REPO)" python3 -B scripts/check-v4-reproducible.py
+	# Exercise the generated starter's full conformance.
+	CONFORMANCE_REPO="$(CONFORMANCE_REPO)" python3 -B scripts/check-v4-reproducible.py
 bench calibrate stress: package release-ctl
 	@set -e; for p in $(PLUGINS); do $(RELEASE_CTL) $@ --dir dist/packages/$$p; done
 deny:

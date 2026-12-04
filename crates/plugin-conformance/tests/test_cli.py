@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[3]
 CTL = ROOT / "target/debug/pluginctl"
 ROLE = ROOT / "plugins/sim-form-md5/trade"
 SCHEMA = "kaivo.plugin.declarations.v1"
-PENDING = {"mutations", "identity_binding"}
 
 
 def canonical(value):
@@ -74,16 +73,17 @@ class Commands(unittest.TestCase):
         self.assertTrue(any(p["outcome"] == "response_limit" and p["response_bytes"] == (256 << 10)+1 for p in probes))
         self.assertTrue(all(p["steps"] for p in probes if p["variant"] == "baseline"))
 
-    def test_pending_option_cannot_hide_a_b1_failure(self):
-        for names in ["resources", "mutations,identity_binding,scenarios", "made_up"]:
-            with self.subTest(names=names):
-                self.invoke("conformance", "--dir", self.root / "sim", "--allow-pending", names, code=2)
-        self.invoke("conformance", "--dir", self.root / "verify", "--allow-pending", "mutations,identity_binding", code=1)
-        report = self.invoke("conformance", "--dir", self.root / "sim",
-                             "--allow-pending", "mutations,identity_binding", code=1)
-        self.assertEqual(report["checks"]["scenarios"], "uncovered")
+    def test_the_temporary_pending_option_is_gone(self):
+        self.invoke("conformance", "--dir", self.root / "sim", "--allow-pending", "mutations,identity_binding", code=2)
+        report = self.invoke("conformance", "--dir", self.root / "sim", code=1)
+        self.assertEqual(report["checks"]["mutations"], "passed")
+        # The signed callback needs authenticated semantic controls that the family has not recorded.
+        self.assertEqual(report["checks"]["identity_binding"], "uncovered")
+        missing = {m["operator"] for m in report["mutations"] if m["verdict"]["status"] == "uncovered"}
+        self.assertEqual(missing, {"semantic_control:wrong_payee", "semantic_control:missing_order_id",
+                                   "semantic_control:closed_with_paid_at"})
 
-    def test_generated_starter_pending_switch(self):
+    def starter(self):
         for path in ["sdk/rust", "third_party/cargo", "wit/v4"]:
             shutil.copytree(ROOT / path, self.dir / path, ignore=shutil.ignore_patterns("target"))
         for path in ["rust-toolchain.toml", "build-config.json", "scripts/generate-v4-sdk.sh", "scripts/build-v4.py"]:
@@ -93,18 +93,50 @@ class Commands(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=self.dir, check=True)
         subprocess.run([CTL, "new", "--family", "demo-pay", "--type", "payment"], cwd=self.dir, check=True)
         env = dict(os.environ, PLUGINCTL=str(CTL), CONFORMANCE_REPO=str(ROOT))
-        env.pop("ALLOW_PENDING_B2", None)
         script = self.dir / "plugins/demo-pay/ci/check.sh"
-        for enabled in (False, True):
-            if enabled:
-                env["ALLOW_PENDING_B2"] = "1"
-            run = subprocess.run([script, "--allow-uncommitted"], cwd=self.dir, env=env,
-                                 capture_output=True, text=True)
-            self.assertEqual(run.returncode, int(not enabled), run.stderr)
-            roles = 2 if enabled else 1
-            for check in PENDING:
-                self.assertEqual(run.stdout.count(f"  {check}  pending\n"), roles)
-            self.assertEqual(run.stdout.count("  replay  passed\n"), roles)
+        return lambda: subprocess.run([script, "--allow-uncommitted"], cwd=self.dir, env=env,
+                                      capture_output=True, text=True)
+
+    def test_generated_starter_passes_full_conformance(self):
+        run = self.starter()()
+        self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
+        self.assertNotRegex(run.stdout, r"(?m)^  \w+  pending$")
+        self.assertEqual(run.stdout.count("  mutations  passed\n"), 2)
+        self.assertEqual(run.stdout.count("  identity_binding  passed\n"), 2)
+        self.assertEqual(run.stdout.count('  DECLARED query message facts  {"evidence":'), 2)
+        self.assertIn('"payee_on_wire":false', run.stdout)
+        self.assertEqual(run.stdout.count("  replay  passed\n"), 2)
+
+    def broken_starter(self, old, new, drop=()):
+        check = self.starter()
+        for role in ("trade", "verify"):
+            for case in drop:
+                (self.dir / f"plugins/demo-pay/{role}/fixtures/query_payment_{case}.json").unlink()
+        protocol = self.dir / "plugins/demo-pay/protocol/src/lib.rs"
+        source = protocol.read_text()
+        self.assertIn(old, source)
+        # Drop the family's own unit tests so that only conformance can notice the defect.
+        broken = source.replace(old, new)
+        protocol.write_text(broken[:broken.index("#[cfg(test)]")])
+        return check()
+
+    def test_catalogue_catches_a_plugin_that_ignores_the_order_number(self):
+        # The recorded missing_order_id control already fails replay for this plugin. Drop it so
+        # that the catalogue alone has to notice.
+        run = self.broken_starter("    if parts.next()? != wire_id {\n        return None;\n    }\n",
+                                  "    parts.next()?;\n    let _ = wire_id;\n", drop=("missing_order_id",))
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("  mutations  failed\n", run.stdout)
+        self.assertIn("order_number_substituted completed", run.stdout)
+        # Without the order check the leading garbage of a malformed body is no longer noticed.
+        self.assertIn("malformed completed", run.stdout)
+
+    def test_host_contains_a_plugin_that_accepts_any_status(self):
+        # A 502 cannot substantiate a result, so the host refuses on the plugin's behalf.
+        run = self.broken_starter("        200 => (),\n        _ => return Err(Failure::Unknown(\"unexpected_response\".into())),",
+                                  "        _ => (),")
+        self.assertEqual(run.returncode, 0, run.stdout[-2000:])
+        self.assertIn("  mutations  passed\n", run.stdout)
 
     def test_real_attribute_steps_and_missing_state_writers(self):
         pkg = shutil.copytree(self.root / "sim", self.dir / "stateful")
@@ -170,8 +202,14 @@ class Commands(unittest.TestCase):
         review = {"schema":SCHEMA,"routes":routes,"credential_authority":authority}
         sidecar.write_bytes(canonical(review))
         args = ("conformance","--dir",pkg,"--declarations",sidecar)
+        # With every route declared, verification_only passes. The role's query responses are
+        # unsigned and it has recorded no semantic controls yet, so only identity_binding remains.
         report = self.invoke(*args,code=1)
         self.assertEqual(report["checks"]["verification_only"],"passed")
+        self.assertEqual({k for k, v in report["checks"].items() if v not in ("passed", "not_applicable")},
+                         {"identity_binding"})
+        self.assertTrue(all(m["operator"].startswith("semantic_control:") for m in report["mutations"]
+                            if m["verdict"]["status"] == "uncovered"))
         access = report["verification_access"]
         self.assertEqual(access["credential_authority"],authority)
         self.assertEqual(len(access["calls"]),11)
@@ -275,8 +313,7 @@ class Commands(unittest.TestCase):
         return pkg
 
     def refund_scenarios(self, pkg):
-        report = self.invoke("conformance", "--dir", pkg, "--allow-pending",
-                             "mutations,identity_binding", code=1)
+        report = self.invoke("conformance", "--dir", pkg, code=1)
         self.assertEqual(report["checks"]["replay"], "passed", report["findings"])
         return {s["name"]: s for s in report["scenarios"]}
 
@@ -492,10 +529,11 @@ class Commands(unittest.TestCase):
         d = self.invoke("conformance", "--dir", pkg, code=1)
         self.assertEqual(d["schema"], "kaivo.plugin.conformance.v1")
         self.assertEqual(d["baseline"], digests)
-        self.assertEqual({k for k,v in d["checks"].items() if v=="pending"}, PENDING)
+        self.assertEqual({k for k,v in d["checks"].items() if v=="pending"}, set())
         self.assertEqual(d["checks"]["scenarios"], "uncovered")
         self.assertIsNotNone(d["resource_peaks"])
-        self.assertEqual(d["mutations"], [])
+        self.assertTrue(d["mutations"])
+        self.assertFalse([m for m in d["mutations"] if m["verdict"]["status"] == "failed"])
         self.assertTrue(d["scenarios"])
         # Change the expected result while retaining a complete, parseable set.
         target = shutil.copytree(pkg, self.dir / "mismatch")

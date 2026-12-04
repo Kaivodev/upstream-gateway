@@ -636,7 +636,8 @@ pub fn project(
         (|| -> Result<()> {
             let mut parts = Vec::new();
             if s.defect.is_some() {
-                parts.push(json!({"data":BASE64_STANDARD.encode(b"synthetic wrong message\0")}));
+                // Conformance recognises a recorded bad-signature case by this part.
+                parts.push(json!({"data":BASE64_STANDARD.encode(plugin_conformance::DEFECT_PART)}));
             }
             for (j, sel) in s.parts_from.iter().enumerate() {
                 match sel {

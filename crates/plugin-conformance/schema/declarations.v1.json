@@ -178,6 +178,14 @@
         "additionalProperties": false
       }
     },
+    "query": {
+      "description": "Only roles with query_payment may declare it. Protocol facts about the upstream query response, with checkable evidence. statuses: the payment statuses it can express; without closed, query_payment/closed_with_paid_at is not applicable, and a recorded query completing with another status fails identity_binding. payee_on_wire false: the response carries no payee and a per-merchant credential binds it; query_payment/wrong_payee is not applicable, and a recipe public identity in a recorded response, or a role without credentials, fails identity_binding.",
+      "$ref": "#/$defs/message_facts"
+    },
+    "callback": {
+      "description": "Only roles with the callback operation may declare it. Protocol facts about the upstream callback, with the same members and cross-checks as query, applied to verify_callback controls and recorded callbacks.",
+      "$ref": "#/$defs/message_facts"
+    },
     "refunds": {
       "description": "Only roles with create_refund may declare refunds. Setting partial to false or per_order to 1 requires evidence of both a refused partial refund and a refused second refund on the same order.",
       "type": "object",
@@ -223,6 +231,36 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "message_facts": {
+      "type": "object",
+      "properties": {
+        "statuses": {
+          "description": "The payment statuses the message class can express.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["pending", "paid", "closed", "failed", "reversed", "unknown"]
+          }
+        },
+        "payee_on_wire": {
+          "description": "false: the message class carries no payee. The evidence names the authenticated per-merchant credential that binds it.",
+          "const": false
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "evidence"
+      ],
+      "anyOf": [
+        {"required": ["statuses"]},
+        {"required": ["payee_on_wire"]}
+      ],
+      "additionalProperties": false
+    },
     "message": {
       "oneOf": [
         {
