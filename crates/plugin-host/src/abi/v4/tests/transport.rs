@@ -576,16 +576,297 @@ fn every_response_encoding_is_quarantined_in_each_location() {
             } else {
                 f.body = sample.clone();
             }
-            let (f, out) = run(f, query());
-            err(out, Error::Unknown("secret_leak"));
-            let receipt = f.receipts.lock().unwrap();
-            let (code, r) = &receipt[0];
-            assert_eq!(code, "secret_leak");
-            let r = r.as_ref().unwrap();
-            assert!(r.empty && !r.complete);
-            assert_eq!(r.status, 202);
-            assert_eq!(f.calls.lock().unwrap().last(), Some(&"alert"));
+            assert_withheld(f, "secret_leak");
         }
+    }
+}
+
+fn assert_withheld(f: Fixture, code: &'static str) {
+    let status = f.status;
+    let (f, out) = run(f, query());
+    assert_eq!(error(&out), Some(Error::Unknown(code)));
+    assert_eq!((out.requests, out.responses), (1, 0));
+    let receipts = f.receipts.lock().unwrap();
+    let [(recorded, Some(receipt))] = receipts.as_slice() else {
+        panic!("expected one response receipt");
+    };
+    assert_eq!(recorded, code);
+    assert_eq!(receipt.status, status);
+    assert!(receipt.empty && !receipt.complete);
+    if code == "secret_leak" {
+        assert_eq!(f.calls.lock().unwrap().last(), Some(&"alert"));
+    }
+}
+
+#[test]
+fn transformed_response_gzip_is_withheld() {
+    // A synthetic upstream error page compressed with gzip.
+    let gzip = concat!(
+        "H4sIAAAAAAAC/7PJKMnNsbNJyk+ptMvMK0vMyUxRKEgsSsxNLUktUshOrbT1Tswsy9cN",
+        "NjTUzU0tSs5IzCvRBQrrGhgaGZuYmplbWNrog3Xb6IONAgB933GYUQAAAA=="
+    );
+    assert_withheld(
+        Fixture {
+            key: b"Kaivo-S11-merchant-key-0123456789".to_vec(),
+            status: 202,
+            headers: vec![("content-encoding".into(), vec![b"gzip".to_vec()])],
+            body: BASE64_STANDARD.decode(gzip).unwrap(),
+            ..Default::default()
+        },
+        "response_encoding",
+    );
+}
+
+#[test]
+fn transformed_response_checks_each_content_encoding() {
+    let header =
+        |name: &str, values: &[&[u8]]| (name.into(), values.iter().map(|v| v.to_vec()).collect());
+    for headers in [
+        vec![header("Content-Encoding", &[b"identity", b"br"])],
+        vec![
+            header("CONTENT-ENCODING", &[b"identity"]),
+            header("content-encoding", &[b"deflate"]),
+        ],
+        vec![header("Content-Encoding", &[b"identity, gzip"])],
+        vec![header("Content-Encoding", &[b""])],
+    ] {
+        assert_withheld(
+            Fixture {
+                headers,
+                ..Default::default()
+            },
+            "response_encoding",
+        );
+    }
+}
+
+#[test]
+fn transformed_response_content_encoding_requires_a_single_identity_value() {
+    let identity = b"identity".to_vec();
+    for values in [
+        vec![],
+        vec![b" \t".to_vec()],
+        vec![b"identity, identity".to_vec()],
+        vec![identity.clone(), identity],
+    ] {
+        assert_withheld(
+            Fixture {
+                headers: vec![("Content-Encoding".into(), values)],
+                ..Default::default()
+            },
+            "response_encoding",
+        );
+    }
+}
+
+#[test]
+fn transformed_response_refuses_repeated_content_encoding_fields() {
+    assert_withheld(
+        Fixture {
+            headers: vec![
+                ("CONTENT-ENCODING".into(), vec![b"identity".to_vec()]),
+                ("content-encoding".into(), vec![b"identity".to_vec()]),
+            ],
+            ..Default::default()
+        },
+        "response_encoding",
+    );
+}
+
+#[test]
+fn transformed_response_refuses_unsupported_transfer_codings() {
+    for values in [
+        vec![b"gzip, chunked".to_vec()],
+        vec![b"gzip".to_vec(), b"chunked".to_vec()],
+        vec![b"gzip".to_vec()],
+        vec![b"".to_vec()],
+        vec![b"chunked, chunked".to_vec()],
+    ] {
+        assert_withheld(
+            Fixture {
+                headers: vec![("tRaNsFeR-EnCoDiNg".into(), values)],
+                ..Default::default()
+            },
+            "response_encoding",
+        );
+    }
+}
+
+#[test]
+fn transformed_response_accepts_chunked_or_absent_coding() {
+    for headers in [
+        vec![],
+        vec![("Transfer-Encoding".into(), vec![b" ChUnKeD\t".to_vec()])],
+    ] {
+        let (f, out) = run(
+            Fixture {
+                headers,
+                ..Default::default()
+            },
+            query(),
+        );
+        assert!(error(&out).is_none());
+        assert_eq!((out.requests, out.responses), (1, 1));
+        assert!(f.receipts.lock().unwrap()[0].1.as_ref().unwrap().complete);
+    }
+}
+
+#[test]
+fn transformed_response_markup_is_quarantined() {
+    let key = b"Kaivo&S11<merchant>\"key\"'0123456789";
+    for sample in [
+        b"<p>invalid key=Kaivo&amp;S11&lt;merchant&gt;&quot;key&quot;&#39;0123456789</p>"
+            .as_slice(),
+        b"Kaivo&#38;S11&#x3c;merchant&#X3E;&#34;key&#x22;&apos;0123456789",
+    ] {
+        for header in [false, true] {
+            let mut f = Fixture {
+                key: key.to_vec(),
+                status: 202,
+                ..Default::default()
+            };
+            if header {
+                f.headers.push(("x-message".into(), vec![sample.to_vec()]));
+            } else {
+                f.body = sample.to_vec();
+            }
+            assert_withheld(f, "secret_leak");
+        }
+    }
+}
+
+#[test]
+fn transformed_response_numeric_reference_uppercase_x() {
+    assert_reference_matches(b"&#X41;", b"A");
+}
+
+#[test]
+fn transformed_response_numeric_reference_leading_decimal_zeros() {
+    assert_reference_matches(b"&#0065;", b"A");
+}
+
+#[test]
+fn transformed_response_numeric_reference_leading_hex_zeros() {
+    assert_reference_matches(b"&#x0041;", b"A");
+}
+
+#[test]
+fn transformed_response_numeric_reference_hex_digit_case() {
+    assert_reference_matches(b"&#x4a;", b"J");
+    assert_reference_matches(b"&#x4A;", b"J");
+}
+
+fn assert_reference_matches(reference: &[u8], decoded: &[u8]) {
+    let mut scanner = super::super::scan::Scanner::default();
+    scanner.add(&[b"sample-", decoded].concat());
+    assert!(scanner.bytes(&[b"sample-", reference].concat()));
+}
+
+#[test]
+fn transformed_response_missing_reference_terminator_is_literal() {
+    assert_reference_matches(b"&#65;&#X41", b"A&#X41");
+}
+
+#[test]
+fn transformed_response_preserves_malformed_references_beside_valid_ones() {
+    let mut scanner = super::super::scan::Scanner::default();
+    scanner.add("&unknown;&#;&#x;&#-1;&#xD800;&#1114112;&amp雪".as_bytes());
+    assert!(scanner.bytes(b"&unknown;&#;&#x;&#-1;&#xD800;&#1114112;&amp&#x96ea;"));
+}
+
+#[test]
+fn transformed_response_wide_ascii_is_quarantined() {
+    let key = "Kaivo-S11-merchant-key-0123456789";
+    let utf16le: Vec<_> = key.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_withheld(
+        Fixture {
+            key: key.into(),
+            status: 202,
+            headers: vec![(
+                "content-type".into(),
+                vec![b"text/plain; charset=utf-16le".to_vec()],
+            )],
+            body: utf16le,
+            ..Default::default()
+        },
+        "secret_leak",
+    );
+    let utf32be = key
+        .chars()
+        .flat_map(|c| u32::from(c).to_be_bytes())
+        .collect();
+    assert_withheld(
+        Fixture {
+            key: key.into(),
+            headers: vec![("x-message".into(), vec![utf32be])],
+            ..Default::default()
+        },
+        "secret_leak",
+    );
+}
+
+#[test]
+fn transformed_response_scans_wide_ascii_in_both_byte_orders() {
+    let label = format!("sample-{:016x}", getrandom::u64().unwrap());
+    let mut scanner = super::super::scan::Scanner::default();
+    scanner.add(label.as_bytes());
+    for bytes in [
+        label
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect::<Vec<_>>(),
+        label
+            .chars()
+            .map(u32::from)
+            .flat_map(u32::to_le_bytes)
+            .collect(),
+    ] {
+        assert!(scanner.bytes(&bytes));
+    }
+}
+
+#[test]
+fn transformed_response_request_refuses_gzip() {
+    let mut f = Fixture::default();
+    f.set("header", "aCcEpT-eNcOdInG");
+    f.set("value", "gzip");
+    let (f, out) = run(f, query());
+    err(out, Error::NotSent("request_headers"));
+    assert!(f.templates.lock().unwrap().is_empty());
+    assert!(f.wire.lock().unwrap().is_empty());
+}
+
+#[test]
+fn transformed_response_identity_preserves_wire_bytes() {
+    for requested in [None, Some("identity"), Some(" IdEnTiTy\t")] {
+        let mut f = Fixture {
+            headers: vec![("cOnTeNt-EnCoDiNg".into(), vec![b" IdEnTiTy\t".to_vec()])],
+            body: b"public &amp; unchanged".to_vec(),
+            ..Default::default()
+        };
+        f.set("mode", "transport-state-read");
+        if let Some(v) = requested {
+            f.set("header", "accept-encoding");
+            f.set("value", v);
+        }
+        let (f, out) = run(f, query());
+        assert!(error(&out).is_none());
+        assert_eq!((out.requests, out.responses), (1, 1));
+        let wire = f.wire.lock().unwrap();
+        assert_eq!(
+            wire[0].headers,
+            requested
+                .into_iter()
+                .map(|v| ("Accept-Encoding".into(), vec![v.to_owned()]))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            f.logs
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|v| v["message"] == "public &amp; unchanged")
+        );
     }
 }
 

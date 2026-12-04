@@ -69,6 +69,23 @@ fn invalid_header_byte(b: u8) -> bool {
     b != b'\t' && b.is_ascii_control()
 }
 
+fn coding_matches(value: &[u8], expected: &[u8]) -> bool {
+    value.trim_ascii().eq_ignore_ascii_case(expected)
+}
+
+pub(super) fn supported_response_codings(headers: &[(String, Vec<Vec<u8>>)]) -> bool {
+    let absent_or_single = |name: &str, expected: &[u8]| {
+        let mut fields = headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name));
+        let Some((_, values)) = fields.next() else {
+            return true;
+        };
+        matches!(values.as_slice(), [v] if coding_matches(v, expected)) && fields.next().is_none()
+    };
+    // Hyper removes one layer of chunk framing and preserves the field.
+    absent_or_single("Content-Encoding", b"identity")
+        && absent_or_single("Transfer-Encoding", b"chunked")
+}
+
 pub(super) fn normalize(headers: Headers, outbound: bool) -> Check<Headers> {
     let error = if outbound {
         "request_headers"
@@ -112,7 +129,12 @@ pub(super) fn normalize(headers: Headers, outbound: bool) -> Check<Headers> {
         }
         for value in &vs {
             bytes += name.len() + value.len();
-            if bytes > 16384 || value.bytes().any(invalid_header_byte) {
+            if bytes > 16384
+                || value.bytes().any(invalid_header_byte)
+                || (outbound
+                    && name == "Accept-Encoding"
+                    && !coding_matches(value.as_bytes(), b"identity"))
+            {
                 return Err(error);
             }
         }

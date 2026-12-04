@@ -1593,6 +1593,20 @@ fn run_case(mut f: Value) -> Result<Report> {
 }
 
 #[test]
+fn transformed_response_replay_refuses_a_recorded_transfer_coding() {
+    let mut f = fixture("query_payment", "success");
+    f["exchanges"][1]["response"]["headers"] = json!({"Transfer-Encoding": ["gzip, chunked"]});
+    let want = expected("unknown", Some("response_encoding"), 2, 1, None);
+    f["expected"] = want.clone();
+    let report = run_case(f).unwrap();
+    assert_eq!(
+        plugin_package::json::object(&report.bytes).unwrap()["cases"][0]["actual"],
+        want
+    );
+    assert!(report.passed);
+}
+
+#[test]
 fn signatures_bind_the_message_key_algorithm_and_encoding() {
     let mut passing = Vec::new();
     for mode in [

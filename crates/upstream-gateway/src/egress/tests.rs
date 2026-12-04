@@ -114,6 +114,40 @@ fn direct_egress_checks_every_address_for_each_scheme_and_switch() {
         }
     }
 }
+
+#[tokio::test]
+async fn transformed_response_egress_preserves_transfer_encoding_after_dechunking() -> Result<()> {
+    let egress = Egress::new(Handle::current(), dev(), None, Egress::public_roots())?;
+    let request = get("https://upstream.invalid/".into());
+    let (client, mut peer) = tokio::io::duplex(1024);
+    let opened = Opened {
+        egress: &egress,
+        origin: Origin::parse(&request.url, false)?.0,
+        socket: Box::new(client),
+    };
+    let respond = async {
+        head(&mut peer).await?;
+        peer.write_all(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n4\r\ndata\r\n0\r\n\r\n",
+        )
+        .await?;
+        Ok(())
+    };
+    let cancel = Cancellation::default();
+    let ((), mut response) =
+        tokio::try_join!(respond, opened.exchange(&request, deadline(), &cancel))?;
+    assert_eq!(
+        response.headers,
+        vec![(
+            "transfer-encoding".to_owned(),
+            vec![b"gzip, chunked".to_vec()]
+        )]
+    );
+    let mut data = Vec::new();
+    response.body.read_to_end(&mut data)?;
+    assert_eq!(data, b"data");
+    Ok(())
+}
 /// A v4 manifest names exactly the IPv4 hosts that a direct connection may reach.
 #[test]
 fn manifest_hosts_match_the_public_address_policy() {

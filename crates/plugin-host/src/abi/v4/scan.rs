@@ -30,6 +30,50 @@ pub(super) fn percent_decoded(bytes: &[u8], form: bool) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
+fn character_reference(name: &[u8]) -> Option<char> {
+    match name {
+        b"amp" => Some('&'),
+        b"lt" => Some('<'),
+        b"gt" => Some('>'),
+        b"quot" => Some('"'),
+        b"apos" => Some('\''),
+        [b'#', number @ ..] => {
+            let (radix, digits) = match number {
+                [b'x' | b'X', digits @ ..] => (16, digits),
+                digits => (10, digits),
+            };
+            let value = digits.iter().try_fold(0u32, |n, &b| {
+                n.checked_mul(radix)?
+                    .checked_add(char::from(b).to_digit(radix)?)
+            })?;
+            char::from_u32(value).filter(|&c| c != '\0')
+        }
+        _ => None,
+    }
+}
+
+fn markup_decoded(bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let mut out = None;
+    let mut copied = 0;
+    for start in memchr::memchr_iter(b'&', bytes) {
+        let tail = &bytes[start + 1..];
+        let Some(end) = memchr::memchr2(b'&', b';', tail) else {
+            break;
+        };
+        if tail[end] == b';'
+            && let Some(c) = character_reference(&tail[..end])
+        {
+            let buf = out.get_or_insert_with(|| Zeroizing::new(Vec::with_capacity(bytes.len())));
+            buf.extend_from_slice(&bytes[copied..start]);
+            buf.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+            copied = start + end + 2;
+        }
+    }
+    let mut out = out?;
+    out.extend_from_slice(&bytes[copied..]);
+    Some(out)
+}
+
 pub(super) fn encoded(bytes: &[u8], form: bool, lower: bool) -> Vec<u8> {
     let digits = if lower {
         b"0123456789abcdef"
@@ -160,6 +204,12 @@ impl Scanner {
         raw(bytes)
             || escaped_match(bytes, matches)
             || decoded_owned(bytes).is_some_and(|d| raw(&d) || escaped_match(&d, raw))
+            || markup_decoded(bytes).is_some_and(|d| raw(&d))
+            || (bytes.contains(&0) && {
+                let mut stripped = Zeroizing::new(Vec::with_capacity(bytes.len()));
+                stripped.extend(bytes.iter().copied().filter(|&b| b != 0));
+                raw(&stripped)
+            })
     }
     pub(super) fn value(&self, v: &Value) -> bool {
         match v {

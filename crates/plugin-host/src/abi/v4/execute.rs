@@ -1,6 +1,6 @@
 use super::{
     Check, Loaded, attributes, callbacks,
-    http::{BODY_LIMIT, Template, normalize},
+    http::{BODY_LIMIT, Template, normalize, supported_response_codings},
     identifiers,
     measure::{Measure, STEP_BYTES},
     ops::*,
@@ -269,11 +269,19 @@ fn receive(
         })
     })();
     // Normalization can change header casing before the guest sees it.
-    if result.as_ref().is_ok_and(|r| r.leaks(&state.scan)) {
+    let refusal = if result.as_ref().is_ok_and(|r| r.leaks(&state.scan)) {
+        Some("secret_leak")
+    } else if !supported_response_codings(&receipt.headers) {
+        // Opaque bytes cannot be screened for credentials, including in stored evidence.
+        Some("response_encoding")
+    } else {
+        None
+    };
+    if let Some(code) = refusal {
         receipt.headers.clear();
         receipt.body.clear();
         receipt.complete = false;
-        return (receipt, Err("secret_leak"));
+        return (receipt, Err(code));
     }
     (
         receipt,
