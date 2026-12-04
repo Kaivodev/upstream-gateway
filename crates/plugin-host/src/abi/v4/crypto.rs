@@ -280,6 +280,7 @@ impl Host for State {
                 && value.len() <= 16 << 10
                 && value.len() + s.compute_results.iter().map(|r| r.len()).sum::<usize>()
                     <= BYTE_LIMIT;
+            s.unretained_secret_result |= secret && !retain;
             let recorded = retain.then(|| value.clone());
             Ok((value, recorded))
         })?;

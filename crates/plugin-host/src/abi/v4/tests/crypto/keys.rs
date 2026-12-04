@@ -488,6 +488,59 @@ fn only_final_secret_derived_results_filter_crypto_logs() {
 }
 
 #[test]
+fn signature_logs_after_the_retention_budget_is_full() {
+    for fill in [false, true] {
+        let env = Arc::new(Env::rsa());
+        let mut s = setup(env.clone());
+        if fill {
+            let filler = vec![b'f'; (16 << 10) - 32];
+            for _ in 0..64 {
+                s.compute(vec![
+                    node(
+                        "hmac",
+                        "sha256",
+                        Some(secret("shared")),
+                        vec![data(b"x")],
+                        "raw",
+                    ),
+                    concat(vec![Operand::Node(0), data(&filler)]),
+                ])
+                .unwrap();
+            }
+        }
+        let signature = s.compute(vec![signed(vec![data(b"sample")])]).unwrap();
+        s.log("info".into(), BASE64_STANDARD.encode(signature), vec![])
+            .unwrap();
+        s.finish();
+        assert!(env.logs.lock().unwrap().is_empty(), "filled budget: {fill}");
+    }
+}
+
+#[test]
+fn oversized_secret_result_withholds_even_unrelated_logs() {
+    for extra in [0, 1] {
+        let env = Arc::new(Env::default());
+        let mut s = setup(env.clone());
+        s.log("info".into(), "before".into(), vec![]).unwrap();
+        s.compute(vec![
+            digest(vec![secret("shared"), data(b"x")]),
+            concat(vec![
+                Operand::Node(0),
+                data(&vec![0; (16 << 10) - 32 + extra]),
+            ]),
+        ])
+        .unwrap();
+        s.compute(vec![digest(vec![data(b"public")])]).unwrap();
+        s.log("info".into(), "after".into(), vec![]).unwrap();
+        s.finish();
+        assert_eq!(
+            env.logs.lock().unwrap().len(),
+            if extra == 0 { 2 } else { 0 }
+        );
+    }
+}
+
+#[test]
 fn recorded_results_filter_logs_from_eight_bytes_in_every_scanner_encoding() {
     use crate::abi::v4::scan::encoded;
     for len in [7, 8] {

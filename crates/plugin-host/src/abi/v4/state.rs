@@ -49,6 +49,7 @@ pub(crate) struct State {
     pub(super) public_keys: BTreeMap<String, BTreeMap<String, PublicKey>>,
     pub(super) replay: Option<Arc<super::replay::Recorder>>,
     pub(super) compute_results: Vec<Zeroizing<Vec<u8>>>,
+    pub(super) unretained_secret_result: bool,
     pub(super) opened_plaintext: bool,
     pub(super) wire_id: String,
     pub(super) saw_wire_id: bool,
@@ -86,6 +87,7 @@ impl State {
             public_keys: BTreeMap::new(),
             replay: None,
             compute_results: Vec::new(),
+            unretained_secret_result: false,
             opened_plaintext: false,
             wire_id: String::new(),
             saw_wire_id: false,
@@ -273,7 +275,7 @@ impl State {
             || fields.values().any(|v| scanner.bytes(v.as_bytes()))
     }
     pub(crate) fn finish(mut self) {
-        if self.opened_plaintext || self.logs.is_empty() {
+        if self.opened_plaintext || self.unretained_secret_result || self.logs.is_empty() {
             return;
         }
         for bytes in &self.compute_results {
