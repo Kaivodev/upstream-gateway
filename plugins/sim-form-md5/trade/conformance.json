@@ -3,5 +3,19 @@
   "refunds": {
     "partial": false,
     "per_order": 1
-  }
+  },
+  "fields": [
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "form",
+        "name": "account_id",
+        "occurrence": 0
+      },
+      "class": "payee"
+    }
+  ]
 }

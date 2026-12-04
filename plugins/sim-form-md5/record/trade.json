@@ -13,10 +13,13 @@
  "public_identities": {
   "style": {
    "expected": "form-md5"
+  },
+  "account_id": {
+   "expected": "md5-demo",
+   "config": "account_id"
   }
  },
  "config": {
-  "account_id": "md5-demo",
   "gateway": "https://sim.beta.kaivoo.ai"
  },
  "scenarios": [
@@ -2176,7 +2179,7 @@
    ]
   },
   {
-   "name": "verify_callback/payee_mismatch",
+   "name": "verify_callback/wrong_payee",
    "clock": "2026-12-01T08:00:00Z",
    "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
    "actions": [
@@ -2354,7 +2357,7 @@
    ]
   },
   {
-   "name": "verify_callback/closed_with_paid_time",
+   "name": "verify_callback/closed_with_paid_at",
    "clock": "2026-12-01T08:00:00Z",
    "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
    "actions": [
@@ -3252,6 +3255,71 @@
        ]
       },
       "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJyZWZ1bmRfc3VjY2VzcyIsInJlZnVuZCI6eyJhY2NvdW50X2lkIjoibWQ1LWRlbW8iLCJvcmRlcl9pZCI6InM3YS1yZWZ1bmQtdW5rbm93biIsInJlZnVuZF9pZCI6InM3YS1yZWZ1bmQtdW5rbm93bi0xIiwiYW1vdW50IjoxMDAsImN1cnJlbmN5IjoiQ05ZIiwic3RhdHVzIjoic3VjY2VzcyJ9fQo="
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/closed_with_paid_at",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/md5-demo/s7a-query-closed-paid",
+      "json": {
+       "upstream_id": "sim_0e4f7fe3baee1f10da2a8695010dc93d",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/md5-demo/s7a-query-closed-paid",
+      "json": {
+       "content_query_closed_with_paid_time": true
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-closed-paid",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 1,
+      "code": "upstream_unknown",
+      "diagnostic": "response_paid_at"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJvayIsIm9yZGVyIjp7ImFjY291bnRfaWQiOiJtZDUtZGVtbyIsIm9yZGVyX2lkIjoiczdhLXF1ZXJ5LWNsb3NlZC1wYWlkIiwidXBzdHJlYW1faWQiOiJzaW1fMGU0ZjdmZTNiYWVlMWYxMGRhMmE4Njk1MDEwZGM5M2QiLCJhbW91bnQiOjEwMCwiY3VycmVuY3kiOiJDTlkiLCJtZXRob2QiOiJhbGlwYXkiLCJzdGF0dXMiOiJjbG9zZWQiLCJwYWlkX2F0IjoiMjAyNi0xMi0wMVQwNzozMDowMFoifX0K"
      }
     }
    ]

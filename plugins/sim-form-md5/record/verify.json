@@ -13,10 +13,13 @@
  "public_identities": {
   "style": {
    "expected": "form-md5"
+  },
+  "account_id": {
+   "expected": "md5-demo",
+   "config": "account_id"
   }
  },
  "config": {
-  "account_id": "md5-demo",
   "gateway": "https://sim.beta.kaivoo.ai"
  },
  "scenarios": [
@@ -708,6 +711,71 @@
        ]
       },
       "body": "eyJyZXN1bHQiOiJyZWplY3RlZCIsImNvZGUiOiJyZWZ1bmRfZmFpbGVkIiwicmVmdW5kIjp7ImFjY291bnRfaWQiOiJtZDUtZGVtbyIsIm9yZGVyX2lkIjoiczdhLXFyZWZ1bmQtZmFpbGVkIiwicmVmdW5kX2lkIjoiczdhLXFyZWZ1bmQtZmFpbGVkLTEiLCJhbW91bnQiOjEwMCwiY3VycmVuY3kiOiJDTlkiLCJzdGF0dXMiOiJmYWlsZWQifX0K"
+     }
+    }
+   ]
+  },
+  {
+   "name": "query_payment/closed_with_paid_at",
+   "clock": "2026-12-01T08:00:00Z",
+   "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
+   "actions": [
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/orders/md5-demo/s7a-query-closed-paid",
+      "json": {
+       "upstream_id": "sim_0e4f7fe3baee1f10da2a8695010dc93d",
+       "amount": 100,
+       "currency": "CNY",
+       "method": "alipay",
+       "status": "paid",
+       "paid_at": "2026-12-01T07:30:00Z"
+      }
+     }
+    },
+    {
+     "control": {
+      "method": "PUT",
+      "path": "/__test/scenarios/md5-demo/s7a-query-closed-paid",
+      "json": {
+       "content_query_closed_with_paid_time": true
+      }
+     }
+    },
+    {
+     "run": "query_payment",
+     "input": {
+      "order_id": "s7a-query-closed-paid",
+      "money": {
+       "amount": "100",
+       "currency": "CNY"
+      },
+      "created_at": "2026-12-01T08:00:00Z",
+      "references": [],
+      "facts": []
+     },
+     "expect": {
+      "category": "unknown",
+      "requests": 1,
+      "responses": 1,
+      "code": "upstream_unknown",
+      "diagnostic": "response_paid_at"
+     },
+     "response_shape": {
+      "status": 200,
+      "headers": {
+       "cache-control": [
+        "no-store"
+       ],
+       "content-type": [
+        "application/json; charset=utf-8"
+       ],
+       "x-content-type-options": [
+        "nosniff"
+       ]
+      },
+      "body": "eyJyZXN1bHQiOiJhY2NlcHRlZCIsImNvZGUiOiJvayIsIm9yZGVyIjp7ImFjY291bnRfaWQiOiJtZDUtZGVtbyIsIm9yZGVyX2lkIjoiczdhLXF1ZXJ5LWNsb3NlZC1wYWlkIiwidXBzdHJlYW1faWQiOiJzaW1fMGU0ZjdmZTNiYWVlMWYxMGRhMmE4Njk1MDEwZGM5M2QiLCJhbW91bnQiOjEwMCwiY3VycmVuY3kiOiJDTlkiLCJtZXRob2QiOiJhbGlwYXkiLCJzdGF0dXMiOiJjbG9zZWQiLCJwYWlkX2F0IjoiMjAyNi0xMi0wMVQwNzozMDowMFoifX0K"
      }
     }
    ]
