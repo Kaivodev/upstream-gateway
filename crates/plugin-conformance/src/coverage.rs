@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use plugin_package::{Enabled, Promotion, Registry, ReviewKind, Tier, json::object};
+use plugin_package::{Enabled, Promotion, Registry, Tier, json::object};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -192,11 +192,9 @@ pub fn listing(
         {
             continue;
         }
-        let review=c.review.as_ref().map(|r|json!({"id":r.id,"reviewer":r.reviewer,"date":r.date,
-            "commit":r.commit,"text":r.text,"kind":match r.kind{ReviewKind::Human=>"human",ReviewKind::Session=>"session"}}));
         rows.push(json!({"name":c.name,"tier":tier(c.tier),"risk":risk_name,"summary":c.summary,
             "host_supported":c.tier==Tier::Implemented,"enabled_by_default":enabled.contains(&c.name),
-            "frozen_generation":c.frozen_generation.unwrap_or(false),"review":review,"promotion":c.promotion,
+            "frozen_generation":c.frozen_generation.unwrap_or(false),"review":c.review,"promotion":c.promotion,
             "simulator_coverage":coverage.entries.get(&c.name).map(Vec::as_slice).unwrap_or_default()}));
     }
     Ok(

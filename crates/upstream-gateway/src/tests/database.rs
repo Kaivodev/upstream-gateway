@@ -2175,7 +2175,7 @@ async fn registered_v4_requires_order_facts_before_credentials_after_restart() -
                 ))
             ));
         }
-        let narrowed = s.restart().await?;
+        let narrowed = s.start_with_caps(&["abi.v3@1"]).await?;
         let refused = narrowed
             .register_package(s.caller(), publication)
             .await

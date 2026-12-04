@@ -1,6 +1,8 @@
 mod common;
 use common::{payment, verification};
-use plugin_package::{Code, Enabled, Mode, Registry, Rejection, Risk, admit, json::canonical};
+use plugin_package::{
+    Code, Enabled, Mode, Registry, Rejection, Risk, Tier, admit, json::canonical,
+};
 use serde_json::{Value, json};
 
 fn strings(names: &[&str]) -> Vec<String> {
@@ -62,28 +64,16 @@ fn parse_and_production_gates() {
     );
     for v in [verification(), payment()] {
         refusal(&v, r, &e, Mode::Production, Code::AbiNotFrozen, &[]);
-        let mut names: Vec<_> = v["requires"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap().to_string())
-            .collect();
-        names.extend(
-            v["operations"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|op| format!("op.{}@1", op.as_str().unwrap())),
-        );
-        names.sort();
-        assert_eq!(
-            admit(&canonical(&v), r, &e, Mode::Development).unwrap_err(),
-            Rejection {
-                code: Code::CapabilityNotEnabled,
-                names
-            }
-        );
     }
+    admit(&canonical(&verification()), r, &e, Mode::Development).unwrap();
+    refusal(
+        &payment(),
+        r,
+        &e,
+        Mode::Development,
+        Code::CapabilityNotEnabled,
+        &["op.create_refund@1"],
+    );
 }
 
 #[test]
@@ -386,35 +376,18 @@ fn only_the_frozen_generation_is_enabled_without_a_review() {
         .map(|c| c.name.as_str())
         .collect();
     assert_eq!(frozen, ["abi.v3@1"]);
-    let only = Enabled::explicit(host, &strings(&["abi.v3@1"]), Mode::Production).unwrap();
-    assert_eq!(Enabled::default_for(host), only);
-
-    // Every capability implemented and reviewed: the R2 ones still need an operator's decision.
-    let review = json!({"id":"synthetic","reviewer":"test","kind":"session","date":"2024-02-29","commit":"0".repeat(40),"text":"Synthetic test data."});
-    let rows: Vec<_> = host
-        .capabilities()
-        .values()
-        .map(|c| {
-            let mut row = cap(&c.name, "implemented", &format!("{:?}", c.risk));
-            if c.frozen_generation.is_some() {
-                row["frozen_generation"] = json!(true);
-            } else {
-                row["review"] = review.clone();
-            }
-            row
-        })
-        .collect();
-    let r = registry(&rows);
     let expected: Vec<_> = host
         .capabilities()
         .values()
-        .filter(|c| c.risk != Risk::R2 || c.name == "abi.v3@1")
+        .filter(|c| {
+            c.name == "abi.v3@1"
+                || (c.tier == Tier::Implemented && c.review.is_some() && c.risk != Risk::R2)
+        })
         .map(|c| c.name.clone())
         .collect();
-    assert!(!expected.contains(&"op.create_refund@1".to_string()));
     assert_eq!(
-        Enabled::default_for(&r),
-        Enabled::explicit(&r, &expected, Mode::Production).unwrap()
+        Enabled::default_for(host),
+        Enabled::explicit(host, &expected, Mode::Production).unwrap()
     );
     // Another name cannot claim the exception.
     let mut row = cap("op.create_refund@1", "implemented", "R2");
@@ -427,8 +400,7 @@ fn operator_enablement_in_both_modes() {
     let mut frozen = cap("abi.v3@1", "implemented", "R2");
     frozen["frozen_generation"] = json!(true);
     let mut reviewed = cap("op.query_payment@1", "implemented", "R0");
-    // Only this in-memory registry carries synthetic review metadata.
-    reviewed["review"] = json!({"id":"synthetic","reviewer":"test","kind":"session","date":"2024-02-29","commit":"0".repeat(40),"text":"Synthetic test data."});
+    reviewed["review"] = json!({"id":"synthetic","reviewer":"test","kind":"session","date":"2024-02-29","commit":"0".repeat(40),"text":"Synthetic test data.","files":["src/test.rs"]});
     let mut r2 = cap("op.create_refund@1", "implemented", "R2");
     r2["review"] = reviewed["review"].clone();
     let r = registry(&[
@@ -566,7 +538,6 @@ fn invalid_configuration_names_identify_the_offending_entry() {
 
 #[test]
 fn every_placeholder_is_refused_even_with_all_implemented_capabilities() {
-    use plugin_package::Tier;
     let r = Registry::host();
     let caps = r.capabilities();
     let names: Vec<_> = caps

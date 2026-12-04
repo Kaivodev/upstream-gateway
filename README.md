@@ -25,6 +25,8 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 
 Install the Rust toolchain in `rust-toolchain.toml`, wasm-tools 1.263.0 and wit-bindgen-cli 0.63.0. The builder also uses Python 3.14.7, Git and tar. Run `cargo fetch --locked` for the host. Guest sources and generated bindings are included. Run `make check plugins replay repro` to test, package, replay and compare two independent builds. `make check` also parses the unstable WIT packages in `spec/draft/` and checks their isolation. Reports are under `dist/reports/`. Run `make bench calibrate stress` for measurements and `make deny vet` for admission checks.
 
+CI requires each non-merge commit that changes a reviewed capability's implementation files to update or remove its review in the same commit. Run `python3 -B scripts/check-capability-reviews.py` locally to check branch commits against `origin/main`.
+
 ### Frozen ABI v3 commands
 
 `scripts/build-plugins.sh [CODE...]` builds, packages and replays the named plugins, or all of them, into `dist/packages/CODE` and `dist/reports/CODE.json`. Other repositories should call it rather than depend on plugin paths.

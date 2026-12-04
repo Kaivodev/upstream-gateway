@@ -42,7 +42,7 @@ fn coverage_join_validates_both_directions_before_filtering() {
 #[test]
 fn reviewed_mappings_need_exercised_evidence() {
     let r = Registry::parse(&json!({"capabilities":[{"name":"op.query_payment@1","summary":"Query","tier":"implemented","risk":"R0",
-        "review":{"id":"review","reviewer":"owner","kind":"human","date":"2026-12-01","commit":"a".repeat(40),"text":"review record"}}]}).to_string()).unwrap();
+        "review":{"id":"review","reviewer":"owner","kind":"human","date":"2026-12-01","commit":"a".repeat(40),"text":"review record","files":["src/test.rs"]}}]}).to_string()).unwrap();
     // The transitional reverse-join rule also applies to a newly reviewed name.
     assert!(coverage::join(&r, "{}", false, |_| true).is_ok());
     let planned = json!({"op.query_payment@1":[{"style":"form-md5","status":"planned","reference":"plugins/sim-form-md5/README.md"}]});

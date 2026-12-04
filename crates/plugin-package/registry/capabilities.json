@@ -11,19 +11,85 @@
       "name": "callback.any-ack-status@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Acknowledge a callback with a status other than 2xx."
+      "summary": "Acknowledge a callback with a status other than 2xx.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "callback.any-body@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Receive a callback body of any or no media type."
+      "summary": "Receive a callback body of any or no media type.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "callback.any-method@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Receive callbacks with a method other than GET or POST."
+      "summary": "Receive callbacks with a method other than GET or POST.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "callback.dynamic-ack@1",
@@ -49,13 +115,57 @@
       "name": "callback.event-payment@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Receive payment events."
+      "summary": "Receive payment events.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "callback.event-refund@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Receive refund events."
+      "summary": "Receive refund events.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "callback.header-authorization@1",
@@ -71,7 +181,29 @@
       "name": "callback.route-content@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Route a callback by its content."
+      "summary": "Route a callback by its content.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "callback.route-sealed@1",
@@ -87,31 +219,139 @@
       "name": "callback.route-url@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Route a callback by its URL."
+      "summary": "Route a callback by its URL.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "create.deferred@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Return a pending payment without instructions."
+      "summary": "Return a pending payment without instructions.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "create.late-upstream-id@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Create a payment before an upstream ID is available."
+      "summary": "Create a payment before an upstream ID is available.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "create.offline@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Create payment instructions without an exchange."
+      "summary": "Create payment instructions without an exchange.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "crypto.aead-open@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Open authenticated ciphertext."
+      "summary": "Open authenticated ciphertext.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/crypto.rs",
+          "crates/plugin-host/src/abi/v4/crypto/primitives.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "crypto.aes-cbc@1",
@@ -123,7 +363,30 @@
       "name": "crypto.digest@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Compute a message digest."
+      "summary": "Compute a message digest.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/crypto.rs",
+          "crates/plugin-host/src/abi/v4/crypto/primitives.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "crypto.ecdsa-p256@1",
@@ -141,7 +404,30 @@
       "name": "crypto.hmac@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Authenticate a message with HMAC."
+      "summary": "Authenticate a message with HMAC.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/crypto.rs",
+          "crates/plugin-host/src/abi/v4/crypto/primitives.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "crypto.rsa-pss@1",
@@ -153,13 +439,59 @@
       "name": "crypto.rsa-sign@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Sign a message with RSA."
+      "summary": "Sign a message with RSA.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/crypto.rs",
+          "crates/plugin-host/src/abi/v4/crypto/primitives.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "crypto.rsa-verify@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Verify an RSA signature."
+      "summary": "Verify an RSA signature.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/crypto.rs",
+          "crates/plugin-host/src/abi/v4/crypto/primitives.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "crypto.seal@1",
@@ -201,13 +533,57 @@
       "name": "http.conflict-refusal@1",
       "tier": "implemented",
       "risk": "R2",
-      "summary": "Accept a refusal answered with status 409."
+      "summary": "Accept a refusal answered with status 409.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "http.fault-500@1",
       "tier": "implemented",
       "risk": "R2",
-      "summary": "Accept a refusal answered with status 500, as SOAP faults are."
+      "summary": "Accept a refusal answered with status 500, as SOAP faults are.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "http.redirect-response@1",
@@ -233,25 +609,121 @@
       "name": "http.secret-form@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Place a shared credential in a form field."
+      "summary": "Place a shared credential in a form field.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/http/json.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "http.secret-header@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Place a shared credential in a request header."
+      "summary": "Place a shared credential in a request header.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/http/json.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "http.secret-json@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Place a shared credential at a JSON pointer."
+      "summary": "Place a shared credential at a JSON pointer.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/http/json.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "http.secret-query@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Place a shared credential in a query parameter."
+      "summary": "Place a shared credential in a query parameter.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/http/json.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "identifier.allocated@1",
@@ -327,19 +799,82 @@
       "name": "instruction.form-post@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Return a form submission instruction."
+      "summary": "Return a form submission instruction.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/attributes.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "instruction.qr@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Return a QR instruction."
+      "summary": "Return a QR instruction.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/attributes.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "instruction.redirect@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Return a redirect instruction."
+      "summary": "Return a redirect instruction.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/attributes.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "op.advance_payment@1",
@@ -355,7 +890,29 @@
       "name": "op.callback@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Receive upstream callbacks."
+      "summary": "Receive upstream callbacks.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/callbacks.rs",
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "op.capture_payment@1",
@@ -371,19 +928,88 @@
       "name": "op.close_payment@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Close a payment."
+      "summary": "Close a payment.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "op.create_payment@1",
       "tier": "implemented",
       "risk": "R1",
-      "summary": "Create a payment."
+      "summary": "Create a payment.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "op.create_refund@1",
       "tier": "implemented",
       "risk": "R2",
-      "summary": "Create a refund."
+      "summary": "Create a refund.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "op.fetch_statement@1",
@@ -449,13 +1075,59 @@
       "name": "op.query_payment@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Query a payment."
+      "summary": "Query a payment.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "op.query_refund@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Query a refund."
+      "summary": "Query a refund.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/http.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/egress.rs"
+        ]
+      }
     },
     {
       "name": "op.reauthorize_payment@1",
@@ -491,13 +1163,57 @@
       "name": "order.state@1",
       "tier": "implemented",
       "risk": "R3",
-      "summary": "Store per-order plugin state."
+      "summary": "Store per-order plugin state.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/state.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs",
+          "crates/upstream-gateway/src/order_state.rs",
+          "crates/upstream-gateway/src/order_state/evidence.rs"
+        ]
+      }
     },
     {
       "name": "query.inferred-close@1",
       "tier": "implemented",
       "risk": "R0",
-      "summary": "Infer closure from the unpaid timeout."
+      "summary": "Infer closure from the unpaid timeout.",
+      "review": {
+        "id": "A159-S11",
+        "reviewer": "A159 S11 review session",
+        "kind": "session",
+        "date": "2026-12-04",
+        "commit": "0f7408fa7331ff7804b7cf8987c60e3683a59ed8",
+        "text": "Kaivodev/docs design/upstream-plugin-v4-security-review.md section 5.1",
+        "files": [
+          "crates/plugin-host/src/abi/v4/component.rs",
+          "crates/plugin-host/src/abi/v4/execute.rs",
+          "crates/plugin-host/src/abi/v4/identifiers.rs",
+          "crates/plugin-host/src/abi/v4/measure.rs",
+          "crates/plugin-host/src/abi/v4/mod.rs",
+          "crates/plugin-host/src/abi/v4/results.rs",
+          "crates/plugin-host/src/abi/v4/scan.rs",
+          "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/manifest.rs",
+          "crates/upstream-gateway/src/business/v4.rs"
+        ]
+      }
     },
     {
       "name": "query.replay@1",

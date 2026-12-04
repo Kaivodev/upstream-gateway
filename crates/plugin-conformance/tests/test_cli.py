@@ -596,8 +596,8 @@ class Commands(unittest.TestCase):
     def test_capability_rows(self):
         d = self.invoke("capabilities", "--unreviewed", "--tier", "implemented", "--risk", "R2")
         rows = d["rows"]
-        self.assertEqual([r["name"] for r in rows], sorted(r["name"] for r in rows))
-        frozen, = [r for r in rows if r["name"] == "abi.v3@1"]
+        frozen, = rows
+        self.assertEqual(frozen["name"], "abi.v3@1")
         self.assertEqual([frozen[k] for k in ["host_supported","enabled_by_default","frozen_generation","review"]],
                          [True, True, True, None])
         registry = json.loads((ROOT / "crates/plugin-package/registry/capabilities.json").read_bytes())
@@ -605,6 +605,17 @@ class Commands(unittest.TestCase):
         self.assertEqual(listing["schema"], "kaivo.plugin.capabilities.v1")
         self.assertEqual({r["name"]: r["promotion"] for r in listing["rows"]},
                          {r["name"]: r.get("promotion") for r in registry["capabilities"]})
+        self.assertEqual({r["name"]: r["review"] for r in listing["rows"]},
+                         {r["name"]: r.get("review") for r in registry["capabilities"]})
+        reviewer = "A159 S11 review session"
+        reviewed = self.invoke("capabilities", "--reviewer", reviewer)
+        self.assertEqual([r["name"] for r in reviewed["rows"]],
+                         [c["name"] for c in registry["capabilities"]
+                          if c.get("review", {}).get("reviewer") == reviewer])
+        for row in listing["rows"]:
+            expected = row["name"] == "abi.v3@1" or (
+                row["tier"] == "implemented" and row["review"] is not None and row["risk"] != "R2")
+            self.assertEqual(row["enabled_by_default"], expected, row["name"])
         self.assertIn("about 4.5 person-days for continue with collect and display instructions",
                       self.invoke("capabilities", "--tier", "stub", human=True))
         mappings = json.loads((ROOT / "crates/plugin-conformance/registry/simulator-coverage.json").read_bytes())

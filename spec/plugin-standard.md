@@ -34,7 +34,13 @@ After freeze, adding an interface, a registered value or a higher limit is an ad
 
 Declare the capability for each instruction, secret location and transform, callback routing mode/event, extended callback method/body/status, large class, order state, offline create and lazy close. Creating with an empty instruction list implies `create.deferred@1`. Runtime shapes can require further declarations, including late upstream IDs, a pending create without instructions, inferred close and refusal on 409 or 500.
 
-The default instance policy selects cleared, implemented non-R2 capabilities and the frozen `abi.v3@1` exception. Explicit production enablement requires clearance. A review records ID, reviewer, reviewer kind, date, commit and text. Per-capability implementation-file review enforcement is not yet implemented in rc.1. Operators SHOULD use the gateway's read-only `check --config` before narrowing the allowlist and drain affected channels first. A package unavailable at execution returns `package_unavailable`. [Admission and package codes](registry/codes.md)
+The default instance policy selects reviewed, implemented non-R2 capabilities and the frozen `abi.v3@1` exception. ABI v3 carries `frozen_generation` and has no review record. Reviewed R2 capabilities require explicit operator consent.
+
+A capability review records `id`, `reviewer`, `kind` (`human` or `session`), `date`, `commit`, `text` and `files`. The 40-character lowercase hexadecimal `commit` identifies the **docs repository commit** containing the review. The `text` field locates the review within that revision. This lets a gateway commit update its review record without having to name its own hash. The `files` list MUST contain 1–64 distinct, sorted ASCII paths to implementation files in the gateway checkout. Use repository-relative paths with slash separators, no leading slash and no `..`.
+
+For each non-merge gateway commit, CI checks the implementation paths listed in its parent's reviews. A commit that changes any listed path MUST update or remove the corresponding capability's review in that same commit. Both sides of a rename count. A shared path requires an update or removal for every affected review. Removing a review withdraws production clearance until the capability is reviewed again.
+
+Operators SHOULD use the gateway's read-only `check --config` before narrowing the allowlist and drain affected channels first. A package unavailable at execution returns `package_unavailable`. [Admission and package codes](registry/codes.md)
 
 ## 4.3 Responsibilities
 

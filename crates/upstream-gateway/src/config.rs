@@ -690,23 +690,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let parse = |extra: &str, production: bool| {
-            let mut text = format!("{extra}\n{TEMPLATE}");
-            if production {
-                text = text
+            let text = if production {
+                let base = KUBE
                     .replace("mode = \"development\"", "mode = \"production\"")
-                    .replace("migrate_on_start = true", "migrate_on_start = false");
-            }
+                    .replace("allow_private_http = true", "allow_private_http = false");
+                format!("{extra}\ndatabase_ca_file='db-ca.pem'\n{base}")
+            } else {
+                format!("{extra}\n{TEMPLATE}")
+            };
             std::fs::write(&path, text).unwrap();
             Config::read(&path)
         };
-        assert!(
-            parse("", false)
-                .unwrap()
-                .0
-                .runtime
-                .enabled
-                .contains("abi.v3@1")
-        );
+        let defaults = parse("", false).unwrap().0.runtime.enabled;
+        assert!(defaults.contains("abi.v3@1"));
+        assert!(defaults.contains("op.query_payment@1"));
+        assert!(!defaults.contains("op.create_refund@1"));
+        let consent = parse("enabled_capabilities=['op.create_refund@1']", true)
+            .unwrap()
+            .0;
+        assert!(consent.runtime.enabled.contains("op.create_refund@1"));
         assert!(
             !parse("enabled_capabilities=[]", false)
                 .unwrap()
@@ -738,11 +740,6 @@ mod tests {
                 "enabled_capabilities=['resource.large@1']",
                 false,
                 "resource.large@1",
-            ),
-            (
-                "enabled_capabilities=['op.create_refund@1']",
-                true,
-                "unreviewed capability: op.create_refund@1",
             ),
             (
                 "development_hosts=['localhost:9876']",

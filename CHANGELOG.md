@@ -5,6 +5,7 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 ## Unreleased
 
 - ABI v4 registration now checks the pinned toolchain and any configured `v4_toolchains` additions, returning `toolchain_not_allowed` for an unlisted tuple.
+- Recorded the S11 reviews for all 32 implemented v4 capabilities and added same-commit CI checks for their implementation files. Reviewed R2 capabilities still require explicit enablement.
 - Published isolated draft WIT packages and added stub promotion estimates to v4 admission refusals and capability listings.
 - Published the ABI v4 rc.1 plugin author standard, manifest and replay fixture schemas, and checked registry references.
 - Development trade plugins can persist encrypted per-order state with their terminal journal record after opting in to draft migration 003 and enabling `order.state@1`.

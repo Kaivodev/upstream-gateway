@@ -1,6 +1,7 @@
 """Render the public ABI registries in their source order."""
 
 import argparse
+from html import escape
 import json
 import sys
 from pathlib import Path
@@ -42,8 +43,12 @@ def capabilities(data):
             notes.append("`frozen_generation: " + json.dumps(entry["frozen_generation"]) + "`")
         if "review" in entry:
             review = entry["review"]
-            fields(review, ["id", "reviewer", "kind", "date", "commit", "text"])
-            notes.extend(f"{key} = {cell(value)}" for key, value in review.items())
+            metadata = ["id", "reviewer", "kind", "date", "commit", "text"]
+            fields(review, [*metadata, "files"])
+            notes.extend(f"{key} = {cell(review[key])}" for key in metadata)
+            files = review["files"]
+            paths = "<br>".join(f"<code>{cell(escape(path))}</code>" for path in files)
+            notes.append(f"<details><summary>{len(files)} files</summary>{paths}</details>")
         if "promotion" in entry:
             promotion = entry["promotion"]
             fields(promotion, ["work", "person_days"])

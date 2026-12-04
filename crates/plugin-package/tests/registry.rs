@@ -65,12 +65,33 @@ fn embedded_capabilities_match_the_release_candidate() {
             let c = &r[&name];
             assert_eq!((c.tier, c.risk), (tier, risk), "{name}");
             assert_eq!(c.frozen_generation, (name == "abi.v3@1").then_some(true));
-            assert!(c.review.is_none() && !c.summary.is_empty());
+            assert_eq!(
+                c.review.is_some(),
+                tier == Tier::Implemented && name != "abi.v3@1",
+                "{name}"
+            );
+            assert!(!c.summary.is_empty());
             assert!(expected.insert(name));
         }
     }
     assert!(expected.iter().eq(r.keys()));
     assert_eq!(rows.len(), expected.len());
+}
+
+#[test]
+fn reviewed_implementation_files_exist_in_the_checkout() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for capability in Registry::host().capabilities().values() {
+        if let Some(review) = &capability.review {
+            for path in &review.files {
+                assert!(
+                    root.join(path).is_file(),
+                    "{} lists {path}",
+                    capability.name
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -148,13 +169,32 @@ fn bad_registry_entries_are_rejected() {
 #[test]
 fn malformed_review_metadata_cannot_enable_a_capability() {
     let row = json!({"name":"sample.op@1","tier":"implemented","risk":"R0","summary":"Synthetic.",
-        "review":{"id":"test","reviewer":"test","kind":"human","date":"2024-02-29","commit":"0".repeat(40),"text":"Synthetic."}});
+        "review":{"id":"test","reviewer":"test","kind":"human","date":"2024-02-29","commit":"0".repeat(40),"text":"Synthetic.","files":["src/one.rs"]}});
     let parse = |c: Value| Registry::parse(&json!({"capabilities":[c]}).to_string());
     assert!(parse(row.clone()).is_ok());
+    let mut missing = row.clone();
+    missing["review"].as_object_mut().unwrap().remove("files");
+    assert!(parse(missing).is_err());
+    let paths = |n| (0..n).map(|i| format!("src/{i:02}.rs")).collect::<Vec<_>>();
+    let mut maximum = row.clone();
+    maximum["review"]["files"] = json!(paths(64));
+    assert!(parse(maximum).is_ok());
     let mut shaped = row.clone();
     shaped["review"]["date"] = json!("2023-02-29");
     assert!(parse(shaped).is_ok());
     for (member, value) in [
+        ("files", json!([])),
+        ("files", json!(paths(65))),
+        ("files", json!(["a", "a"])),
+        ("files", json!(["b", "a"])),
+        ("files", json!([""])),
+        ("files", json!(["."])),
+        ("files", json!(["src//file"])),
+        ("files", json!(["src/../file"])),
+        ("files", json!(["/src/file"])),
+        ("files", json!(["C:/src/file"])),
+        ("files", json!([r"..\src\file"])),
+        ("files", json!(["src/é"])),
         ("kind", json!("automatic")),
         ("date", json!("202a-02-29")),
         ("date", json!("2024/11/31")),

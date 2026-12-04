@@ -19,14 +19,16 @@ pub enum Risk {
     R3,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReviewKind {
     Human,
     Session,
 }
 
-#[derive(Debug, Deserialize)]
+/// `commit` identifies the docs repository revision holding the review at `text`.
+/// A gateway commit cannot name its own hash.
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Review {
     pub id: String,
@@ -35,6 +37,7 @@ pub struct Review {
     pub date: String,
     pub commit: String,
     pub text: String,
+    pub files: Vec<String>,
 }
 
 impl Review {
@@ -43,6 +46,15 @@ impl Review {
         !self.id.trim().is_empty()
             && !self.reviewer.trim().is_empty()
             && !self.text.trim().is_empty()
+            && (1..=64).contains(&self.files.len())
+            && self.files.windows(2).all(|pair| pair[0] < pair[1])
+            && self.files.iter().all(|path| {
+                path.is_ascii()
+                    && !path.contains("..")
+                    && !path.contains(['\0', '\\'])
+                    && !matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
+                    && path.split('/').all(|part| !matches!(part, "" | "."))
+            })
             && self.commit.len() == 40
             && self
                 .commit
