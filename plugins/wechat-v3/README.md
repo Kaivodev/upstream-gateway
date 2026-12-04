@@ -110,9 +110,9 @@ Evidence comes from the upstream plugin standard, WeChat merchant documentation 
 
 ## Required scenarios
 
-The trade package contains 23 required fixtures and 21 setup operations. The verify package contains the 10 required query fixtures. Each switch below applies to the merchant wire order through `PUT /__test/scenarios/wechat-demo/<wire-order-id>`. Amounts are in CNY fen. Both roles use the same simulator instance. [Recording instructions](record/README.md)
+Trade records 31 scenarios and 27 setup operations. Verify records 13 payment and refund queries. Each switch below applies to the merchant wire order through `PUT /__test/scenarios/wechat-demo/<wire-order-id>`. Amounts are in CNY fen. Both roles use the same simulator instance. [Recording instructions](record/README.md)
 
-| Role | Scenario | Recorded category / code | Simulator switch or action |
+| Role | Scenario | Recorded category, code and diagnostic | Simulator switch or action |
 | --- | --- | --- | --- |
 | Trade | `create_payment/success` | `completed` | `{}`, Native create |
 | Trade | `create_payment/rejected` | `rejected` / `no_auth` | `create_fault=reject` |
@@ -137,8 +137,24 @@ The trade package contains 23 required fixtures and 21 setup operations. The ver
 | Both | `query_refund/amount_mismatch` | `unknown` / `amount_mismatch` | `refund_result=success`, ask for 26 fen on a 25-fen refund |
 | Trade | `verify_callback/success` | `completed` | `callback_invalid_signature=false`, pay, wait, verify |
 | Trade | `verify_callback/signature_error` | `rejected` / `callback_invalid` | `callback_invalid_signature=true`, pay, wait, verify |
+| Both | `query_payment/wrong_payee` | `unknown` / `upstream_unknown` / `identity_mismatch` | Pay, then set `identity_mismatch=true` |
+| Both | `query_payment/missing_order_id` | `unknown` / `upstream_unknown` / `malformed` | Pay, then set `content_query_missing_order_id=true` |
+| Both | `query_payment/closed_with_paid_at` | `completed`, unknown payment, observed `paid_at`, no movements | Pay, then set `content_closed_with_paid_time=true` |
+| Trade | `verify_callback/wrong_payee` | `rejected` / `callback_invalid` / `identity_mismatch` | Set `identity_mismatch=true, callback_disabled=false`, pay and verify the delivery |
+| Trade | `verify_callback/missing_order_id` | `rejected` / `callback_invalid` / `malformed` | Set `content_missing_order_id=true, callback_disabled=false`, pay and verify the delivery |
+| Trade | `verify_callback/closed_with_paid_at` | `completed`, one unknown payment event, observed `paid_at`, no movements | Set `content_callback_closed_with_paid_time=true, callback_disabled=false`, pay and verify the delivery |
+| Trade | `query_refund/after_create_timeout` | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-3` |
+| Trade | `query_refund/after_create_signature_error` | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-4` |
 
-Each `signature_error` fixture records diagnostic `signature_error`. The 17 Native-create and four refund-create setup fixtures all completed. The two callback setups use the callback signature switch for their respective cases. Other setup operations use `callback_disabled=true`.
+Each scenario named `<operation>/signature_error` records diagnostic `signature_error`. The 23 Native-create and four refund-create setup fixtures all completed.
+
+### Conformance evidence
+
+Both query signers refused the signed wrong-payee and missing-order reports. Trade also refused the corresponding encrypted notifications. The closed-with-paid-time query and notification both completed with an unknown payment, the observed `paid_at` and no movements. Completed cases have no error code or diagnostic.
+
+The two `query_refund/after_create_*` scenarios supply the follow-up queries for `unknown_dispatch_queries`. Trade declares no attributes, so its create operations have no maximum attribute value to probe.
+
+A later sidecar revision will declare `events.per_order: 1` for this package’s single payment event per order. The `verify/conformance.json` sidecar will declare credential authority and the two query routes once conformance supports path templates, because both query paths embed the order or refund number.
 
 ### Additional protocol cases
 
@@ -152,7 +168,7 @@ Each `signature_error` fixture records diagnostic `signature_error`. The 17 Nati
 | Identity and binding | `identity_mismatch=true` changes signed transaction query and notification identities. Independent field changes and wrong merchant order/refund numbers require a synthetic signed mutation or a mismatched owner input. |
 | Serial selection and key rotation | `signing_key=secondary` should verify for API responses and notifications with the secondary ID present in the public set. `serial_mismatch=true` should fail verification in either role's query and on trade callbacks. |
 | Notification decryption | `callback_invalid_ciphertext=true` changes ciphertext before envelope signing. Verification reaches authenticated open and returns `decrypt_error`. |
-| Duplicate and out-of-order events | `callback_copies=2` repeats the event ID. `callback_delay_ms` with `callback_out_of_order=true` reverses payment/refund events collected for the order. This package supplies only a payment URL, so observing two different event kinds on the wire requires a separate simulator refund receiver. |
+| Duplicate and out-of-order events | `callback_copies=2` repeats the same payment event ID. Each order has only that payment event to deliver. |
 | Refund success then abnormal | `refund_sequence=["success","success","failed"]` makes successive queries observe succeeded and then unknown. Initial settlement consumes the first entry while the create response still reports PROCESSING. `refund_result=failed` yields ABNORMAL after acceptance. Record both observations and the unchanged refund number. |
 | Incomplete upstream amounts | In a synthetic signed query, decrypted callback or either refund response, omit the amount object, total, currency or applicable refund amount one at a time. Expect `malformed`. An unexpected partial amount on create also yields `malformed`. |
 | Callback URL before dispatch | Try a bare query or fragment delimiter and a query parameter. Each yields `Failed("callback_url_invalid")` before signing. HTTP and HTTPS callback URLs both pass unchanged on either gateway scheme. |
@@ -169,7 +185,7 @@ Each `signature_error` fixture records diagnostic `signature_error`. The 17 Nati
 - The test simulator is the recording peer. Its query-only serial, state overrides, local HTTP cashier option and deliberate fault responses are simulator conventions. Production credential permissions and signed error/204 behavior have no live measurements here.
 - The transaction response supplies no refundable balance, final refunded sum or refund movements. A payment report cannot distinguish partial from full reversal. A refund query can describe its own amount and status.
 - This version declares only payment events and omits the refund notification URL. The standard routes refund outcomes through queries until S5/S6b.
-- The simulator has no direct refund-query amount override, no refund CLOSED transition, and no payment-only switch that emits two different payment events in reverse order. The recorded refund mismatch uses the owner’s expected amount.
+- The simulator has no direct refund-query amount override or refund CLOSED transition. The recorded refund mismatch uses the owner’s expected amount.
 - The configured endpoint must have an empty path or a single trailing slash. The host appends the target verbatim, so a base path would invalidate the RequestURI signature.
 - Production registration of this ABI release candidate requires the ABI freeze.
 

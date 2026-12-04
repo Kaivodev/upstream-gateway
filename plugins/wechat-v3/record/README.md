@@ -1,10 +1,10 @@
 # Recording WeChat Pay v3 Native
 
-The trade recipe exercises 23 required cases, including the two URL-routed callbacks. The verification role uses a separate read-only signer and exercises the 10 payment and refund query cases.
+Trade records 31 scenarios, including five URL-routed payment notifications. Verify uses a separate read-only signer for its 13 payment and refund queries.
 
 ## Start the simulator
 
-Use upstream-sim with test record mode (commit `65c376a` or compatible). Start it from its repository in a shell with `UPSTREAM_SIM_CONTROL_TOKEN` already set in the environment. The recorder shell must inherit the same token. This public configuration selects one account and lets the simulator generate its RSA credentials and APIv3 key in memory at startup.
+Use upstream-sim main at commit `35594c8` or later, which has test record mode and both identity-control switches. Start it from its repository in a shell with `UPSTREAM_SIM_CONTROL_TOKEN` already set in the environment. The recorder shell must inherit the same token. This public configuration selects one account and lets the simulator generate its RSA credentials and APIv3 key in memory at startup.
 
 ```sh
 export UPSTREAM_SIM_ENV=test
@@ -56,11 +56,11 @@ Use the same simulator process for both commands. Trade resets the simulator and
 
 ## Scenarios
 
-Trade starts with `POST /__test/reset`, then `PUT /__test/accounts/wechat-demo/record-mode` with `{"enabled":true}`. Each scenario sets `PUT /__test/clock` to `{"now":"2031-04-05T12:30:00Z"}`, matching the scenario clock. Order IDs are synthetic UUIDs. Scenario PUTs use the UUID stripped of hyphens. Refund numbers pass through unchanged.
+Trade starts with `POST /__test/reset`, then `PUT /__test/accounts/wechat-demo/record-mode` with `{"enabled":true}`. Both recipes use the frozen simulator clock `2031-04-05T12:30:00Z`. Order IDs are synthetic UUIDs. Scenario PUTs use the UUID stripped of hyphens. Refund numbers pass through unchanged.
 
-The switches below replace the full per-order scenario at `/__test/scenarios/wechat-demo/<wire-order-id>`. Trade prepares fresh orders for the queries and uses a cashier POST to the preceding create response's `/code_url` for refunds, paid-order closure and payment notifications. Cashier payments used to prepare refunds or a paid close suppress delivery with `callback_disabled=true`. The two callback cases each wait for their own order’s delivery. Payment amounts are 150 fen. Accepted refunds are 25 fen. Both use CNY.
+The switches below replace the full per-order scenario at `/__test/scenarios/wechat-demo/<wire-order-id>`. Trade pays at the preceding create response's `/code_url` to prepare refunds, paid-order closure, semantic query controls and notifications. Query controls suppress delivery during payment with `callback_disabled=true`, then set the content switch. Verify queries those same orders with the override still in force. Each callback control enables delivery before payment, waits at the order's URL and verifies against that order. Payment amounts are 150 fen. Accepted refunds are 25 fen. Both use CNY.
 
-| Operation (role) | Scenario | Expected category and code | Simulator setup or switch |
+| Operation (role) | Scenario | Recorded category, code and diagnostic | Simulator setup or switch |
 | --- | --- | --- | --- |
 | Create payment (trade) | success | completed, pending QR | Empty override, Native create |
 | | rejected | rejected / no_auth | `create_fault=reject` |
@@ -85,5 +85,15 @@ The switches below replace the full per-order scenario at `/__test/scenarios/wec
 | | amount_mismatch | unknown / amount_mismatch | `refund_result=success`, query the existing refund with owner input 26 fen |
 | Verify callback (trade) | success | completed, paid event and empty 204 acknowledgement | `callback_invalid_signature=false`, create, pay, wait, verify the URL-bound order |
 | | signature_error | rejected / callback_invalid | `callback_invalid_signature=true`, same sequence on a separate order |
+| Query payment (both) | wrong_payee | `unknown` / `upstream_unknown` / `identity_mismatch` | Pay, then set `identity_mismatch=true` |
+|  | missing_order_id | `unknown` / `upstream_unknown` / `malformed` | Pay, then set `content_query_missing_order_id=true` |
+|  | closed_with_paid_at | `completed`, unknown payment, observed `paid_at`, no movements | Pay, then set `content_closed_with_paid_time=true` |
+| Verify callback (trade) | wrong_payee | `rejected` / `callback_invalid` / `identity_mismatch` | Set `identity_mismatch=true, callback_disabled=false`, pay and verify the delivery |
+|  | missing_order_id | `rejected` / `callback_invalid` / `malformed` | Set `content_missing_order_id=true, callback_disabled=false`, pay and verify the delivery |
+|  | closed_with_paid_at | `completed`, one unknown payment event, observed `paid_at`, no movements | Set `content_callback_closed_with_paid_time=true, callback_disabled=false`, pay and verify the delivery |
+| Query refund (trade) | after_create_timeout | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-3` |
+|  | after_create_signature_error | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-4` |
 
-Every signature-error case expects diagnostic `signature_error`. The RSA slot signs the timestamp, nonce and raw body with LF after each field. Only the defective RSA slot declares `wrong-message`. Callback slot 0 seals the approved transaction with AES-256-GCM, using the resource nonce and associated data directly. Slot 1 signs the envelope. Transaction shapes replace `payer.openid` with synthetic text, including in the decrypted callback. Refund shapes do the same for `user_received_account`.
+Completed cases have no error code or diagnostic. Trade declares no attributes to probe.
+
+Each case named `signature_error` expects diagnostic `signature_error`. The RSA slot signs the timestamp, nonce and raw body with LF after each field. Only the defective RSA slot declares `wrong-message`. Callback slot 0 seals the approved transaction with AES-256-GCM, using the resource nonce and associated data directly. Slot 1 signs the envelope. Transaction shapes replace `payer.openid` with synthetic text, including in the decrypted callback. Refund shapes do the same for `user_received_account`.

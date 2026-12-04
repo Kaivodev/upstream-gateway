@@ -103,7 +103,21 @@
     "trade_verify_callback_success_create_payment": "shapes/trade_verify_callback_success_create_payment.json",
     "trade_verify_callback_success": "shapes/trade_verify_callback_success.json",
     "trade_verify_callback_signature_error_create_payment": "shapes/trade_verify_callback_signature_error_create_payment.json",
-    "trade_verify_callback_signature_error": "shapes/trade_verify_callback_signature_error.json"
+    "trade_verify_callback_signature_error": "shapes/trade_verify_callback_signature_error.json",
+    "trade_query_payment_wrong_payee_create_payment": "shapes/trade_query_payment_wrong_payee_create_payment.json",
+    "trade_query_payment_wrong_payee": "shapes/trade_query_payment_wrong_payee.json",
+    "trade_query_payment_closed_with_paid_at_create_payment": "shapes/trade_query_payment_closed_with_paid_at_create_payment.json",
+    "trade_query_payment_closed_with_paid_at": "shapes/trade_query_payment_closed_with_paid_at.json",
+    "trade_verify_callback_wrong_payee_create_payment": "shapes/trade_verify_callback_wrong_payee_create_payment.json",
+    "trade_verify_callback_wrong_payee": "shapes/trade_verify_callback_wrong_payee.json",
+    "trade_verify_callback_missing_order_id_create_payment": "shapes/trade_verify_callback_missing_order_id_create_payment.json",
+    "trade_verify_callback_missing_order_id": "shapes/trade_verify_callback_missing_order_id.json",
+    "trade_query_refund_after_create_timeout": "shapes/trade_query_refund_after_create_timeout.json",
+    "trade_query_refund_after_create_signature_error": "shapes/trade_query_refund_after_create_signature_error.json",
+    "trade_query_payment_missing_order_id_create_payment": "shapes/trade_query_payment_missing_order_id_create_payment.json",
+    "trade_query_payment_missing_order_id": "shapes/trade_query_payment_missing_order_id.json",
+    "trade_verify_callback_closed_with_paid_at_create_payment": "shapes/trade_verify_callback_closed_with_paid_at_create_payment.json",
+    "trade_verify_callback_closed_with_paid_at": "shapes/trade_verify_callback_closed_with_paid_at.json"
   },
   "scenarios": [
     {
@@ -2556,6 +2570,814 @@
             "responses": 0,
             "code": "callback_invalid",
             "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/wrong_payee",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/clock",
+            "json": {
+              "now": "2031-04-05T12:30:00Z"
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000002000006",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000002000006",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback/order-2-6",
+            "attributes": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000002000006",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "none",
+                "expires_at": "2031-04-05T14:30:00Z",
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/4f9a10eb1fb8ee848d2d57ef1e6c8902",
+                  "fields": []
+                }
+              }
+            }
+          },
+          "response_shape": "trade_query_payment_wrong_payee_create_payment"
+        },
+        {
+          "cashier": {
+            "method": "POST",
+            "pointer": "/code_url"
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000002000006",
+            "json": {
+              "identity_mismatch": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "feed7301-0000-4000-8000-000002000006",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-05T12:30:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "identity_mismatch"
+          },
+          "response_shape": "trade_query_payment_wrong_payee"
+        }
+      ]
+    },
+    {
+      "name": "query_payment/closed_with_paid_at",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/clock",
+            "json": {
+              "now": "2031-04-05T12:30:00Z"
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000002000007",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000002000007",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback/order-2-7",
+            "attributes": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000002000007",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "none",
+                "expires_at": "2031-04-05T14:30:00Z",
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/530843e28dac39385219c1db26ec38fb",
+                  "fields": []
+                }
+              }
+            }
+          },
+          "response_shape": "trade_query_payment_closed_with_paid_at_create_payment"
+        },
+        {
+          "cashier": {
+            "method": "POST",
+            "pointer": "/code_url"
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000002000007",
+            "json": {
+              "content_closed_with_paid_time": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "feed7301-0000-4000-8000-000002000007",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-05T12:30:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000002000007",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "unknown",
+                "binding": "order-id",
+                "paid_at": "2031-04-05T12:30:00Z"
+              }
+            }
+          },
+          "response_shape": "trade_query_payment_closed_with_paid_at"
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/wrong_payee",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/clock",
+            "json": {
+              "now": "2031-04-05T12:30:00Z"
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000006000003",
+            "json": {
+              "identity_mismatch": true,
+              "callback_disabled": false
+            }
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000006000003",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback/order-6-3",
+            "attributes": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000006000003",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "none",
+                "expires_at": "2031-04-05T14:30:00Z",
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/8b1eb341824a49ffea720e48afdd3030",
+                  "fields": []
+                }
+              }
+            }
+          },
+          "response_shape": "trade_verify_callback_wrong_payee_create_payment"
+        },
+        {
+          "cashier": {
+            "method": "POST",
+            "pointer": "/code_url"
+          }
+        },
+        {
+          "wait_callback": {
+            "path": "/callback/order-6-3",
+            "shape": "trade_verify_callback_wrong_payee",
+            "ack": {
+              "status": 204,
+              "body": ""
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000006000003",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "subject": {
+              "kind": "order"
+            }
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 0,
+            "responses": 0,
+            "code": "callback_invalid",
+            "diagnostic": "identity_mismatch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/missing_order_id",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/clock",
+            "json": {
+              "now": "2031-04-05T12:30:00Z"
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000006000004",
+            "json": {
+              "content_missing_order_id": true,
+              "callback_disabled": false
+            }
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000006000004",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback/order-6-4",
+            "attributes": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000006000004",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "none",
+                "expires_at": "2031-04-05T14:30:00Z",
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/f7bcc9b668db472fc6d84863f16b84e3",
+                  "fields": []
+                }
+              }
+            }
+          },
+          "response_shape": "trade_verify_callback_missing_order_id_create_payment"
+        },
+        {
+          "cashier": {
+            "method": "POST",
+            "pointer": "/code_url"
+          }
+        },
+        {
+          "wait_callback": {
+            "path": "/callback/order-6-4",
+            "shape": "trade_verify_callback_missing_order_id",
+            "ack": {
+              "status": 204,
+              "body": ""
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000006000004",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "subject": {
+              "kind": "order"
+            }
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 0,
+            "responses": 0,
+            "code": "callback_invalid",
+            "diagnostic": "malformed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/after_create_timeout",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000004000003",
+            "json": {}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000004000003",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "fake-refund-4-3",
+            "total": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "feed7301-0000-4000-8000-000004000003",
+                "refund_id": "fake-refund-4-3",
+                "total": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "money": {
+                  "amount": "25",
+                  "currency": "CNY"
+                },
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": [],
+                "upstream_refund_id": "50688694130097132440026248998754",
+                "succeeded_at": "2031-04-05T12:30:00Z"
+              }
+            }
+          },
+          "response_shape": "trade_query_refund_after_create_timeout"
+        }
+      ]
+    },
+    {
+      "name": "query_refund/after_create_signature_error",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000004000004",
+            "json": {}
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000004000004",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "fake-refund-4-4",
+            "total": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "feed7301-0000-4000-8000-000004000004",
+                "refund_id": "fake-refund-4-4",
+                "total": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "money": {
+                  "amount": "25",
+                  "currency": "CNY"
+                },
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": [],
+                "upstream_refund_id": "50084484340821298807576309455276",
+                "succeeded_at": "2031-04-05T12:30:00Z"
+              }
+            }
+          },
+          "response_shape": "trade_query_refund_after_create_signature_error"
+        }
+      ]
+    },
+    {
+      "name": "query_payment/missing_order_id",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/clock",
+            "json": {
+              "now": "2031-04-05T12:30:00Z"
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000002000008",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000002000008",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback/order-2-8",
+            "attributes": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000002000008",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "none",
+                "expires_at": "2031-04-05T14:30:00Z",
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/63cbbfbb7791df5afb5bd39faa31f32b",
+                  "fields": []
+                }
+              }
+            }
+          },
+          "response_shape": "trade_query_payment_missing_order_id_create_payment"
+        },
+        {
+          "cashier": {
+            "method": "POST",
+            "pointer": "/code_url"
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000002000008",
+            "json": {
+              "content_query_missing_order_id": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "feed7301-0000-4000-8000-000002000008",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-05T12:30:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "malformed"
+          },
+          "response_shape": "trade_query_payment_missing_order_id"
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/closed_with_paid_at",
+      "clock": "2031-04-05T12:30:00Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/clock",
+            "json": {
+              "now": "2031-04-05T12:30:00Z"
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/wechat-demo/feed7301000040008000000006000005",
+            "json": {
+              "content_callback_closed_with_paid_time": true,
+              "callback_disabled": false
+            }
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000006000005",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "wxpay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback/order-6-5",
+            "attributes": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "feed7301-0000-4000-8000-000006000005",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "none",
+                "expires_at": "2031-04-05T14:30:00Z",
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/e5d588fa465e77ae18961ee626335837",
+                  "fields": []
+                }
+              }
+            }
+          },
+          "response_shape": "trade_verify_callback_closed_with_paid_at_create_payment"
+        },
+        {
+          "cashier": {
+            "method": "POST",
+            "pointer": "/code_url"
+          }
+        },
+        {
+          "wait_callback": {
+            "path": "/callback/order-6-5",
+            "shape": "trade_verify_callback_closed_with_paid_at",
+            "ack": {
+              "status": 204,
+              "body": ""
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "feed7301-0000-4000-8000-000006000005",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2031-04-05T12:30:00Z",
+              "references": [],
+              "facts": []
+            },
+            "subject": {
+              "kind": "order"
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "events": [
+                {
+                  "event_id": "2192a21d-a09d-4af8-8fb2-e4a3ebb91e5d",
+                  "occurred_at": "2031-04-05T12:30:00Z",
+                  "body": {
+                    "payment": {
+                      "order_id": "feed7301-0000-4000-8000-000006000005",
+                      "money": {
+                        "amount": "150",
+                        "currency": "CNY"
+                      },
+                      "references": [],
+                      "facts": [],
+                      "movements": [],
+                      "status": "unknown",
+                      "binding": "order-id",
+                      "upstream_id": "4200019518258821506878358767",
+                      "paid_at": "2031-04-05T12:30:00Z"
+                    }
+                  }
+                }
+              ],
+              "ack": {
+                "status": 204,
+                "body": ""
+              }
+            }
           }
         }
       ]
