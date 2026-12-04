@@ -130,6 +130,39 @@ class CapabilityReviews(unittest.TestCase):
         self.assertNotIn(f"{second} {CAP}", result.stderr)
         self.assertIn(SOURCE, result.stderr)
 
+    def test_second_listed_file_counts(self):
+        second = self.repo / "src/second.rs"
+        second.write_text("first\n")
+        self.rows[0]["review"]["files"] = [SOURCE, "src/second.rs"]
+        self.write_registry()
+        self.rows[0]["review"]["id"] = "two files"
+        self.write_registry()
+        self.commit()
+        second.write_text("changed\n")
+        bad = self.commit()
+        result = self.guard()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for detail in (bad, CAP, "src/second.rs"):
+            self.assertIn(detail, result.stderr)
+
+    def test_moved_registry_is_rejected(self):
+        moved = self.repo / "registry.json"
+        (self.repo / REGISTRY).rename(moved)
+        bad = self.commit()
+        self.source.write_text("changed later\n")
+        self.commit()
+        result = self.guard()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"{bad} moves or deletes", result.stderr)
+
+    def test_deleted_registry_is_rejected(self):
+        (self.repo / REGISTRY).unlink()
+        self.source.write_text("changed\n")
+        bad = self.commit()
+        result = self.guard()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"{bad} moves or deletes", result.stderr)
+
     def test_merge_only_change_is_skipped(self):
         self.git("switch", "-qc", "side")
         (self.repo / "other").write_text("side\n")

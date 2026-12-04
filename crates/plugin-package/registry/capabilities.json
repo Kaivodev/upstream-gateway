@@ -29,8 +29,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -57,8 +63,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -85,8 +97,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -133,8 +151,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -161,8 +185,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -199,8 +229,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -237,8 +273,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -264,8 +306,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -291,8 +339,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -318,8 +372,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -347,8 +407,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -382,8 +448,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -423,8 +495,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -458,8 +536,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -487,8 +571,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -550,8 +640,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -578,8 +674,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -628,8 +730,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -658,8 +766,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -688,8 +802,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -718,8 +838,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -816,8 +942,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -843,8 +975,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -870,8 +1008,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -908,8 +1052,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }
@@ -946,8 +1096,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -975,8 +1131,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -1004,8 +1166,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -1093,8 +1261,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -1122,8 +1296,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/egress.rs"
         ]
@@ -1180,8 +1360,14 @@
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/state.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs",
           "crates/upstream-gateway/src/order_state.rs",
           "crates/upstream-gateway/src/order_state/evidence.rs"
@@ -1209,8 +1395,14 @@
           "crates/plugin-host/src/abi/v4/results.rs",
           "crates/plugin-host/src/abi/v4/scan.rs",
           "crates/plugin-host/src/abi/v4/step.rs",
+          "crates/plugin-package/registry/values.json",
           "crates/plugin-package/src/admission.rs",
+          "crates/plugin-package/src/config.rs",
           "crates/plugin-package/src/manifest.rs",
+          "crates/plugin-package/src/manifest/syntax.rs",
+          "crates/plugin-package/src/manifest/types.rs",
+          "crates/plugin-package/src/registry.rs",
+          "crates/upstream-gateway/src/admin/package.rs",
           "crates/upstream-gateway/src/business/v4.rs"
         ]
       }

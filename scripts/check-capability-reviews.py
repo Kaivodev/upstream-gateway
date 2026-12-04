@@ -1,4 +1,8 @@
-"""Require a same-commit review update for each changed capability implementation."""
+"""Require a same-commit review update for each changed capability implementation.
+
+Merge commits are skipped, as in check-plugin-commits.py: main accepts only rebased commits
+fast-forwarded onto it, so an implementation change cannot hide in a merge resolution there.
+"""
 import json
 import os
 import subprocess
@@ -10,9 +14,9 @@ REGISTRY = "crates/plugin-package/registry/capabilities.json"
 
 
 def reviews_at(revision):
-    # A range can cross the introduction or deletion of the registry.
+    """The reviews at a revision, or None when the registry is absent there."""
     if not git("ls-tree", "--name-only", revision, "--", REGISTRY):
-        return {}
+        return None
     registry = json.loads(git("show", f"{revision}:{REGISTRY}"))
     return {row["name"]: row["review"] for row in registry["capabilities"] if row.get("review")}
 
@@ -26,7 +30,15 @@ def main():
             continue
         parent, = parents
         before = reviews_at(parent)
+        if before is None:  # The registry was introduced later in the range; nothing reviewed yet.
+            continue
         after = reviews_at(commit)
+        if after is None:
+            # Moving or deleting the registry would silence this rule for every later commit.
+            failed = True
+            print(f"{commit} moves or deletes {REGISTRY}; update this guard in the same change",
+                  file=sys.stderr)
+            continue
         names = git("diff", "--name-only", "--no-renames", "-z", "--ignore-submodules=none",
                     parent, commit, "--")
         changed = {os.fsdecode(path) for path in names.split(b"\0")[:-1]}
