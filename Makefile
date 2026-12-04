@@ -15,6 +15,8 @@ fmt:
 check: proto-check sdk-check sdk-components ctl
 	python3 -B crates/plugin-conformance/tests/test_gate.py
 	python3 -B crates/plugin-conformance/tests/test_schemas.py
+	python3 -B scripts/test_spec.py
+	python3 -B scripts/generate-spec-registry.py --check
 	python3 -B crates/plugin-conformance/tests/test_cli.py
 	python3 -B scripts/test_check_plugin_commits.py
 	python3 -B scripts/test_family_discovery.py

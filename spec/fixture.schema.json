@@ -1,0 +1,710 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kaivo ABI v4 replay sample",
+  "description": "Structural projection of one canonical replay sample. The host resolves the manifest, derives wire identifiers, checks sizes and scenario classifications, materializes slots, and compares the validated result.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^(?:create_payment|query_payment|close_payment|create_refund|query_refund|route_callback|verify_callback)/[a-z0-9_]{1,64}$"
+    },
+    "source": {"type": "string", "minLength": 1},
+    "operation": {
+      "enum": [
+        "create_payment",
+        "query_payment",
+        "close_payment",
+        "create_refund",
+        "query_refund",
+        "route_callback",
+        "verify_callback"
+      ]
+    },
+    "time": {"$ref": "#/$defs/utc"},
+    "random_seed": {"$ref": "#/$defs/base64", "pattern": "^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$"},
+    "config": {
+      "type": "object",
+      "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+      "additionalProperties": {"type": "string"}
+    },
+    "credentials": {
+      "type": "object",
+      "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+      "additionalProperties": {"$ref": "#/$defs/credential"}
+    },
+    "slots": {"type": "array", "items": {"$ref": "#/$defs/slot"}},
+    "signatures": {"type": "array", "items": {"$ref": "#/$defs/signature"}},
+    "unplaced_signatures": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": true},
+    "input": {"type": "object"},
+    "exchanges": {"type": "array", "items": {"$ref": "#/$defs/exchange"}},
+    "expected": {"$ref": "#/$defs/expected"}
+  },
+  "required": [
+    "name",
+    "source",
+    "operation",
+    "time",
+    "random_seed",
+    "config",
+    "signatures",
+    "input",
+    "exchanges",
+    "expected"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "operation": {"const": "create_payment"},
+        "input": {"$ref": "#/$defs/createPayment"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/paymentResult"}}}
+      }
+    },
+    {
+      "properties": {
+        "operation": {"const": "query_payment"},
+        "input": {"$ref": "#/$defs/order"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/paymentResult"}}}
+      }
+    },
+    {
+      "properties": {
+        "operation": {"const": "close_payment"},
+        "input": {"$ref": "#/$defs/order"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/paymentResult"}}}
+      }
+    },
+    {
+      "properties": {
+        "operation": {"const": "create_refund"},
+        "input": {"$ref": "#/$defs/createRefund"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/refundResult"}}}
+      }
+    },
+    {
+      "properties": {
+        "operation": {"const": "query_refund"},
+        "input": {"$ref": "#/$defs/queryRefund"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/refundResult"}}}
+      }
+    },
+    {
+      "properties": {
+        "operation": {"const": "route_callback"},
+        "input": {"$ref": "#/$defs/inbound"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/routeResult"}}}
+      }
+    },
+    {
+      "properties": {
+        "operation": {"const": "verify_callback"},
+        "input": {"$ref": "#/$defs/verifyCallback"},
+        "expected": {"properties": {"result": {"$ref": "#/$defs/verifyResult"}}}
+      }
+    }
+  ],
+  "$defs": {
+    "base64": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$"
+    },
+    "utc": {
+      "type": "string",
+      "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?Z$"
+    },
+    "attributes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "value": {"type": "string"}},
+        "required": ["name", "value"],
+        "additionalProperties": false
+      }
+    },
+    "money": {
+      "type": "object",
+      "properties": {"amount": {"type": "string"}, "currency": {"type": "string"}},
+      "required": ["amount", "currency"],
+      "additionalProperties": false
+    },
+    "headers": {
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
+    "order": {
+      "type": "object",
+      "properties": {
+        "order_id": {"type": "string"},
+        "money": {"$ref": "#/$defs/money"},
+        "created_at": {"$ref": "#/$defs/utc"},
+        "pay_before": {"$ref": "#/$defs/utc"},
+        "upstream_id": {"type": "string"},
+        "references": {"$ref": "#/$defs/attributes"},
+        "facts": {"$ref": "#/$defs/attributes"},
+        "state": {"$ref": "#/$defs/base64"}
+      },
+      "required": ["order_id", "money", "created_at", "references", "facts"],
+      "additionalProperties": false
+    },
+    "movement": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"type": "string"},
+        "money": {"$ref": "#/$defs/money"},
+        "final": {"type": "boolean"},
+        "occurred_at": {"$ref": "#/$defs/utc"}
+      },
+      "required": ["kind", "money", "final"],
+      "additionalProperties": false
+    },
+    "instruction": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string"},
+        "value": {"type": "string"},
+        "fields": {"$ref": "#/$defs/attributes"}
+      },
+      "required": ["kind", "value", "fields"],
+      "additionalProperties": false
+    },
+    "payment": {
+      "type": "object",
+      "properties": {
+        "order_id": {"type": "string"},
+        "upstream_id": {"type": "string"},
+        "references": {"$ref": "#/$defs/attributes"},
+        "money": {"$ref": "#/$defs/money"},
+        "status": {"type": "string"},
+        "binding": {"type": "string"},
+        "movements": {"type": "array", "items": {"$ref": "#/$defs/movement"}},
+        "instruction": {"$ref": "#/$defs/instruction"},
+        "paid_at": {"$ref": "#/$defs/utc"},
+        "expires_at": {"$ref": "#/$defs/utc"},
+        "facts": {"$ref": "#/$defs/attributes"}
+      },
+      "required": ["order_id", "references", "money", "status", "binding", "movements", "facts"],
+      "additionalProperties": false
+    },
+    "refund": {
+      "type": "object",
+      "properties": {
+        "order_id": {"type": "string"},
+        "refund_id": {"type": "string"},
+        "upstream_refund_id": {"type": "string"},
+        "total": {"$ref": "#/$defs/money"},
+        "money": {"$ref": "#/$defs/money"},
+        "status": {"type": "string"},
+        "binding": {"type": "string"},
+        "succeeded_at": {"$ref": "#/$defs/utc"},
+        "facts": {"$ref": "#/$defs/attributes"}
+      },
+      "required": ["order_id", "refund_id", "total", "money", "status", "binding", "facts"],
+      "additionalProperties": false
+    },
+    "ack": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "body": {"type": "string"},
+        "content_type": {"type": "string"}
+      },
+      "required": ["status", "body"],
+      "additionalProperties": false
+    },
+    "inbound": {
+      "type": "object",
+      "properties": {
+        "method": {"type": "string"},
+        "path_suffix": {"type": "string"},
+        "raw_query": {"$ref": "#/$defs/base64"},
+        "headers": {"$ref": "#/$defs/headers"},
+        "body": {"$ref": "#/$defs/base64"},
+        "source_ip": {"type": "string"}
+      },
+      "required": ["method", "path_suffix", "raw_query", "headers", "body"],
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "method": {"type": "string"},
+        "url": {"type": "string"},
+        "headers": {"$ref": "#/$defs/headers"},
+        "body": {"$ref": "#/$defs/base64"}
+      },
+      "required": ["method", "url", "headers", "body"],
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "headers": {"$ref": "#/$defs/headers"},
+        "body": {"$ref": "#/$defs/base64"}
+      },
+      "required": ["status", "headers", "body"],
+      "additionalProperties": false
+    },
+    "exchange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "request": {"$ref": "#/$defs/request"},
+            "response": {"$ref": "#/$defs/response"}
+          },
+          "required": ["request", "response"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request": {"$ref": "#/$defs/request"},
+            "error": {"enum": ["connect", "no_response", "transport"]}
+          },
+          "required": ["request", "error"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "credential": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "format": {"const": "alnum"},
+            "bytes": {"type": "integer", "minimum": 16, "maximum": 16384}
+          },
+          "required": ["format", "bytes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {"const": "hex"},
+            "bytes": {"type": "integer", "minimum": 8, "maximum": 8192}
+          },
+          "required": ["format", "bytes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {"const": "base64"},
+            "bytes": {"type": "integer", "minimum": 10, "maximum": 12288}
+          },
+          "required": ["format", "bytes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^[!-~]{1,128}$"},
+              "uniqueItems": true,
+              "minItems": 1,
+              "maxItems": 4
+            }
+          },
+          "required": ["ids"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "slotPart": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"data": {"$ref": "#/$defs/base64"}},
+          "required": ["data"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secret": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+            "decode": {"enum": ["hex", "base64"]}
+          },
+          "required": ["secret"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"slot": {"type": "integer", "minimum": 0}},
+          "required": ["slot"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "slot": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "digest"},
+            "algorithm": {"enum": ["md5", "sha1", "sha256", "sha384", "sha512"]},
+            "encoding": {"enum": ["raw", "hex", "hex-upper", "base64", "base64url"]},
+            "parts": {"type": "array", "items": {"$ref": "#/$defs/slotPart"}}
+          },
+          "required": ["op", "algorithm", "encoding", "parts"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "hmac"},
+            "algorithm": {"enum": ["md5", "sha1", "sha256", "sha384", "sha512"]},
+            "key": {"$ref": "#/$defs/slotPart"},
+            "encoding": {"enum": ["raw", "hex", "hex-upper", "base64", "base64url"]},
+            "parts": {"type": "array", "items": {"$ref": "#/$defs/slotPart"}}
+          },
+          "required": ["op", "algorithm", "key", "encoding", "parts"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "rsa-sign"},
+            "algorithm": {"enum": ["rsa-pkcs1-sha1", "rsa-pkcs1-sha256", "rsa-pkcs1-sha512"]},
+            "credential": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+            "key_id": {"type": "string", "pattern": "^[!-~]{1,128}$"},
+            "parts": {"type": "array", "items": {"$ref": "#/$defs/slotPart"}},
+            "encoding": {"enum": ["raw", "hex", "hex-upper", "base64", "base64url"]}
+          },
+          "required": ["op", "algorithm", "credential", "parts", "encoding"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {"const": "aead-seal"},
+            "algorithm": {"enum": ["aes-256-gcm"]},
+            "key": {"$ref": "#/$defs/slotPart"},
+            "nonce": {"type": "string", "pattern": "^[A-Za-z0-9+/]{16}$"},
+            "aad": {"$ref": "#/$defs/base64"},
+            "parts": {"type": "array", "items": {"$ref": "#/$defs/slotPart"}},
+            "encoding": {"enum": ["raw", "hex", "hex-upper", "base64", "base64url"]}
+          },
+          "required": ["op", "algorithm", "key", "nonce", "aad", "parts", "encoding"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "atom": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"secret": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64}},
+          "required": ["secret"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"node": {"type": "integer", "minimum": 0}},
+          "required": ["node"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"value": {"type": "integer", "minimum": 1}},
+          "required": ["value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          "required": ["sha256"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "part": {
+      "oneOf": [
+        {"$ref": "#/$defs/atom"},
+        {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {"value": {"type": "integer", "minimum": 1}},
+                "required": ["value"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+                "required": ["sha256"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "minItems": 2
+        }
+      ]
+    },
+    "compute": {"$ref": "#/$defs/signature", "properties": {"prefix": false}},
+    "signature": {
+      "type": "object",
+      "properties": {
+        "op": {"type": "string"},
+        "algorithm": {"type": "string"},
+        "encoding": {"enum": ["raw", "hex", "hex-upper", "base64", "base64url"]},
+        "key": {"$ref": "#/$defs/atom"},
+        "parts": {"type": "array", "items": {"$ref": "#/$defs/part"}},
+        "prefix": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/compute"},
+          "minItems": 1,
+          "maxItems": 15
+        }
+      },
+      "required": ["op", "algorithm", "encoding", "parts"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "op": {"const": "digest"},
+            "algorithm": {"enum": ["md5", "sha1", "sha256", "sha384", "sha512"]},
+            "key": false
+          }
+        },
+        {
+          "properties": {
+            "op": {"const": "hmac"},
+            "algorithm": {"enum": ["md5", "sha1", "sha256", "sha384", "sha512"]},
+            "key": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "secret": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64}
+                  },
+                  "required": ["secret"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {"node": {"type": "integer", "minimum": 0}},
+                  "required": ["node"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {"value": {"type": "integer", "minimum": 1}},
+                  "required": ["value"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": ["key"]
+        },
+        {
+          "properties": {
+            "op": {"const": "sign"},
+            "algorithm": {"enum": ["rsa-pkcs1-sha1", "rsa-pkcs1-sha256", "rsa-pkcs1-sha512"]},
+            "key": {
+              "type": "object",
+              "properties": {
+                "secret": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64}
+              },
+              "required": ["secret"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["key"]
+        },
+        {
+          "properties": {
+            "op": {"const": "concat"},
+            "algorithm": {"const": ""},
+            "encoding": {"const": "raw"},
+            "key": false
+          }
+        },
+        {
+          "properties": {"op": {"const": "encode"}, "algorithm": {"const": ""}, "key": false}
+        },
+        {
+          "properties": {
+            "op": {"const": "decode"},
+            "algorithm": {"const": ""},
+            "encoding": {"enum": ["hex", "base64", "base64url"]},
+            "key": false
+          }
+        }
+      ]
+    },
+    "createPayment": {
+      "type": "object",
+      "properties": {
+        "order": {"$ref": "#/$defs/order"},
+        "method": {"type": "string"},
+        "intent": {"type": "string"},
+        "callback_url": {"type": "string"},
+        "attributes": {"$ref": "#/$defs/attributes"}
+      },
+      "required": ["order", "method", "intent", "attributes"],
+      "additionalProperties": false
+    },
+    "createRefund": {
+      "type": "object",
+      "properties": {
+        "order": {"$ref": "#/$defs/order"},
+        "refund_id": {"type": "string"},
+        "total": {"$ref": "#/$defs/money"},
+        "money": {"$ref": "#/$defs/money"},
+        "reason": {"type": "string"},
+        "callback_url": {"type": "string"},
+        "attributes": {"$ref": "#/$defs/attributes"}
+      },
+      "required": ["order", "refund_id", "total", "money", "attributes"],
+      "additionalProperties": false
+    },
+    "queryRefund": {
+      "type": "object",
+      "properties": {
+        "order": {"$ref": "#/$defs/order"},
+        "refund_id": {"type": "string"},
+        "upstream_refund_id": {"type": "string"},
+        "total": {"$ref": "#/$defs/money"},
+        "money": {"$ref": "#/$defs/money"}
+      },
+      "required": ["order", "refund_id", "total", "money"],
+      "additionalProperties": false
+    },
+    "verifyCallback": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "object",
+          "properties": {
+            "kind": {"type": "string"},
+            "wire_id": {"type": "string"},
+            "wire_refund_id": {"type": "string"},
+            "reference": {"type": "string"}
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        "order": {"$ref": "#/$defs/order"},
+        "refund": {
+          "type": "object",
+          "properties": {
+            "refund_id": {"type": "string"},
+            "upstream_refund_id": {"type": "string"},
+            "total": {"$ref": "#/$defs/money"},
+            "money": {"$ref": "#/$defs/money"}
+          },
+          "required": ["refund_id", "total", "money"],
+          "additionalProperties": false
+        },
+        "raw": {"$ref": "#/$defs/inbound"}
+      },
+      "required": ["subject", "raw"],
+      "additionalProperties": false
+    },
+    "paymentResult": {
+      "type": "object",
+      "properties": {
+        "payment": {"$ref": "#/$defs/payment"},
+        "code": {"type": "string"},
+        "state": {"$ref": "#/$defs/base64"}
+      },
+      "required": ["payment"],
+      "additionalProperties": false
+    },
+    "refundResult": {
+      "type": "object",
+      "properties": {
+        "refund": {"$ref": "#/$defs/refund"},
+        "code": {"type": "string"},
+        "state": {"$ref": "#/$defs/base64"}
+      },
+      "required": ["refund"],
+      "additionalProperties": false
+    },
+    "routeResult": {
+      "type": "object",
+      "properties": {
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {"type": "string"},
+              "wire_id": {"type": "string"},
+              "wire_refund_id": {"type": "string"},
+              "reference": {"type": "string"},
+              "order_id": {"type": "string"},
+              "refund_id": {"type": "string"}
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          }
+        },
+        "ack": {"$ref": "#/$defs/ack"}
+      },
+      "required": ["subjects"],
+      "additionalProperties": false
+    },
+    "verifyResult": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "event_id": {"type": "string"},
+              "occurred_at": {"$ref": "#/$defs/utc"},
+              "body": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {"payment": {"$ref": "#/$defs/payment"}},
+                    "required": ["payment"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {"refund": {"$ref": "#/$defs/refund"}},
+                    "required": ["refund"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": ["event_id", "body"],
+            "additionalProperties": false
+          }
+        },
+        "ack": {"$ref": "#/$defs/ack"}
+      },
+      "required": ["events", "ack"],
+      "additionalProperties": false
+    },
+    "expected": {
+      "type": "object",
+      "properties": {
+        "category": {"enum": ["completed", "not_sent", "unknown", "rejected"]},
+        "code": {"type": "string"},
+        "diagnostic": {"type": "string"},
+        "requests": {"type": "integer", "minimum": 0, "maximum": 4},
+        "responses": {"type": "integer", "minimum": 0, "maximum": 4},
+        "result": {"type": "object"}
+      },
+      "required": ["category", "requests", "responses"],
+      "additionalProperties": false,
+      "oneOf": [
+        {"properties": {"category": {"const": "completed"}}, "required": ["result"]},
+        {
+          "properties": {"category": {"enum": ["not_sent", "unknown", "rejected"]}, "result": false}
+        }
+      ]
+    }
+  }
+}

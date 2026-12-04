@@ -13,6 +13,7 @@ See [CHANGELOG.md](CHANGELOG.md) for released versions.
 | `crates/plugin-package` | ABI v4 release-candidate manifest, capability registry and admission |
 | `crates/pluginctl` | Build, package, verify, replay, record, calibrate and stress plugins |
 | `wit` | Frozen ABI v3 interfaces and ABI v4 release-candidate worlds in `wit/v4` |
+| [`spec`](spec/plugin-standard.md) | ABI v4 plugin standard, manifest and fixture schemas, and registries |
 | `sdk/rust`, `third_party/cargo` | Independent Rust SDK for v4 and reviewed offline crate sources |
 | `plugins/<family>` | Generated v4 family workspace with trade, verify and shared protocol crates |
 | `guest` | ABI v3 SDK, plugins and vendored crates, a separate Cargo workspace |
@@ -35,6 +36,8 @@ ABI v3 is frozen. `frozen.lock` holds digests of `crates/plugin-host/src/abi/v3`
 To refresh the vendored contract, set `PROTOBUF_DIR` to a protobuf checkout and run `PROTOBUF_VERSION=v0.18.0 make proto-sync`. Run `make proto-check` to verify the digests in `proto/source.json`. With `PROTOBUF_DIR` set, it also compares both files with the recorded tag.
 
 ## ABI v4 family authoring
+
+Plugin authors can find the interface contract, manifest fields and replay rules in the [plugin standard](spec/plugin-standard.md).
 
 Run these commands from the checkout root with the pinned development tools installed.
 

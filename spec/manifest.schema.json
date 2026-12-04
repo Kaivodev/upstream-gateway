@@ -1,0 +1,417 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kaivo ABI v4 manifest",
+  "description": "Source manifests may omit build. A packaged manifest must carry build and use canonical JSON of at most 65536 bytes. String lengths here count Unicode code points. The gateway also checks byte lengths, references, capabilities and admission policy.",
+  "type": "object",
+  "properties": {
+    "type": {"enum": ["payment", "verification"]},
+    "code": {"type": "string", "pattern": "^[a-z0-9_]{2,32}$"},
+    "version": {"$ref": "#/$defs/version"},
+    "abi_version": {"const": 4},
+    "abi_rc": {"const": 1},
+    "operations": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "create_payment",
+          "query_payment",
+          "close_payment",
+          "create_refund",
+          "query_refund",
+          "callback"
+        ]
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "requires": {"type": "array", "items": {"$ref": "#/$defs/capability"}, "uniqueItems": true},
+    "endpoints": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"$ref": "#/$defs/endpoint"}
+    },
+    "credentials": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"enum": ["shared", "rsa-private", "rsa-public", "rsa-public-set"]},
+      "maxProperties": 32
+    },
+    "secret_placements": {"type": "array", "items": {"$ref": "#/$defs/placement"}, "maxItems": 64},
+    "config": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"$ref": "#/$defs/config"}
+    },
+    "attributes": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$",
+        "maxLength": 64
+      },
+      "additionalProperties": {"$ref": "#/$defs/attribute"}
+    },
+    "payment_methods": {"type": "array", "items": {"$ref": "#/$defs/name"}, "uniqueItems": true},
+    "currencies": {
+      "type": "object",
+      "propertyNames": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{2,11}$"},
+      "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 36},
+      "minProperties": 1
+    },
+    "instructions": {
+      "type": "array",
+      "items": {"enum": ["redirect", "qr", "form_post"]},
+      "uniqueItems": true
+    },
+    "resource_class": {"enum": ["standard", "large"]},
+    "critical": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "callback": {"$ref": "#/$defs/callback"},
+    "identifiers": {
+      "type": "object",
+      "properties": {"order": {"$ref": "#/$defs/identifier"}, "refund": {"$ref": "#/$defs/identifier"}},
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "schema": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "write": {
+          "type": "array",
+          "items": {"enum": ["create_payment", "close_payment", "create_refund"]},
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": ["schema", "write"],
+      "additionalProperties": false
+    },
+    "lazy_create": {"const": true},
+    "settle_delay_seconds": {"type": "integer", "minimum": 1, "maximum": 31622400},
+    "offline_operations": {"const": ["create_payment"]},
+    "min_query_interval_seconds": {"type": "integer", "minimum": 1, "maximum": 31622400},
+    "max_response_bytes": {"type": "integer", "minimum": 1, "maximum": 262144},
+    "build": {"$ref": "#/$defs/build"}
+  },
+  "required": [
+    "type",
+    "code",
+    "version",
+    "abi_version",
+    "abi_rc",
+    "operations",
+    "requires",
+    "endpoints",
+    "credentials",
+    "secret_placements",
+    "config",
+    "attributes",
+    "payment_methods",
+    "currencies",
+    "instructions",
+    "resource_class",
+    "critical"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:(?:0|[1-9][0-9]*)|[0-9]*[A-Za-z-][A-Za-z0-9-]*)(?:\\.(?:(?:0|[1-9][0-9]*)|[0-9]*[A-Za-z-][A-Za-z0-9-]*))*)?(?:\\+[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*)?$"
+    },
+    "capability": {
+      "type": "string",
+      "pattern": "^(?!(?:op|type|abi)\\.)[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_-]*)+@[1-9][0-9]{0,3}$",
+      "maxLength": 64
+    },
+    "endpoint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "fixed": {
+              "type": "string",
+              "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]+)?(?:/(?!\\.{1,2}(?:/|$))(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[a-fA-F0-9]{2})*)*$",
+              "maxLength": 2048
+            }
+          },
+          "required": ["fixed"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "config": {"$ref": "#/$defs/name"},
+            "hosts": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                "maxLength": 253
+              },
+              "uniqueItems": true,
+              "minItems": 1
+            }
+          },
+          "required": ["config", "hosts"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "transform": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "digest": {"enum": ["md5", "sha1", "sha256", "sha384", "sha512"]},
+          "encoding": {"enum": ["raw", "hex", "hex-upper", "base64", "base64url"]}
+        },
+        "required": ["digest", "encoding"],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 4
+    },
+    "placement": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "in": {"const": "header"},
+            "name": {
+              "type": "string",
+              "pattern": "^(?!(?:host|content-length|content-type|transfer-encoding|connection|proxy-authorization|proxy-connection|te|trailer|upgrade)$)[!#$%&'*+.^_`|~a-z0-9-]+$"
+            },
+            "credential": {"$ref": "#/$defs/name"},
+            "transform": {"$ref": "#/$defs/transform"}
+          },
+          "required": ["in", "name", "credential"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {"enum": ["query", "form"]},
+            "name": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+              "maxLength": 128
+            },
+            "credential": {"$ref": "#/$defs/name"},
+            "transform": {"$ref": "#/$defs/transform"}
+          },
+          "required": ["in", "name", "credential"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {"const": "json"},
+            "pointer": {"type": "string", "pattern": "^/(?:[^~]|~[01])*$", "maxLength": 1024},
+            "credential": {"$ref": "#/$defs/name"},
+            "transform": {"$ref": "#/$defs/transform"}
+          },
+          "required": ["in", "pointer", "credential"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "config": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {"enum": ["string", "digits"]},
+            "required": {"type": "boolean"},
+            "max": {"type": "integer", "minimum": 1, "maximum": 8192}
+          },
+          "required": ["type", "required", "max"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "integer"},
+            "required": {"type": "boolean"},
+            "min": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            },
+            "max": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": ["type", "required", "min", "max"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "enum"},
+            "required": {"type": "boolean"},
+            "values": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1, "maxLength": 256},
+              "uniqueItems": true,
+              "minItems": 1
+            }
+          },
+          "required": ["type", "required", "values"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"enum": ["boolean", "base_url", "timezone"]},
+            "required": {"type": "boolean"}
+          },
+          "required": ["type", "required"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "attribute": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "ip"},
+            "required": {"type": "boolean"},
+            "privacy": {"const": "buyer"}
+          },
+          "required": ["type", "required"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "enum"},
+            "required": {"type": "boolean"},
+            "values": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1, "maxLength": 256},
+              "uniqueItems": true,
+              "minItems": 1
+            },
+            "privacy": {"const": "buyer"}
+          },
+          "required": ["type", "required", "values"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"enum": ["text", "digits", "https_url", "token"]},
+            "required": {"type": "boolean"},
+            "max": {"type": "integer", "minimum": 1, "maximum": 4096},
+            "privacy": {"const": "buyer"}
+          },
+          "required": ["type", "required", "max"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ack": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "integer", "minimum": 200, "maximum": 599},
+        "body": {"type": "string", "maxLength": 1024},
+        "content_type": {"type": "string", "minLength": 1, "maxLength": 256}
+      },
+      "required": ["status", "body"],
+      "additionalProperties": false
+    },
+    "callback": {
+      "type": "object",
+      "properties": {
+        "methods": {
+          "type": "array",
+          "items": {"enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]},
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "body": {
+          "oneOf": [
+            {"enum": ["none", "any"]},
+            {
+              "type": "object",
+              "properties": {
+                "content_types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[!#$%&'*+.^_`|~a-z0-9-]+/[!#$%&'*+.^_`|~a-z0-9-]+$"
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": ["content_types"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "allow_query": {"type": "boolean"},
+        "headers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!(?:cookie|authorization|forwarded|x-real-ip)$|x-forwarded-|x-kaivo-|x-aipay-)[!#$%&'*+.^_`|~a-z0-9-]+$"
+          },
+          "uniqueItems": true,
+          "maxItems": 16
+        },
+        "routing": {"enum": ["content", "url"]},
+        "events": {
+          "type": "array",
+          "items": {"enum": ["payment", "refund"]},
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "acks": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/name"},
+          "additionalProperties": {"$ref": "#/$defs/ack"},
+          "minProperties": 1
+        }
+      },
+      "required": ["methods", "body", "allow_query", "headers", "routing", "events", "acks"],
+      "additionalProperties": false
+    },
+    "identifier": {
+      "type": "object",
+      "properties": {
+        "mapping": {"enum": ["identity", "strip_hyphens", "hex_upper", "base36", "decimal"]},
+        "max_length": {"type": "integer", "minimum": 1, "maximum": 255},
+        "charset": {"enum": ["digits", "alnum", "alnum_upper", "token", "visible"]},
+        "prefix": {"$ref": "#/$defs/name"}
+      },
+      "required": ["mapping", "max_length", "charset"],
+      "additionalProperties": false
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "builder": {"type": "string", "pattern": "^[a-z0-9-]+/[0-9]+$"},
+        "sdk": {"$ref": "#/$defs/version"},
+        "rust": {"$ref": "#/$defs/version"},
+        "wasm_tools": {"$ref": "#/$defs/version"},
+        "target": {"const": "wasm32-unknown-unknown"},
+        "source_commit": {"type": "string", "pattern": "^(?:uncommitted|[0-9a-f]{40}|[0-9a-f]{64})$"},
+        "source_tree_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      },
+      "required": [
+        "builder",
+        "sdk",
+        "rust",
+        "wasm_tools",
+        "target",
+        "source_commit",
+        "source_tree_sha256"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
