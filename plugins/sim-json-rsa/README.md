@@ -4,7 +4,7 @@ This family ports the frozen ABI v3 packages `sim_json_rsa` 0.3.2 and `sim_json_
 
 The protocol is the fictional `json-rsa` style of upstream-sim. No real upstream speaks it. Under standard 7.3 this family is the simulator coverage for closing, refunds and refund queries.
 
-This is A159 S7a phase two. The fixtures in `trade/fixtures/` and `verify/fixtures/` are recorded with `pluginctl record` from `record/trade.json` and `record/verify.json`. `ci/check.sh` runs the protocol tests, Clippy, the component builds, packaging, replay and, for committed sources, reproducible verification. See `record/README.md` for how to record again.
+This is A159 S7a phase two. The fixtures in `trade/fixtures/` and `verify/fixtures/` are recorded with `pluginctl record` from `record/trade.json` and `record/verify.json`. `ci/check.sh` runs the protocol tests, Clippy, lint, the component builds, packaging, replay, `pluginctl conformance` with each role's `conformance.json` and recipe and, for committed sources, reproducible verification. See `record/README.md` for how to record again.
 
 ## Provenance labels
 
@@ -132,6 +132,7 @@ The recipes drive a loopback upstream-sim in its test environment with record mo
 | `query_payment` (both roles) | `timeout` | Restored order, `api_fault=disconnect` | unknown `transport_response` |
 | `query_payment` (both roles) | `signature_error` | Restored order, `reject_request_signature` | rejected `invalid_signature` |
 | `query_payment` (both roles) | `amount_mismatch` | Restored order of 100 fen queried as 200 | unknown `amount_mismatch` (host) |
+| `query_payment` (both roles) | `closed_with_paid_at` (additional) | Restored paid order, `content_query_closed_with_paid_time`: the unsigned response reports `closed` with the original `paid_at` | unknown `upstream_unknown` (`response_paid_at`) |
 | `close_payment` | `success` | Create, then close | completed: closed |
 | `close_payment` | `rejected` | Restored paid order | rejected `already_paid` |
 | `close_payment` | `timeout` | Create, then `api_fault=disconnect` | unknown `transport_response` |
@@ -152,14 +153,16 @@ The recipes drive a loopback upstream-sim in its test environment with record mo
 | `route_callback` | `malformed` | `content_missing_order_id` | not_sent `plugin_error` (`route_json`) |
 | `verify_callback` | `success` | Cashier payment notification | completed: paid event, ack `success` |
 | `verify_callback` | `signature_error` | `callback_invalid_signature` | rejected `callback_invalid` (`callback_signature`) |
-| `verify_callback` | `payee_mismatch` (additional) | `content_payee_mismatch`, correctly signed | rejected `callback_invalid` (`callback_identity`) |
-| `verify_callback` | `closed_with_paid_time` (additional) | `content_closed_with_paid_time`, correctly signed | rejected `callback_invalid` (`callback_status`) |
+| `verify_callback` | `wrong_payee` (additional) | `content_payee_mismatch`, correctly signed | rejected `callback_invalid` (`callback_identity`) |
+| `verify_callback` | `closed_with_paid_at` (additional) | `content_closed_with_paid_time`, correctly signed | rejected `callback_invalid` (`callback_status`) |
 | `verify_callback` | `amount_mismatch` (additional) | `callback_amount=99` | not_sent `amount_mismatch` (host) |
 | `verify_callback` | `out_of_order` (additional) | `callback_out_of_order`: after the paid event the simulator sends a stale pending event with sequence 1 | completed twice: the paid event, then the pending event |
 
-The recorder treats its own read deadline as a failure, not as a timeout fixture, so every timeout is a dispatched request whose connection the simulator closes without a response (`api_fault=disconnect`). The trade set has 33 scenarios and 53 fixture files; 20 are driver steps (`*_driver_*`) such as the create before a close or a notification. The verification set has 11 scenarios. The three `verify_callback` controls with correct signatures and wrong content check that the plugin keeps checking content after a valid signature (S4b conformance).
+The recorder treats its own read deadline as a failure, not as a timeout fixture, so every timeout is a dispatched request whose connection the simulator closes without a response (`api_fault=disconnect`). The trade set has 34 scenarios and 54 fixture files; 20 are driver steps (`*_driver_*`) such as the create before a close or a notification. The verification set has 12 scenarios. The `verify_callback` controls `wrong_payee` and `closed_with_paid_at`, correctly signed with wrong content, and `query_payment/closed_with_paid_at` in both roles are the authenticated semantic controls of S4b conformance. A notification without `order_id` is refused while routing (`route_callback/malformed`), so verification never sees it.
 
 The three scenarios `create_refund/already_exists`, `query_refund/after_unknown_create` and `verify_callback/out_of_order` supply S4b conformance evidence. `trade/conformance.json` declares full refunds only, at most one per order (`{"refunds":{"partial":false,"per_order":1}}`), as the simulator enforces with `full_refund_required` and `refund_already_exists`. `pluginctl conformance` therefore asks for the two refusals (`create_refund/rejected` and `create_refund/already_exists`) instead of a partial-refund chain.
+
+Both recipes declare `account_id` (`rsa-demo`) as a public identity, read from the simulator's credential reply. The query responses carry it, so conformance substitutes it there to check the payee binding of the unsigned query (`query_payment/wrong_payee` is covered by those mutations), and the callback control must change it. The trade sidecar names the notification's `account_id` as the payee field of `verify_callback/wrong_payee`.
 
 The verification sidecar declares both signed query routes and the read-only authority of the query key. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
 

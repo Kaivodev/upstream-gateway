@@ -1,6 +1,6 @@
 # Recording
 
-`trade.json` and `verify.json` are `pluginctl record` recipes (Recipe v1). They need an upstream-sim build with record mode (commit `65c376a` or later; see its README section 录制模式) running in the test environment on a loopback address.
+`trade.json` and `verify.json` are `pluginctl record` recipes (Recipe v1). They need an upstream-sim build with record mode (commit `20b93e1` or later, which returns `account_id` in the credential reply and has `content_query_closed_with_paid_time`; see its README section 录制模式) running in the test environment on a loopback address.
 
 Start the simulator with only this family's account, so the recorder does not treat other accounts' generated secrets as protected values, and with the base URL that the recipes use as the gateway, so cashier links stay on the bound origin:
 
