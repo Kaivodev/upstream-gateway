@@ -68,15 +68,18 @@ impl Inventory {
                 break;
             }
         }
-        if text.starts_with("-----BEGIN PRIVATE KEY-----") {
+        let pem = text.trim_ascii();
+        if pem.starts_with("-----BEGIN PRIVATE KEY-----") {
             use rsa::pkcs8::{DecodePrivateKey, EncodePublicKey, LineEnding};
-            let public = rsa::PrivateKey::from_pkcs8_pem(text)?.to_public_key();
+            let public = rsa::PrivateKey::from_pkcs8_pem(pem)?.to_public_key();
             self.protect(public.to_public_key_der()?.as_bytes())?;
             self.protect(public.to_public_key_pem(LineEnding::LF)?.as_bytes())?;
         }
-        if text.starts_with("-----BEGIN ") {
+        if pem.starts_with("-----BEGIN ") {
+            // Also register the PEM as it would be supplied without the leading whitespace.
+            self.protect(text.trim_ascii_start().as_bytes())?;
             let der = Zeroizing::new(
-                text.lines()
+                pem.lines()
                     .filter(|l| !l.starts_with("-----"))
                     .collect::<String>(),
             );
@@ -476,6 +479,41 @@ fn intermediate_graph_digest_protects_its_pre_encoding_bytes() -> Result<()> {
         inv.check("early.json", &sample).is_err(),
         "intermediate digest missed"
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn private_pem_whitespace_variants_protect_the_same_spellings() -> Result<()> {
+    use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
+
+    let private = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048)?;
+    let pem = private.to_pkcs8_pem(LineEnding::LF)?;
+    let der = private.to_pkcs8_der()?;
+    let public = private.to_public_key();
+    let public_der = public.to_public_key_der()?;
+    let public_pem = public.to_public_key_pem(LineEnding::LF)?;
+    for prefix in ["", "\n", "   "] {
+        let inventory = Replay::recording_inventory();
+        inventory.credential(&format!("{prefix}{}", pem.as_str()))?;
+        let scanner = inventory.finish()?;
+        for (form, bytes) in [
+            ("private DER", der.as_bytes()),
+            (
+                "base64 private DER",
+                BASE64_STANDARD.encode(der.as_bytes()).as_bytes(),
+            ),
+            ("private PEM", pem.as_bytes()),
+            ("public DER", public_der.as_bytes()),
+            (
+                "base64 public DER",
+                BASE64_STANDARD.encode(public_der.as_bytes()).as_bytes(),
+            ),
+            ("public PEM", public_pem.as_bytes()),
+        ] {
+            assert!(scanner.matches(bytes), "prefix {prefix:?}, {form}");
+        }
+    }
     Ok(())
 }
 
