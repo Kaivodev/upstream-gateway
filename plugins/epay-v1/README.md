@@ -2,7 +2,7 @@
 
 This family ports the frozen ABI v3 packages `epay_v1` 0.4.1 and `epay_v1_verify` 0.3.1 (`guest/plugins/`) to ABI v4 (`kaivo:upstream@4.0.0-rc.1`, `abi_rc` 1). The protocol code lives in `protocol/`, the trading component in `trade/` and the read-only verification component in `verify/`. Both v4 packages use version 1.0.0, because `code` plus `version` can be registered only once per owner.
 
-This is A159 S7a phase two. The fixtures in `trade/fixtures/` and `verify/fixtures/` are recorded with `pluginctl record` from `record/trade.json` and `record/verify.json`. `ci/check.sh` runs the protocol tests, Clippy, the component builds, packaging, replay and, for committed sources, reproducible verification. See `record/README.md` for how to record again.
+This is A159 S7a phase two. The fixtures in `trade/fixtures/` and `verify/fixtures/` are recorded with `pluginctl record` from `record/trade.json` and `record/verify.json`. `ci/check.sh` runs the protocol tests, Clippy, lint, the component builds, packaging, replay, `pluginctl conformance` with each role's `conformance.json` and recipe and, for committed sources, reproducible verification. See `record/README.md` for how to record again.
 
 ## Provenance labels
 
@@ -91,7 +91,7 @@ GET only, no body (`body: "none"`), query allowed, no forwarded headers, content
 ### query_payment
 
 - `code` 1 requires a nonempty `trade_no`, `out_trade_no` equal to the wire ID and `pid` equal to the configuration (as a JSON integer, or a string that matches after leading zeroes). Otherwise the result is unknown (`response_identity`). If the order already has an upstream ID, `trade_no` must equal it. `recalled`
-- `status` 1 is paid, with `endtime` as the paid time when present. `status` 0 is pending. Other values are unknown (`response_status`). `recalled`; an unpaid order was observed twice on the live test upstream.
+- `status` 1 is paid, with `endtime` as the paid time when present. `status` 0 is pending and needs a valid `addtime`; without one the result is unknown (`response_time`), because the inferred close below counts from it. Other values are unknown (`response_status`). `recalled`; an unpaid order was observed twice on the live test upstream.
 - `status` 1 with `endtime` missing, null or empty is still paid, with no paid time. `status` 0 with a nonempty `endtime` is still pending, and the time is ignored. Both match v3. `recalled`
 - After a refund the upstream still reports `status` 1. The plugin reports paid. `simulator convention`
 - `code` -1 with the exact decoded message `订单号不存在` is the standard rejection `not_found` (A144 ②). Other refusals are `epay_code_<code>`. `simulator convention` for the message text; it was not observed live.
@@ -106,7 +106,7 @@ GET only, no body (`body: "none"`), query allowed, no forwarded headers, content
 
 ### JSON reading
 
-EPay responses are read pair by pair with the tolerant rules of v3. Members other than the ones the operation needs may hold any JSON value, including floats, `1e999` and containers of any depth. A repeated member keeps its last value, except that a repeated `msg` counts as absent. The SDK's strict JSON reader rejects floats and duplicate keys, so the family keeps its own reader (standard 4.3: upstream quirks stay in the plugin). A differential test against the v3 functions (outside the repository) found no difference on the 96 distinct v3 test bodies, 250,000 generated bodies and nesting depths up to 100,000. `recalled`
+EPay responses are read pair by pair with the tolerant rules of v3. Members other than the ones the operation needs may hold any JSON value, including floats, `1e999` and containers of any depth. A repeated member that the operation reads makes the response unknown (`response_json`), except that a repeated `msg` counts as absent. Other members may repeat. The SDK's strict JSON reader rejects floats and duplicate keys, so the family keeps its own reader (standard 4.3: upstream quirks stay in the plugin). A differential test against the v3 functions (outside the repository) found no difference on the 96 distinct v3 test bodies, 250,000 generated bodies and nesting depths up to 100,000, before repeated members became unknown (A159 S4b conformance). `recalled`
 
 ## Simulator conventions still to confirm with a real upstream
 
@@ -144,12 +144,12 @@ Every create carries both declared buyer attributes with the recorder's syntheti
 | `route_callback` | `malformed` | `content_missing_order_id` | not_sent `plugin_error` (`route_query`) |
 | `verify_callback` | `success` | Cashier payment notification | completed: paid event with `trade_no` as event ID, ack `success` |
 | `verify_callback` | `signature_error` | `callback_invalid_signature` | rejected `callback_invalid` (`callback_signature`) |
-| `verify_callback` | `payee_mismatch` (additional) | `content_payee_mismatch` (`pid=0`), correctly signed | rejected `callback_invalid` (`callback_identity`) |
+| `verify_callback` | `wrong_payee` (additional) | `content_payee_mismatch` (`pid=0`), correctly signed | rejected `callback_invalid` (`callback_identity`) |
 | `verify_callback` | `amount_mismatch` (additional) | `callback_amount=99` | not_sent `amount_mismatch` (host) |
 
 The recorder treats its own read deadline as a failure, not as a timeout fixture, so the timeouts are dispatched requests whose connection the simulator closes without a response. The EPay V1 notification has no time field, so the "closed with a payment time" content control does not exist for this family. Not recorded: duplicate notifications (`callback_copies`), delayed notifications and malformed responses (`api_fault=malformed`). The protocol tests cover those paths.
 
-The trade sidecar declares one payment event per order (`events.per_order: 1`): only `TRADE_SUCCESS` is a payment, and the simulator's EPay V1 style refuses `callback_out_of_order`. The verification sidecar declares the `act=order` query route and records the merchant key as money-moving, with the exception that no read-only key exists. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
+The trade sidecar declares one payment event per order (`events.per_order: 1`): only `TRADE_SUCCESS` is a payment, and the simulator's EPay V1 style refuses `callback_out_of_order`. The verification sidecar declares the `act=order` query route and records the merchant key as money-moving, with the exception that no read-only key exists. Both sidecars declare that the query reports only `pending` and `paid` (`query.statuses`), so `query_payment/closed_with_paid_at` does not apply, and classify the query's `endtime` as `paid_time` and `status` as `native_status` for the mutation checks. The trade sidecar also declares that the notification reports only `paid` (`callback.statuses`) and names its `pid` as the payee field of `verify_callback/wrong_payee`. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
 
 ## Differences from v3
 
@@ -159,6 +159,8 @@ The trade sidecar declares one payment event per order (`events.per_order: 1`): 
 - The owner's upstream ID is compared with `trade_no` in queries and notifications.
 - The endpoint base URL is validated by the host from the `base_url` configuration type, not by the plugin.
 - `bank_mode` and `instruction` inputs no longer exist. The method list stays `alipay` and `wxpay`.
+- A repeated member that the operation reads, other than `msg`, makes a creation or query response unknown (`response_json`). v3 kept the last value.
+- `status` 0 without a valid `addtime` is unknown (`response_time`). v3 reported it as pending and never inferred a close.
 - `buyer.device` is an enum of the five values the upstream accepts: `alipay`, `mobile`, `pc`, `qq` and `wechat`. v3 accepted and sent any 1–32 characters of `a-z`, `0-9` and `_`, which the upstream would refuse. The v4 host now refuses any other value before dispatch.
 
 ## Known gaps

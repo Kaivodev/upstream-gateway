@@ -28,12 +28,16 @@ fn decodes_keys_and_selected_strings_but_only_checks_escape_syntax_in_skipped_st
         br#"{"code":-1,"extra":01}"#,
         b"{\"code\":-1,\"\xff\":0}",
         b"{\"code\":-1,\"extra\":\"a\nb\"}",
+        // A repeated recognized member is ambiguous, however it is spelled.
+        br#"{"code":1,"\u0063ode":-1,"msg":"\ud800"}"#,
+        br#"{"code":-1,"code":-1}"#,
     ] {
         assert_unknown(classify(body), "response_json");
     }
+    // A repeated msg only loses its text; unrecognized members may repeat.
     for body in [
-        br#"{"code":1,"\u0063ode":-1,"msg":"\ud800"}"#.as_slice(),
-        br#"{"code":-1,"msg":"\uD83C\uDF75","m\u0073g":"\uD83C\uDF75"}"#,
+        br#"{"code":-1,"msg":"\uD83C\uDF75","m\u0073g":"\uD83C\uDF75"}"#.as_slice(),
+        br#"{"code":-1,"extra":1,"extra":2}"#,
     ] {
         assert!(matches!(classify(body), Step::Fail(Failure::Rejected(code)) if code == "other"));
     }

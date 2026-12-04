@@ -3,5 +3,54 @@
   "events": {
     "per_order": 1,
     "evidence": "EPay V1 notifies one payment per order: only TRADE_SUCCESS is a payment and its event ID is trade_no (README, Notification; Kaivo backend internal/module/payment/transport/http/epay). Retries repeat the same notification. The simulator's EPay V1 style refuses callback_out_of_order."
-  }
+  },
+  "query": {
+    "statuses": [
+      "pending",
+      "paid"
+    ],
+    "evidence": "EPay V1 api.php act=order reports status 1 (paid) or 0 (unpaid) and has no closed status (README, query_payment; Kaivo backend internal/module/payment/transport/http/epay). The plugin infers a close from addtime and the timeout only (timeout_inferred_close), which is not a wire status."
+  },
+  "callback": {
+    "statuses": [
+      "paid"
+    ],
+    "evidence": "EPay V1 sends only the TRADE_SUCCESS payment notification; any other trade_status is refused, and the notification has no time field (README, Notification; Kaivo backend internal/module/payment/transport/http/epay)."
+  },
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/endtime"
+      },
+      "class": "paid_time"
+    },
+    {
+      "fixture": "query_payment/unpaid_closed",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/status"
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "pid",
+        "occurrence": 0
+      },
+      "class": "payee"
+    }
+  ]
 }

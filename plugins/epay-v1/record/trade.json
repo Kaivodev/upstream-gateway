@@ -1280,7 +1280,7 @@
    ]
   },
   {
-   "name": "verify_callback/payee_mismatch",
+   "name": "verify_callback/wrong_payee",
    "clock": "2026-12-01T08:00:00Z",
    "random_seed": "bbsWDJkixrijgYjvPbytYz6//T9Oaark4cmC3c4Qq4A=",
    "actions": [

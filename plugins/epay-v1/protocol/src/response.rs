@@ -174,6 +174,9 @@ fn response_fields<'a>(body: &'a [u8], names: &[&str]) -> Option<Fields<'a>> {
         if key == "code" || names.contains(&key.as_str()) {
             let token = if key == "msg" && fields.contains_key(&key) {
                 b"null"
+            } else if fields.contains_key(&key) {
+                // A repeated recognized member is ambiguous; only msg is informational.
+                return None;
             } else {
                 &start[..start.len() - r.rest.len()]
             };

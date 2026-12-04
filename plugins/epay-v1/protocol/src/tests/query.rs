@@ -132,7 +132,8 @@ fn inferred_close_also_requires_the_host_deadline_to_the_nanosecond() {
 }
 
 #[test]
-fn missing_invalid_and_future_addtime_keep_unpaid_pending_without_a_code() {
+fn unpaid_without_a_valid_addtime_is_unknown() {
+    // The inferred close counts from addtime, so an unpaid order needs it.
     for addtime in [
         None,
         Some("null"),
@@ -140,12 +141,27 @@ fn missing_invalid_and_future_addtime_keep_unpaid_pending_without_a_code() {
         Some("0"),
         Some(r#""2024-02-30 00:00:00""#),
         Some(r#""2024-02-29T00:00:00Z""#),
-        Some(r#""2024-02-29 00:45:01""#),
-        Some(r#""2024-02-29 00:44:59""#),
     ] {
-        let p = payment(unpaid(addtime));
+        assert_unknown(unpaid(addtime), "response_time");
+    }
+}
+
+#[test]
+fn future_addtime_keeps_unpaid_pending_without_a_code() {
+    for addtime in [r#""2024-02-29 00:45:01""#, r#""2024-02-29 00:44:59""#] {
+        let p = payment(unpaid(Some(addtime)));
         assert_eq!(p.status, "pending");
         assert!(p.paid_at.is_none());
+    }
+}
+
+#[test]
+fn repeated_status_or_addtime_is_unknown() {
+    for body in [
+        br#"{"code":1,"trade_no":"T7","out_trade_no":"A","pid":42,"money":"1.50","status":0,"status":1,"addtime":"2024-02-29 00:00:00"}"#.as_slice(),
+        br#"{"code":1,"trade_no":"T7","out_trade_no":"A","pid":42,"money":"1.50","status":0,"addtime":"2024-02-29 00:00:00","addtime":"2024-02-29 00:00:01"}"#,
+    ] {
+        assert_unknown(response(200, body), "response_json");
     }
 }
 
@@ -210,7 +226,7 @@ fn matches_the_wire_order_and_the_known_transaction() {
 #[test]
 fn accepts_bom_php_escapes_string_code_and_pid_and_ignores_pending_endtime() {
     let mut body = b"\xEF\xBB\xBF \n".to_vec();
-    body.extend_from_slice(br#"{"code":"01","trade_no":"T\/\u8336","out_trade_no":"A","pid":"042","status":0,"money":"1","endtime":"unused","type":"","param":null,"extra":1e999} "#);
+    body.extend_from_slice(br#"{"code":"01","trade_no":"T\/\u8336","out_trade_no":"A","pid":"042","status":0,"money":"1","addtime":"2024-02-29 00:00:01","endtime":"unused","type":"","param":null,"extra":1e999} "#);
     let p = payment(response(200, &body));
     assert_eq!(p.upstream_id.as_deref(), Some("T/茶"));
     assert_eq!(p.status, "pending");

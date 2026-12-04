@@ -1,5 +1,12 @@
 {
   "schema": "kaivo.plugin.declarations.v1",
+  "query": {
+    "statuses": [
+      "pending",
+      "paid"
+    ],
+    "evidence": "EPay V1 api.php act=order reports status 1 (paid) or 0 (unpaid) and has no closed status (README, query_payment; Kaivo backend internal/module/payment/transport/http/epay). The plugin infers a close from addtime and the timeout only (timeout_inferred_close), which is not a wire status."
+  },
   "routes": [
     {
       "endpoint": "api",
@@ -24,6 +31,30 @@
       "scope": "money_moving",
       "evidence": "EPay V1 has a single merchant key. It signs payment creation, and the upstream-sim epay-v1 style also accepts it for refunds (README credential table, A136).",
       "exception": "No read-only key exists. The verification role places the key only on the api.php act=order query route."
+    }
+  ],
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/endtime"
+      },
+      "class": "paid_time"
+    },
+    {
+      "fixture": "query_payment/unpaid_closed",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/status"
+      },
+      "class": "native_status"
     }
   ]
 }

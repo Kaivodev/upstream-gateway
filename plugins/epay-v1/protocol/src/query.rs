@@ -73,14 +73,11 @@ fn shanghai_time(s: &str) -> Option<UtcTime> {
 }
 
 fn inferred_close(
-    fields: &Fields<'_>,
+    created: UtcTime,
     order: &Order,
     timeout: i64,
     now: impl FnOnce() -> UtcTime,
 ) -> bool {
-    let Some(created) = string_field(fields, "addtime").and_then(|s| shanghai_time(&s)) else {
-        return false;
-    };
     let Some(end) = order
         .pay_before
         .and_then(|t| Some((t.seconds.checked_add(timeout)?, t.nanos)))
@@ -117,12 +114,23 @@ fn order_response(
         return unknown("response_amount");
     };
     let (status, paid_at, code) = match fields.get("status").copied() {
-        Some(b"0") if inferred_close(fields, order, endpoint.unpaid_timeout_seconds, now) => (
-            PaymentStatus::Closed,
-            None,
-            Some(result::TIMEOUT_INFERRED_CLOSE),
-        ),
-        Some(b"0") => (PaymentStatus::Pending, None, None),
+        Some(b"0") => {
+            // The inferred close counts from the creation time, so an unpaid
+            // order needs a valid addtime.
+            let Some(created) = string_field(fields, "addtime").and_then(|s| shanghai_time(&s))
+            else {
+                return unknown("response_time");
+            };
+            if inferred_close(created, order, endpoint.unpaid_timeout_seconds, now) {
+                (
+                    PaymentStatus::Closed,
+                    None,
+                    Some(result::TIMEOUT_INFERRED_CLOSE),
+                )
+            } else {
+                (PaymentStatus::Pending, None, None)
+            }
+        }
         Some(b"1") => {
             let paid_at = match string_field(fields, "endtime") {
                 Some(s) if s.is_empty() => None,
