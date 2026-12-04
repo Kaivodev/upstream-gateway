@@ -1,0 +1,48 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/mchid"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body",
+        "sealed": true
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/mchid"
+      },
+      "class": "payee"
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Transaction query trade_state: NOTPAY and USERPAYING are pending, SUCCESS is paid, CLOSED is closed, and REFUND, PAYERROR, REVOKED or an unpaid state with a payment time or transaction ID is unknown (README, Protocol summary; protocol/src/response.rs)."
+  },
+  "callback": {
+    "statuses": [
+      "paid",
+      "unknown"
+    ],
+    "evidence": "Only TRANSACTION.SUCCESS notifications are accepted. The decrypted transaction is paid only with state SUCCESS and a success time; any other state is an unknown payment event (README, Protocol summary; protocol/src/callback.rs)."
+  },
+  "events": {
+    "per_order": 1,
+    "evidence": "This package declares only payment events and omits the refund notification URL, so each order has one TRANSACTION.SUCCESS event; retries and copies repeat its event ID. Refund outcomes come from refund queries (README, Protocol summary and Known gaps)."
+  }
+}

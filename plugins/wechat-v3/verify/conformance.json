@@ -1,0 +1,55 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/mchid"
+      },
+      "class": "payee"
+    }
+  ],
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "GET",
+      "path": "/v3/pay/transactions/out-trade-no/{order_wire_id}",
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "GET",
+      "path": "/v3/refund/domestic/refunds/{refund_wire_id}",
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "wechatpay_public_keys",
+      "scope": "read_only",
+      "evidence": "Approved WeChat Pay public keys only verify response signatures. They authorize no request."
+    },
+    {
+      "credential": "query_private_key",
+      "scope": "unknown",
+      "evidence": "Signs the two GET queries with the query serial. The simulator registers that serial as read-only. Read-only scoping of a merchant API certificate on WeChat Pay itself is unconfirmed (README, simulator convention and Known gaps)."
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Transaction query trade_state: NOTPAY and USERPAYING are pending, SUCCESS is paid, CLOSED is closed, and REFUND, PAYERROR, REVOKED or an unpaid state with a payment time or transaction ID is unknown (README, Protocol summary; protocol/src/response.rs)."
+  }
+}

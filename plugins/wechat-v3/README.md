@@ -110,7 +110,7 @@ Evidence comes from the upstream plugin standard, WeChat merchant documentation 
 
 ## Required scenarios
 
-Trade records 31 scenarios and 27 setup operations. Verify records 13 payment and refund queries. Each switch below applies to the merchant wire order through `PUT /__test/scenarios/wechat-demo/<wire-order-id>`. Amounts are in CNY fen. Both roles use the same simulator instance. [Recording instructions](record/README.md)
+Trade records 61 fixtures across 32 scenarios and 29 setup operations. Verify records 13 payment and refund queries. Each switch below applies to the merchant wire order through `PUT /__test/scenarios/wechat-demo/<wire-order-id>`. Amounts are in CNY fen. Both roles use the same simulator instance. [Recording instructions](record/README.md)
 
 | Role | Scenario | Recorded category, code and diagnostic | Simulator switch or action |
 | --- | --- | --- | --- |
@@ -145,16 +145,17 @@ Trade records 31 scenarios and 27 setup operations. Verify records 13 payment an
 | Trade | `verify_callback/closed_with_paid_at` | `completed`, one unknown payment event, observed `paid_at`, no movements | Set `content_callback_closed_with_paid_time=true, callback_disabled=false`, pay and verify the delivery |
 | Trade | `query_refund/after_create_timeout` | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-3` |
 | Trade | `query_refund/after_create_signature_error` | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-4` |
+| Trade | `query_refund/after_unknown_create` | Create `unknown` / `transport_response`, query `completed`, succeeded, 25 CNY fen | Pay the order, create `fake-refund-5-6` with `refund_result=success, api_fault=disconnect`, replace the override with `{}` and query the same refund |
 
-Each scenario named `<operation>/signature_error` records diagnostic `signature_error`. The 23 Native-create and four refund-create setup fixtures all completed.
+Each scenario named `<operation>/signature_error` records diagnostic `signature_error`. All 24 Native-create setup fixtures completed. Four refund-create setup fixtures completed and one recorded `unknown` / `transport_response`.
 
 ### Conformance evidence
 
 Both query signers refused the signed wrong-payee and missing-order reports. Trade also refused the corresponding encrypted notifications. The closed-with-paid-time query and notification both completed with an unknown payment, the observed `paid_at` and no movements. Completed cases have no error code or diagnostic.
 
-The two `query_refund/after_create_*` scenarios supply the follow-up queries for `unknown_dispatch_queries`. Trade declares no attributes, so its create operations have no maximum attribute value to probe.
+`query_refund/after_unknown_create` supplies the in-sequence follow-up query for `unknown_dispatch_queries`. After the create response is lost, the query uses the same order and refund ID and observes a succeeded refund of 25 CNY fen. Trade declares no attributes, so its create operations have no maximum attribute value to probe.
 
-A later sidecar revision will declare `events.per_order: 1` for this package’s single payment event per order. The `verify/conformance.json` sidecar will declare credential authority and the two query routes once conformance supports path templates, because both query paths embed the order or refund number.
+Both sidecars declare `mchid` as the payee of the query response, and trade also of the decrypted notification resource. The trade sidecar declares `events.per_order: 1`, because this package has a single payment event per order, and the payment statuses each message class can express: queries report pending, paid, closed or unknown, and notifications paid or unknown. The verify sidecar declares the two GET query routes with the `{order_wire_id}` and `{refund_wire_id}` path templates, the query statuses and the authority of each verification credential. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
 
 ### Additional protocol cases
 

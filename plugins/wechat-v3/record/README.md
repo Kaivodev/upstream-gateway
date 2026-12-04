@@ -1,6 +1,6 @@
 # Recording WeChat Pay v3 Native
 
-Trade records 31 scenarios, including five URL-routed payment notifications. Verify uses a separate read-only signer for its 13 payment and refund queries.
+Trade records 61 fixtures across 32 scenarios and 29 setup operations, including five URL-routed payment notifications. Verify uses a separate read-only signer for its 13 payment and refund queries.
 
 ## Start the simulator
 
@@ -93,6 +93,7 @@ The switches below replace the full per-order scenario at `/__test/scenarios/wec
 |  | closed_with_paid_at | `completed`, one unknown payment event, observed `paid_at`, no movements | Set `content_callback_closed_with_paid_time=true, callback_disabled=false`, pay and verify the delivery |
 | Query refund (trade) | after_create_timeout | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-3` |
 |  | after_create_signature_error | `completed`, succeeded, 25 CNY fen | Replace the order override with `{}`, then query `fake-refund-4-4` |
+|  | after_unknown_create | Create `unknown` / `transport_response`, query `completed`, succeeded, 25 CNY fen | Pay the order, create `fake-refund-5-6` with `refund_result=success, api_fault=disconnect`, replace the override with `{}` and query the same refund |
 
 Completed cases have no error code or diagnostic. Trade declares no attributes to probe.
 

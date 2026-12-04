@@ -1,0 +1,67 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "wechatpay-timestamp": [
+        "1933158600"
+      ],
+      "wechatpay-nonce": [
+        "ZV6PPYOIPDJSLCWVVQY2WKJHTX"
+      ],
+      "wechatpay-serial": [
+        "{{identity:upstream_serial_no}}"
+      ],
+      "wechatpay-signature-type": [
+        "WECHATPAY2-SHA256-RSA2048"
+      ],
+      "wechatpay-signature": [
+        "{{slot:0}}"
+      ],
+      "request-id": [
+        "CKVPVH3M6LEWK36DH7DCOOB6MO"
+      ],
+      "cache-control": [
+        "no-store"
+      ],
+      "x-content-type-options": [
+        "nosniff"
+      ],
+      "content-type": [
+        "application/json"
+      ]
+    },
+    "body": "eyJjb2RlX3VybCI6Imh0dHA6Ly8xMjcuMC4wLjE6MTk0NzEvY2FzaGllci83MjE4N2Q4M2M3Zjg3YWE4ODZlNjYzY2IwOTI5MzllNCJ9"
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "wechatpay-signature"
+      },
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "wechatpay_public_keys",
+      "key_id": "PUB_KEY_ID_01107301000000000000000000000001",
+      "parts_from": [
+        {
+          "header": "wechatpay-timestamp"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "header": "wechatpay-nonce"
+        },
+        {
+          "literal": "Cg=="
+        },
+        {
+          "body": true
+        },
+        {
+          "literal": "Cg=="
+        }
+      ]
+    }
+  ]
+}
