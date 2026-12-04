@@ -43,6 +43,10 @@
     "create_refund_timeout_precreate": "shapes/create_refund_timeout_precreate.json",
     "query_payment_amount_mismatch": "shapes/query_payment_amount_mismatch.json",
     "query_payment_amount_mismatch_precreate": "shapes/query_payment_amount_mismatch_precreate.json",
+    "query_payment_closed_with_paid_at": "shapes/query_payment_closed_with_paid_at.json",
+    "query_payment_closed_with_paid_at_precreate": "shapes/query_payment_closed_with_paid_at_precreate.json",
+    "query_payment_missing_order_id": "shapes/query_payment_missing_order_id.json",
+    "query_payment_missing_order_id_precreate": "shapes/query_payment_missing_order_id_precreate.json",
     "query_payment_rejected": "shapes/query_payment_rejected.json",
     "query_payment_rejected_precreate": "shapes/query_payment_rejected_precreate.json",
     "query_payment_signature_error": "shapes/query_payment_signature_error.json",
@@ -50,6 +54,10 @@
     "query_payment_success": "shapes/query_payment_success.json",
     "query_payment_success_precreate": "shapes/query_payment_success_precreate.json",
     "query_payment_timeout_precreate": "shapes/query_payment_timeout_precreate.json",
+    "query_payment_wrong_payee": "shapes/query_payment_wrong_payee.json",
+    "query_payment_wrong_payee_precreate": "shapes/query_payment_wrong_payee_precreate.json",
+    "query_refund_after_create_signature_error": "shapes/query_refund_after_create_signature_error.json",
+    "query_refund_after_create_timeout": "shapes/query_refund_after_create_timeout.json",
     "query_refund_amount_mismatch": "shapes/query_refund_amount_mismatch.json",
     "query_refund_amount_mismatch_precreate": "shapes/query_refund_amount_mismatch_precreate.json",
     "query_refund_amount_mismatch_refund": "shapes/query_refund_amount_mismatch_refund.json",
@@ -67,10 +75,18 @@
     "route_callback_malformed_precreate": "shapes/route_callback_malformed_precreate.json",
     "route_callback_success_notice": "shapes/route_callback_success_notice.json",
     "route_callback_success_precreate": "shapes/route_callback_success_precreate.json",
+    "verify_callback_closed_with_paid_at_notice": "shapes/verify_callback_closed_with_paid_at_notice.json",
+    "verify_callback_closed_with_paid_at_precreate": "shapes/verify_callback_closed_with_paid_at_precreate.json",
+    "verify_callback_refund_notification_payment_notice": "shapes/verify_callback_refund_notification_payment_notice.json",
+    "verify_callback_refund_notification_precreate": "shapes/verify_callback_refund_notification_precreate.json",
+    "verify_callback_refund_notification_refund": "shapes/verify_callback_refund_notification_refund.json",
+    "verify_callback_refund_notification_refund_notice": "shapes/verify_callback_refund_notification_refund_notice.json",
     "verify_callback_signature_error_notice": "shapes/verify_callback_signature_error_notice.json",
     "verify_callback_signature_error_precreate": "shapes/verify_callback_signature_error_precreate.json",
     "verify_callback_success_notice": "shapes/verify_callback_success_notice.json",
-    "verify_callback_success_precreate": "shapes/verify_callback_success_precreate.json"
+    "verify_callback_success_precreate": "shapes/verify_callback_success_precreate.json",
+    "verify_callback_wrong_payee_notice": "shapes/verify_callback_wrong_payee_notice.json",
+    "verify_callback_wrong_payee_precreate": "shapes/verify_callback_wrong_payee_precreate.json"
   },
   "scenarios": [
     {
@@ -119,7 +135,12 @@
             },
             "method": "alipay",
             "intent": "sale",
-            "attributes": []
+            "attributes": [
+              {
+                "name": "order.return_url",
+                "value": "https://x/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            ]
           },
           "expect": {
             "category": "completed",
@@ -139,7 +160,7 @@
                 "facts": [],
                 "instruction": {
                   "kind": "redirect",
-                  "value": "https://openapi.alipay.com/gateway.do?app_id={{identity:app_id}}&biz_content=%7B%22out_trade_no%22%3A%22face0000000040008000000000000000%22%2C%22total_amount%22%3A%223.00%22%2C%22subject%22%3A%22Synthetic+test+item%22%2C%22product_code%22%3A%22FAST_INSTANT_TRADE_PAY%22%7D&charset=utf-8&method=alipay.trade.page.pay&sign=TEST_SIGNATURE_REGENERATED_AT_REPLAY_1_PCT&sign_type=RSA2&timestamp=2030-01-02+11%3A04%3A05&version=1.0",
+                  "value": "https://openapi.alipay.com/gateway.do?app_id={{identity:app_id}}&biz_content=%7B%22out_trade_no%22%3A%22face0000000040008000000000000000%22%2C%22total_amount%22%3A%223.00%22%2C%22subject%22%3A%22Synthetic+test+item%22%2C%22product_code%22%3A%22FAST_INSTANT_TRADE_PAY%22%7D&charset=utf-8&method=alipay.trade.page.pay&return_url=https%3A%2F%2Fx%2Fxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&sign=TEST_SIGNATURE_REGENERATED_AT_REPLAY_1_PCT&sign_type=RSA2&timestamp=2030-01-02+11%3A04%3A05&version=1.0",
                   "fields": []
                 }
               }
@@ -2197,6 +2218,815 @@
             "responses": 0,
             "code": "callback_invalid",
             "diagnostic": "signature_error"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/wrong_payee",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001a",
+            "json": {"callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001a",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "alipay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "query_payment_wrong_payee_precreate",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001a",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/4e1a111420e664e4c0fc5d2ccba0a203",
+                  "fields": []
+                },
+                "expires_at": "2030-01-02T05:04:05Z"
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/alipay_trade_precreate_response/qr_code"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001a",
+            "json": {"callback_disabled": true, "identity_mismatch": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "face0000-0000-4000-8000-00000000001a",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2030-01-02T03:04:05Z",
+            "pay_before": "2030-01-02T05:04:05Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_wrong_payee",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "identity_mismatch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/closed_with_paid_at",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001b",
+            "json": {"callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001b",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "alipay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "query_payment_closed_with_paid_at_precreate",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001b",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/d753d8ed5daa550f238a6107a3422b4b",
+                  "fields": []
+                },
+                "expires_at": "2030-01-02T05:04:05Z"
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/alipay_trade_precreate_response/qr_code"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001b",
+            "json": {"callback_disabled": true, "content_closed_with_paid_time": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "face0000-0000-4000-8000-00000000001b",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2030-01-02T03:04:05Z",
+            "pay_before": "2030-01-02T05:04:05Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_closed_with_paid_at",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001b",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "unknown",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "upstream_id": "2030010275894672438454839152",
+                "paid_at": "2030-01-02T03:04:05Z"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/wrong_payee",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001c",
+            "json": {"callback_disabled": false, "identity_mismatch": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001c",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "alipay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "verify_callback_wrong_payee_precreate",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001c",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/2d023c62a8215551d0aa8c35aef6078a",
+                  "fields": []
+                },
+                "expires_at": "2030-01-02T05:04:05Z"
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/alipay_trade_precreate_response/qr_code"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "verify_callback_wrong_payee_notice",
+            "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "face0000-0000-4000-8000-00000000001c",
+                  "wire_id": "face000000004000800000000000001c",
+                  "reference": "2030010212658470954006897298"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001c",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            }
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 0,
+            "responses": 0,
+            "code": "callback_invalid",
+            "diagnostic": "identity_mismatch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/refund_notification",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001d",
+            "json": {"callback_disabled": false, "refund_result": "success"}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001d",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "alipay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "verify_callback_refund_notification_precreate",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001d",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/00aa1da2ba2f4e8efc429288def5a3c1",
+                  "fields": []
+                },
+                "expires_at": "2030-01-02T05:04:05Z"
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/alipay_trade_precreate_response/qr_code"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "verify_callback_refund_notification_payment_notice",
+            "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "face0000-0000-4000-8000-00000000001d",
+                  "wire_id": "face000000004000800000000000001d",
+                  "reference": "2030010226096630510799943456"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001d",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "events": [
+                {
+                  "event_id": "R6AREVJ27W3QUC4NWHZITI2LFF",
+                  "occurred_at": "2030-01-02T03:04:05Z",
+                  "body": {
+                    "payment": {
+                      "order_id": "face0000-0000-4000-8000-00000000001d",
+                      "references": [],
+                      "money": {"amount": "300", "currency": "CNY"},
+                      "status": "paid",
+                      "binding": "order-id",
+                      "movements": [],
+                      "facts": [],
+                      "upstream_id": "2030010226096630510799943456",
+                      "paid_at": "2030-01-02T03:04:05Z"
+                    }
+                  }
+                }
+              ],
+              "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+            }
+          }
+        },
+        {
+          "run": "create_refund",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001d",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "fade0000-0000-4000-8000-00000000001d",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "75", "currency": "CNY"},
+            "attributes": []
+          },
+          "response_shape": "verify_callback_refund_notification_refund",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "face0000-0000-4000-8000-00000000001d",
+                "refund_id": "fade0000-0000-4000-8000-00000000001d",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "75", "currency": "CNY"},
+                "status": "succeeded",
+                "binding": "none",
+                "facts": [],
+                "succeeded_at": "2030-01-02T03:04:05Z"
+              }
+            }
+          }
+        },
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "verify_callback_refund_notification_refund_notice",
+            "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "face0000-0000-4000-8000-00000000001d",
+                  "wire_id": "face000000004000800000000000001d",
+                  "reference": "2030010226096630510799943456"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001d",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "events": [
+                {
+                  "event_id": "LPPAWJWJYSQWC63PMU47ZIWDAD",
+                  "occurred_at": "2030-01-02T03:04:05Z",
+                  "body": {
+                    "payment": {
+                      "order_id": "face0000-0000-4000-8000-00000000001d",
+                      "references": [],
+                      "money": {"amount": "300", "currency": "CNY"},
+                      "status": "unknown",
+                      "binding": "order-id",
+                      "movements": [
+                        {
+                          "kind": "charge",
+                          "money": {"amount": "300", "currency": "CNY"},
+                          "final": true
+                        },
+                        {
+                          "kind": "refund",
+                          "money": {"amount": "75", "currency": "CNY"},
+                          "final": true
+                        }
+                      ],
+                      "facts": [],
+                      "upstream_id": "2030010226096630510799943456",
+                      "paid_at": "2030-01-02T03:04:05Z"
+                    }
+                  }
+                }
+              ],
+              "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/after_create_timeout",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000000f",
+            "json": {"callback_disabled": true}
+          }
+        },
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000000f",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "fade0000-0000-4000-8000-00000000000f",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "75", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_after_create_timeout",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "face0000-0000-4000-8000-00000000000f",
+                "refund_id": "fade0000-0000-4000-8000-00000000000f",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "75", "currency": "CNY"},
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_refund/after_create_signature_error",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face0000000040008000000000000010",
+            "json": {"callback_disabled": true}
+          }
+        },
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-000000000010",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "refund_id": "fade0000-0000-4000-8000-000000000010",
+            "total": {"amount": "300", "currency": "CNY"},
+            "money": {"amount": "75", "currency": "CNY"}
+          },
+          "response_shape": "query_refund_after_create_signature_error",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "refund": {
+                "order_id": "face0000-0000-4000-8000-000000000010",
+                "refund_id": "fade0000-0000-4000-8000-000000000010",
+                "total": {"amount": "300", "currency": "CNY"},
+                "money": {"amount": "75", "currency": "CNY"},
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/missing_order_id",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001e",
+            "json": {"callback_disabled": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001e",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "alipay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "query_payment_missing_order_id_precreate",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001e",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/c8bae0a9788e86ffea0a5a6c13b71e1c",
+                  "fields": []
+                },
+                "expires_at": "2030-01-02T05:04:05Z"
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/alipay_trade_precreate_response/qr_code"}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001e",
+            "json": {"callback_disabled": true, "content_query_missing_order_id": true}
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "face0000-0000-4000-8000-00000000001e",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2030-01-02T03:04:05Z",
+            "pay_before": "2030-01-02T05:04:05Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_missing_order_id",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "malformed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "verify_callback/closed_with_paid_at",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {"control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}},
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/alipay-demo/face000000004000800000000000001f",
+            "json": {"callback_disabled": false, "content_callback_closed_with_paid_time": true}
+          }
+        },
+        {
+          "run": "create_payment",
+          "input": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001f",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            },
+            "method": "alipay",
+            "intent": "sale",
+            "callback_url": "{{callback}}/callback",
+            "attributes": []
+          },
+          "response_shape": "verify_callback_closed_with_paid_at_precreate",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001f",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "pending",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "instruction": {
+                  "kind": "qr",
+                  "value": "http://127.0.0.1:19471/cashier/d0128c88d603c9a37deb3c09984b898c",
+                  "fields": []
+                },
+                "expires_at": "2030-01-02T05:04:05Z"
+              }
+            }
+          }
+        },
+        {"cashier": {"method": "POST", "pointer": "/alipay_trade_precreate_response/qr_code"}},
+        {
+          "wait_callback": {
+            "path": "/callback",
+            "shape": "verify_callback_closed_with_paid_at_notice",
+            "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+          }
+        },
+        {
+          "route": true,
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "subjects": [
+                {
+                  "kind": "order",
+                  "order_id": "face0000-0000-4000-8000-00000000001f",
+                  "wire_id": "face000000004000800000000000001f",
+                  "reference": "2030010217516832209852783158"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "verify": {
+            "order": {
+              "order_id": "face0000-0000-4000-8000-00000000001f",
+              "money": {"amount": "300", "currency": "CNY"},
+              "created_at": "2030-01-02T03:04:05Z",
+              "pay_before": "2030-01-02T05:04:05Z",
+              "references": [],
+              "facts": []
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 0,
+            "responses": 0,
+            "result": {
+              "events": [
+                {
+                  "event_id": "HHQ4D4DMQM5OR43BETOP2W2LXC",
+                  "occurred_at": "2030-01-02T03:04:05Z",
+                  "body": {
+                    "payment": {
+                      "order_id": "face0000-0000-4000-8000-00000000001f",
+                      "references": [],
+                      "money": {"amount": "300", "currency": "CNY"},
+                      "status": "unknown",
+                      "binding": "order-id",
+                      "movements": [],
+                      "facts": [],
+                      "upstream_id": "2030010217516832209852783158",
+                      "paid_at": "2030-01-02T03:04:05Z"
+                    }
+                  }
+                }
+              ],
+              "ack": {"status": 200, "body": "success", "content_type": "text/plain"}
+            }
           }
         }
       ]

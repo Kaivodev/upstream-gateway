@@ -1,0 +1,49 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/gateway.do",
+      "action": {
+        "selector": {
+          "kind": "form",
+          "name": "method",
+          "occurrence": 0
+        },
+        "value": "alipay.trade.query"
+      },
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/gateway.do",
+      "action": {
+        "selector": {
+          "kind": "form",
+          "name": "method",
+          "occurrence": 0
+        },
+        "value": "alipay.trade.fastpay.refund.query"
+      },
+      "credential": "query_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "alipay_public_keys",
+      "scope": "read_only",
+      "evidence": "Approved Alipay public keys only verify response signatures. They authorize no request."
+    },
+    {
+      "credential": "query_private_key",
+      "scope": "unknown",
+      "evidence": "Signs as the separately provisioned query application named by query_app_id. The simulator grants that application only the two query methods. Read-only provisioning on Alipay itself is unconfirmed (README, Known gaps)."
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "wire": {
+    "status": 200,
+    "headers": {
+      "cache-control": ["no-store"],
+      "content-type": ["application/json;charset=utf-8"],
+      "x-content-type-options": ["nosniff"]
+    },
+    "body": "eyJhbGlwYXlfdHJhZGVfcXVlcnlfcmVzcG9uc2UiOnsiYXBwX2lkIjoie3tpZGVudGl0eTphcHBfaWR9fSIsImJ1eWVyX2xvZ29uX2lkIjoiYnV5ZXJAZXhhbXBsZS50ZXN0IiwiYnV5ZXJfdXNlcl9pZCI6IjcwMDAwMSIsImNvZGUiOiIxMDAwMCIsIm1zZyI6IlN1Y2Nlc3MiLCJvdXRfdHJhZGVfbm8iOiJmYWNlMDAwMDAwMDA0MDAwODAwMDAwMDAwMDAwMDAxYiIsInNlbGxlcl9pZCI6Int7aWRlbnRpdHk6c2VsbGVyX2lkfX0iLCJzZW5kX3BheV9kYXRlIjoiMjAzMC0wMS0wMiAxMTowNDowNSIsInRvdGFsX2Ftb3VudCI6IjMuMDAiLCJ0cmFkZV9ubyI6IjIwMzAwMTAyNzU4OTQ2NzI0Mzg0NTQ4MzkxNTIiLCJ0cmFkZV9zdGF0dXMiOiJUUkFERV9DTE9TRUQifSwic2lnbiI6Int7c2xvdDowOmpzb259fSJ9"
+  },
+  "slots": [
+    {
+      "at": {"json": "/sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "alipay_public_keys",
+      "key_id": "primary",
+      "parts_from": [{"json": "/alipay_trade_query_response"}]
+    }
+  ],
+  "buyer_fields": [
+    {"at": {"json": "/alipay_trade_query_response/buyer_user_id"}, "generator": "digits"},
+    {"at": {"json": "/alipay_trade_query_response/buyer_logon_id"}, "generator": "email"}
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/gateway.do",
+      "action": {
+        "selector": {
+          "kind": "form",
+          "name": "method",
+          "occurrence": 0
+        },
+        "value": "alipay.trade.query"
+      },
+      "credential": "app_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/gateway.do",
+      "action": {
+        "selector": {
+          "kind": "form",
+          "name": "method",
+          "occurrence": 0
+        },
+        "value": "alipay.trade.fastpay.refund.query"
+      },
+      "credential": "app_private_key",
+      "use": "signing",
+      "authority": "read_only"
+    }
+  ]
+}

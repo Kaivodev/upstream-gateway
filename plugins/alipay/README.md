@@ -117,11 +117,13 @@ The evidence labels follow the simulator README's Alipay comparison table. The m
 
 ## Required scenarios
 
-The recorded set covers all 22 required trade scenarios, four additional precreate cases and ten verification scenarios. Both roles query the same simulator orders and refunds. Apply each switch using `PUT /__test/scenarios/alipay-demo/<wire-order-id>`. “Pay” means POST the QR cashier URL. The recording guide includes the simulator configuration and commands. [Recording guide](record/README.md)
+The recipes record 34 trade scenarios and 13 verification scenarios. Trade includes all 22 required cases, four additional precreate cases and eight conformance scenarios. Both roles query the same simulator orders and refunds. Apply each switch using `PUT /__test/scenarios/alipay-demo/<wire-order-id>`. “Pay” means POST the QR cashier URL. The recording guide includes the simulator configuration and commands. [Recording guide](record/README.md)
 
-| Role | Scenario | Recorded category and code | Simulator switch or action |
+The table gives the dispatch category and includes the code and diagnostic when present.
+
+| Role | Scenario | Recorded category, code and diagnostic | Simulator switch or action |
 | --- | --- | --- | --- |
-| Trade | `create_payment/success` | completed, pending redirect | Use scenario config `create_mode=page_pay`. The signed browser redirect completes with zero exchanges. |
+| Trade | `create_payment/success` | completed, pending redirect | Use `create_mode=page_pay`. Set `order.return_url` to `https://x/` followed by 2,038 lowercase `x` bytes (2,048 bytes total). The signed redirect completes with zero exchanges. |
 | Trade | `create_payment/precreate_success` | completed, pending QR | Normal precreate with `callback_disabled=true`. |
 | Trade | `create_payment/precreate_rejected` | rejected / `acq_access_forbidden` | `create_fault=reject`. |
 | Trade | `create_payment/precreate_timeout` | unknown / `transport_response` | `create_fault=disconnect`. |
@@ -147,6 +149,24 @@ The recorded set covers all 22 required trade scenarios, four additional precrea
 | Trade | `route_callback/malformed` | not_sent / `plugin_error` (`malformed`) | Enable delivery and set `content_missing_order_id=true` before payment. The signed form omits `out_trade_no`. |
 | Trade | `verify_callback/success` | completed, one payment event and success acknowledgement | Enable delivery, pay, route the form and verify against the same order. |
 | Trade | `verify_callback/signature_error` | rejected / `callback_invalid` (`signature_error`) | Enable delivery with `callback_invalid_signature=true` before payment. Route normally, then verify. |
+| Both | `query_payment/wrong_payee` | unknown / `upstream_unknown` (`identity_mismatch`) | Set `identity_mismatch=true` after payment. The signed query increments the last digit of both `app_id` and `seller_id`. |
+| Both | `query_payment/closed_with_paid_at` | completed, payment status `unknown`, binding `order-id` | Set `content_closed_with_paid_time=true` after payment. The signed query returns `TRADE_CLOSED` with `send_pay_date` and omits `buyer_pay_amount` and `receipt_amount`. The result retains `paid_at` and has no movements. |
+| Trade | `verify_callback/wrong_payee` | rejected / `callback_invalid` (`identity_mismatch`) | Set `callback_disabled=false` and `identity_mismatch=true` before payment. Wait for the signed form, route it by content, then verify against the same order. |
+| Trade | `verify_callback/refund_notification` | completed, payment status `unknown`, final charge 300 and refund 75 CNY fen | Set `callback_disabled=false` and `refund_result=success`. Precreate, pay, then wait for, route and verify the payment form. Refund 75 of 300 fen, then wait for, route and verify the refund form on the original path. |
+| Trade | `query_refund/after_create_timeout` | completed, refund status `succeeded`, binding `refund-id` | Replace the `create_refund/timeout` order override with `{"callback_disabled":true}` to clear `api_fault=disconnect`. Query its original 75-fen refund ID. |
+| Trade | `query_refund/after_create_signature_error` | completed, refund status `succeeded`, binding `refund-id` | Replace the `create_refund/signature_error` order override with `{"callback_disabled":true}` to clear `response_invalid_signature=true`. Query its original 75-fen refund ID. |
+| Both | `query_payment/missing_order_id` | unknown / `upstream_unknown` (`malformed`) | Pay, then set `content_query_missing_order_id=true`. Both roles query the same order. The signed response omits `out_trade_no` and retains `trade_no`. |
+| Trade | `verify_callback/closed_with_paid_at` | completed, one payment event with status `unknown`, binding `order-id`, observed `paid_at` and no movements | Set `callback_disabled=false` and `content_callback_closed_with_paid_time=true` before payment. The signed `TRADE_CLOSED` form keeps `out_trade_no` and `gmt_payment` and omits refund fields. Wait for it, route by content and verify against the same order. |
+
+### Conformance evidence
+
+Both roles returned `unknown` for signed queries with the wrong payee (`identity_mismatch`) or a missing order ID (`malformed`). Trade rejected the signed wrong-payee callback with `identity_mismatch`. Both the closed query and the closed payment notification completed with payment status `unknown`, the observed `paid_at` and no movements. For `verify_callback/missing_order_id`, content routing refuses the form in `route_callback/malformed`, so conformance treats verification as not applicable.
+
+Trade recorded two distinct verified payment events for one partially refunded order. The two `query_refund/after_create_*` scenarios supply the follow-up queries for `unknown_dispatch_queries` and confirm that both original refunds succeeded.
+
+Offline page pay records the full 2,048-byte `order.return_url`, so the attribute probe reproduces the signed redirect at the declared maximum.
+
+The trade sidecar identifies both read-only query actions on `POST /gateway.do` by their form method. The verify sidecar declares the same two routes and the authority of each verification credential. [Trade declarations](trade/conformance.json) · [Verify declarations](verify/conformance.json)
 
 ### Additional protocol coverage
 

@@ -1,0 +1,38 @@
+{
+  "wire": {
+    "method": "POST",
+    "path_suffix": "",
+    "raw_query": "",
+    "body": "YXBwX2lkPXt7aWRlbnRpdHk6YXBwX2lkfX0mYnV5ZXJfaWQ9NzAwMDAxJmJ1eWVyX2xvZ29uX2lkPWJ1eWVyJTQwZXhhbXBsZS50ZXN0JmJ1eWVyX3BheV9hbW91bnQ9My4wMCZjaGFyc2V0PXV0Zi04JmdtdF9jcmVhdGU9MjAzMC0wMS0wMisxMSUzQTA0JTNBMDUmZ210X3BheW1lbnQ9MjAzMC0wMS0wMisxMSUzQTA0JTNBMDUmZ210X3JlZnVuZD0yMDMwLTAxLTAyKzExJTNBMDQlM0EwNSZub3RpZnlfaWQ9TFBQQVdKV0pZU1FXQzYzUE1VNDdaSVdEQUQmbm90aWZ5X3RpbWU9MjAzMC0wMS0wMisxMSUzQTA0JTNBMDUmbm90aWZ5X3R5cGU9dHJhZGVfc3RhdHVzX3N5bmMmb3V0X2Jpel9ubz1mYWRlMDAwMDAwMDA0MDAwODAwMDAwMDAwMDAwMDAxZCZvdXRfdHJhZGVfbm89ZmFjZTAwMDAwMDAwNDAwMDgwMDAwMDAwMDAwMDAwMWQmcmVjZWlwdF9hbW91bnQ9My4wMCZyZWZ1bmRfZmVlPTAuNzUmc2VsbGVyX2lkPXt7aWRlbnRpdHk6c2VsbGVyX2lkfX0mc2lnbj17e3Nsb3Q6MDpxdWVyeX19JnNpZ25fdHlwZT1SU0EyJnN1YmplY3Q9U3ludGhldGljK3Rlc3QraXRlbSZ0b3RhbF9hbW91bnQ9My4wMCZ0cmFkZV9ubz0yMDMwMDEwMjI2MDk2NjMwNTEwNzk5OTQzNDU2JnRyYWRlX3N0YXR1cz1UUkFERV9TVUNDRVNTJnZlcnNpb249MS4w",
+    "headers": {
+      "accept-encoding": ["gzip"],
+      "content-type": ["application/x-www-form-urlencoded; charset=utf-8"],
+      "user-agent": ["Go-http-client/1.1"]
+    }
+  },
+  "slots": [
+    {
+      "at": {"form": "sign"},
+      "op": "rsa-sign",
+      "algorithm": "rsa-pkcs1-sha256",
+      "encoding": "base64",
+      "credential": "alipay_public_keys",
+      "key_id": "primary",
+      "parts_from": [
+        {
+          "fields": {
+            "source": "body",
+            "exclude": ["sign", "sign_type"],
+            "separator": "&",
+            "sort": true,
+            "omit_empty": true
+          }
+        }
+      ]
+    }
+  ],
+  "buyer_fields": [
+    {"at": {"form": "buyer_id"}, "generator": "digits"},
+    {"at": {"form": "buyer_logon_id"}, "generator": "email"}
+  ]
+}

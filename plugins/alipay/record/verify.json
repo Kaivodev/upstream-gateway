@@ -21,9 +21,12 @@
   },
   "shapes": {
     "query_payment_amount_mismatch": "shapes/query_payment_amount_mismatch.json",
+    "query_payment_closed_with_paid_at": "shapes/query_payment_closed_with_paid_at.json",
+    "query_payment_missing_order_id": "shapes/query_payment_missing_order_id.json",
     "query_payment_rejected": "shapes/query_payment_rejected.json",
     "query_payment_signature_error": "shapes/query_payment_signature_error.json",
     "query_payment_success": "shapes/query_payment_success.json",
+    "query_payment_wrong_payee": "shapes/query_payment_wrong_payee.json",
     "query_refund_amount_mismatch": "shapes/query_refund_amount_mismatch.json",
     "query_refund_rejected": "shapes/query_refund_rejected.json",
     "query_refund_signature_error": "shapes/query_refund_signature_error.json",
@@ -364,6 +367,101 @@
           },
           "response_shape": "query_refund_amount_mismatch",
           "expect": {"category": "unknown", "requests": 1, "responses": 1, "code": "amount_mismatch"}
+        }
+      ]
+    },
+    {
+      "name": "query_payment/wrong_payee",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "face0000-0000-4000-8000-00000000001a",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2030-01-02T03:04:05Z",
+            "pay_before": "2030-01-02T05:04:05Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_wrong_payee",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "identity_mismatch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/closed_with_paid_at",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "face0000-0000-4000-8000-00000000001b",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2030-01-02T03:04:05Z",
+            "pay_before": "2030-01-02T05:04:05Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_closed_with_paid_at",
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "face0000-0000-4000-8000-00000000001b",
+                "references": [],
+                "money": {"amount": "300", "currency": "CNY"},
+                "status": "unknown",
+                "binding": "order-id",
+                "movements": [],
+                "facts": [],
+                "upstream_id": "2030010275894672438454839152",
+                "paid_at": "2030-01-02T03:04:05Z"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/missing_order_id",
+      "clock": "2030-01-02T03:04:05Z",
+      "actions": [
+        {
+          "control": {"method": "PUT", "path": "/__test/clock", "json": {"now": "2030-01-02T03:04:05Z"}}
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "face0000-0000-4000-8000-00000000001e",
+            "money": {"amount": "300", "currency": "CNY"},
+            "created_at": "2030-01-02T03:04:05Z",
+            "pay_before": "2030-01-02T05:04:05Z",
+            "references": [],
+            "facts": []
+          },
+          "response_shape": "query_payment_missing_order_id",
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "malformed"
+          }
         }
       ]
     }

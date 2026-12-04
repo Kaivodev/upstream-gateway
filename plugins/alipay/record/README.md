@@ -14,7 +14,7 @@ Trade signs with the simulator's generated platform application key and verify s
 
 ## Start a local simulator
 
-Use upstream-sim with record-mode support. Supply a fresh test-only control token of at least 16 bytes in the caller's `UPSTREAM_SIM_CONTROL_TOKEN` environment variable. Start the simulator from its own checkout with the following public account configuration. The recorder and simulator processes must inherit the same token. The simulator generates the RSA keys in memory on startup.
+Use upstream-sim main at `35594c8` or later for record mode and both identity-control switches, `content_query_missing_order_id` and `content_callback_closed_with_paid_time`. Supply a fresh test-only control token of at least 16 bytes in the caller's `UPSTREAM_SIM_CONTROL_TOKEN` environment variable. Start the simulator from its own checkout with the following public account configuration. The recorder and simulator processes must inherit the same token. The simulator generates the RSA keys in memory on startup.
 
 ```sh
 export UPSTREAM_SIM_ENV=test
@@ -50,11 +50,13 @@ Each recorder invocation publishes a new directory after its protected-value sca
 
 ## Scenarios and assertions
 
-Each switch below is the JSON body of `PUT /__test/scenarios/alipay-demo/<wire-order-id>`, or a field in that body. The UUIDs in `input` are distinct per trade scenario. The wire order and refund IDs remove the hyphens. Verify reuses the IDs from the corresponding trade lookup. Ordinary setups set `callback_disabled=true`. “Pay” means POST the URL from the last precreate response at `/alipay_trade_precreate_response/qr_code`. All amounts below are CNY fen.
+Each switch below is the JSON body of `PUT /__test/scenarios/alipay-demo/<wire-order-id>`, or a field in that body. Trade allocates distinct synthetic UUIDs for new orders and refunds. The recovery queries reuse the exact order and refund IDs of their earlier creates. Wire IDs omit the hyphens. Verify reuses trade's lookup IDs and queries all three signed payment controls with their trade overrides still in force. Ordinary setups set `callback_disabled=true`. “Pay” means POST the URL from the last precreate response at `/alipay_trade_precreate_response/qr_code`. All amounts below are CNY fen.
 
-| Role | Scenario | Recorded category and code | Simulator switch or action |
+The table gives the dispatch category and includes the code and diagnostic when present. Recipe v1 generates buyer-private attribute values. A conformance probe that changes the create request counts as a partial measurement.
+
+| Role | Scenario | Recorded category, code and diagnostic | Simulator switch or action |
 | --- | --- | --- | --- |
-| Trade | `create_payment/success` | completed, pending redirect | Use scenario config `create_mode=page_pay`. The signed browser redirect completes with zero exchanges. |
+| Trade | `create_payment/success` | completed, pending redirect | Use `create_mode=page_pay`. Set `order.return_url` to `https://x/` followed by 2,038 lowercase `x` bytes (2,048 bytes total). The signed redirect completes with zero exchanges. |
 | Trade | `create_payment/precreate_success` | completed, pending QR | Normal precreate with `callback_disabled=true`. |
 | Trade | `create_payment/precreate_rejected` | rejected / `acq_access_forbidden` | `create_fault=reject`. |
 | Trade | `create_payment/precreate_timeout` | unknown / `transport_response` | `create_fault=disconnect`. |
@@ -80,6 +82,14 @@ Each switch below is the JSON body of `PUT /__test/scenarios/alipay-demo/<wire-o
 | Trade | `route_callback/malformed` | not_sent / `plugin_error` (`malformed`) | Enable delivery and set `content_missing_order_id=true` before payment. The signed form omits `out_trade_no`. |
 | Trade | `verify_callback/success` | completed, one payment event and success acknowledgement | Enable delivery, pay, route the form and verify against the same order. |
 | Trade | `verify_callback/signature_error` | rejected / `callback_invalid` (`signature_error`) | Enable delivery with `callback_invalid_signature=true` before payment. Route normally, then verify. |
+| Both | `query_payment/wrong_payee` | unknown / `upstream_unknown` (`identity_mismatch`) | Set `identity_mismatch=true` after payment. The signed query increments the last digit of both `app_id` and `seller_id`. |
+| Both | `query_payment/closed_with_paid_at` | completed, payment status `unknown`, binding `order-id` | Set `content_closed_with_paid_time=true` after payment. The signed query returns `TRADE_CLOSED` with `send_pay_date` and omits `buyer_pay_amount` and `receipt_amount`. The result retains `paid_at` and has no movements. |
+| Trade | `verify_callback/wrong_payee` | rejected / `callback_invalid` (`identity_mismatch`) | Set `callback_disabled=false` and `identity_mismatch=true` before payment. Wait for the signed form, route it by content, then verify against the same order. |
+| Trade | `verify_callback/refund_notification` | completed, payment status `unknown`, final charge 300 and refund 75 CNY fen | Set `callback_disabled=false` and `refund_result=success`. Precreate, pay, then wait for, route and verify the payment form. Refund 75 of 300 fen, then wait for, route and verify the refund form on the original path. |
+| Trade | `query_refund/after_create_timeout` | completed, refund status `succeeded`, binding `refund-id` | Replace the `create_refund/timeout` order override with `{"callback_disabled":true}` to clear `api_fault=disconnect`. Query its original 75-fen refund ID. |
+| Trade | `query_refund/after_create_signature_error` | completed, refund status `succeeded`, binding `refund-id` | Replace the `create_refund/signature_error` order override with `{"callback_disabled":true}` to clear `response_invalid_signature=true`. Query its original 75-fen refund ID. |
+| Both | `query_payment/missing_order_id` | unknown / `upstream_unknown` (`malformed`) | Pay, then set `content_query_missing_order_id=true`. Both roles query the same order. The signed response omits `out_trade_no` and retains `trade_no`. |
+| Trade | `verify_callback/closed_with_paid_at` | completed, one payment event with status `unknown`, binding `order-id`, observed `paid_at` and no movements | Set `callback_disabled=false` and `content_callback_closed_with_paid_time=true` before payment. The signed `TRADE_CLOSED` form keeps `out_trade_no` and `gmt_payment` and omits refund fields. Wait for it, route by content and verify against the same order. |
 
 The callback listener registers `{{callback}}/callback` and acknowledges delivery with HTTP 200 and the plain text `success`. This gives the content-routed Alipay host the required empty `path_suffix`.
 
@@ -87,4 +97,4 @@ The callback listener registers `{{callback}}/callback` and acknowledges deliver
 
 The record-mode simulator omits the HTTP `Date` header. API shapes retain `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. The fixed clock, wire order ID and per-order sequence determine the cashier token, trade number and notification ID.
 
-The response slot covers the exact method-specific JSON object. The notification slot covers the decoded, sorted, nonempty form fields with `sign` and `sign_type` excluded. Negative-signature cases declare `defect=wrong-message`. Buyer fields use the recorder's synthetic digits and email generators. Refund setups set `callback_disabled=true` before payment and refund so no unconsumed delivery enters the callback cases.
+The response slot covers the exact method-specific JSON object. The notification slot covers the decoded, sorted, nonempty form fields with `sign` and `sign_type` excluded. Negative-signature cases declare `defect=wrong-message`. Buyer fields use the recorder's synthetic digits and email generators. Ordinary refund setups set `callback_disabled=true` before payment and refund. In `verify_callback/refund_notification`, delivery stays enabled. The payment and partial refund each supply one form on the original `/callback` path, and the recipe consumes and verifies both.
