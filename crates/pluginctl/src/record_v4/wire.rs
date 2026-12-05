@@ -367,6 +367,23 @@ mod tests {
     }
 
     #[test]
+    fn header_prefix_refuses_names_that_differ_only_by_case() -> Result<()> {
+        let mut message =
+            json!({"headers":{"Rb-Signature":["Scheme a"],"rb-signature":["Scheme b"]}});
+        let at: Location =
+            serde_json::from_value(json!({"header":"rb-signature","prefix":"Scheme "}))?;
+        let error = at
+            .read(&mut message)
+            .err()
+            .context("ambiguous header accepted")?;
+        ensure!(
+            format!("{error:#}").contains("ambiguous header"),
+            "{error:#}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn header_prefix_refuses_invalid_recipe_bytes() -> Result<()> {
         let select = |prefix: &str| {
             serde_json::from_value::<Location>(json!({"header":"rb-signature","prefix":prefix}))

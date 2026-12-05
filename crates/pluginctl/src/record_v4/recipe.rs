@@ -12,6 +12,9 @@ pub struct Recipe {
     pub documents: Vec<Vec<u8>>,
     #[serde(skip)]
     label_literals: BTreeSet<String>,
+    /// Public header-selector prefixes. Like label literals, none may reveal protected material.
+    #[serde(skip)]
+    prefix_literals: BTreeSet<String>,
     pub role: String,
     pub account: String,
     pub endpoints: BTreeMap<String, String>,
@@ -43,6 +46,7 @@ impl Recipe {
         }
         *diag = Diagnosis::global("scan");
         ensure!(self.label_literals.iter().all(|v| disjoint(v.as_bytes())));
+        ensure!(self.prefix_literals.iter().all(|v| disjoint(v.as_bytes())));
         Ok(())
     }
 
@@ -450,7 +454,9 @@ pub fn load(
             );
         }
     }
+    let prefixes = header_prefixes(&v);
     let mut r: Recipe = serde_json::from_value(v)?;
+    r.prefix_literals = prefixes;
     r.documents.push(bytes.to_vec());
     ensure!(
         r.version == 1
@@ -729,4 +735,25 @@ fn abbreviated_outcomes_require_public_reference_provenance() {
     let reference = |value: &str| json!({"payment":{"order_id":"public","references":[{"name":"ref","value":value}]}});
     assert!(classified_result(&reference("approved"), &order));
     assert!(!classified_result(&reference(canary), &order));
+}
+
+/// Every `prefix` of a header selector anywhere in the recipe document.
+fn header_prefixes(v: &Value) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut stack = vec![v];
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Object(o) => {
+                if o.get("header").is_some_and(Value::is_string)
+                    && let Some(prefix) = o.get("prefix").and_then(Value::as_str)
+                {
+                    out.insert(prefix.to_owned());
+                }
+                stack.extend(o.values());
+            }
+            Value::Array(a) => stack.extend(a),
+            _ => (),
+        }
+    }
+    out
 }

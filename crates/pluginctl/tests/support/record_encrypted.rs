@@ -591,6 +591,23 @@ fn header_prefix_callback_records_and_replays_with_fresh_keys() -> Result<()> {
         );
         ensure!(parent.read_dir()?.next().is_none());
     }
+    // A prefix is a public recipe literal: one that reveals protected material is refused
+    // before any capture, like config values and label literals.
+    let fragment = plugin_host::package::hex(&upstream.resource)[..24].to_owned();
+    let mut leaky = r.clone();
+    let shape = &mut leaky["scenarios"][1]["actions"][1]["wait_callback"]["shape"];
+    shape["wire"]["headers"]["rb-signature"] = json!([format!("{fragment}{{{{slot:2}}}}")]);
+    shape["slots"].as_array_mut().unwrap().last_mut().unwrap()["at"]["prefix"] =
+        json!(fragment.clone());
+    fs::write(repo.join(RECIPE), serde_json::to_vec(&leaky)?)?;
+    let o = run("prefix-match")?;
+    ensure!(!o.status.success() && o.stdout.is_empty() && clean(&o.stderr));
+    ensure!(
+        o.stderr == b"pluginctl: record: capture failed\n",
+        "leaky prefix: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    ensure!(parent.read_dir()?.next().is_none());
     Ok(())
 }
 
