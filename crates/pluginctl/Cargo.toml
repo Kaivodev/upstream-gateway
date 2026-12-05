@@ -26,4 +26,4 @@ subtle = "2"
 ring = "0.17"
 
 [dev-dependencies]
-wasmtime = { version = "=48.0.10", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "anyhow"] }
+wasmtime = { version = "=48.0.11", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "anyhow"] }
