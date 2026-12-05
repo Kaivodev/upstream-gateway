@@ -608,6 +608,21 @@ fn header_prefix_callback_records_and_replays_with_fresh_keys() -> Result<()> {
         String::from_utf8_lossy(&o.stderr)
     );
     ensure!(parent.read_dir()?.next().is_none());
+    // The same prefix in a named shape file is refused as well.
+    let shape = leaky["scenarios"][1]["actions"][1]["wait_callback"]["shape"].take();
+    let file = repo.join(RECIPE).parent().unwrap().join("leaky.json");
+    fs::write(&file, serde_json::to_vec(&shape)?)?;
+    leaky["scenarios"][1]["actions"][1]["wait_callback"]["shape"] = "leaky".into();
+    leaky["shapes"] = json!({"leaky":"leaky.json"});
+    fs::write(repo.join(RECIPE), serde_json::to_vec(&leaky)?)?;
+    let o = run("prefix-match")?;
+    ensure!(!o.status.success() && o.stdout.is_empty() && clean(&o.stderr));
+    ensure!(
+        o.stderr == b"pluginctl: record: capture failed\n",
+        "leaky prefix in a shape file: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    ensure!(parent.read_dir()?.next().is_none());
     Ok(())
 }
 

@@ -522,6 +522,8 @@ pub fn load(
         let bytes = shape_file(path)?;
         let shape = plugin_package::json::object(&bytes)?;
         ensure!(named(&shape));
+        // Shape files carry slot selectors too; their prefixes are recipe literals as well.
+        r.prefix_literals.extend(header_prefixes(&shape));
         schemas.insert(name.clone(), shape);
         r.documents.push(bytes);
     }
