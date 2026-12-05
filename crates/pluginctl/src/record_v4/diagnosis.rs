@@ -7,6 +7,7 @@ pub(super) enum Detail {
     #[default]
     None,
     Header(String),
+    HeaderPrefix(String),
     UndeclaredHeader(usize),
     BodyOffset(usize),
     Selector {
@@ -41,7 +42,12 @@ impl Display for ShapeSite {
 
 impl Display for Detail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("shape")
+        match self {
+            Self::HeaderPrefix(name) => {
+                write!(f, "header {name} does not start with the declared prefix")
+            }
+            _ => f.write_str("shape"),
+        }
     }
 }
 
@@ -130,7 +136,7 @@ impl Diagnosis {
         }
     }
     pub fn guard_header(&mut self, safe: impl FnOnce(&str) -> bool) {
-        if let Detail::Header(name) = &self.detail
+        if let Detail::Header(name) | Detail::HeaderPrefix(name) = &self.detail
             && !safe(name)
         {
             self.detail = Detail::None;
@@ -149,7 +155,7 @@ impl Display for Diagnosis {
         )?;
         match &self.detail {
             Detail::None => Ok(()),
-            Detail::Header(name) => write!(f, " header={name}"),
+            Detail::Header(name) | Detail::HeaderPrefix(name) => write!(f, " header={name}"),
             Detail::UndeclaredHeader(i) => write!(f, " undeclared-header={i}"),
             Detail::BodyOffset(i) => write!(f, " body-offset={i}"),
             Detail::Selector { site, slot, field } => {

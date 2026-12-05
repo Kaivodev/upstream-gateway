@@ -1077,6 +1077,34 @@ fn independent_signed_response_and_public_identity_gate() -> Result<()> {
 #[path = "support/record_rules.rs"]
 mod rules;
 
+#[test]
+fn header_prefix_in_an_outbound_request_survives_capture_and_replay() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup(repo)?;
+    signed_role(repo)?;
+    let guest = repo.join(ROLE).join("src/lib.rs");
+    let source = fs::read_to_string(&guest)?.replace(
+        "vec![String::from_utf8(g.compute().unwrap()).unwrap()]",
+        r#"vec![format!("hmac-sha256={}", String::from_utf8(g.compute().unwrap()).unwrap())]"#,
+    );
+    fs::write(guest, source)?;
+    build_trade(repo)?;
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let mut peer = Peer::start(parent.clone(), false)?;
+    let o = rules::record_command(repo, &peer).output()?;
+    peer.close()?;
+    ensure!(o.status.success(), "prefixed outbound capture");
+    let f: Value =
+        serde_json::from_slice(&fs::read(parent.join("set/query_payment_success.json"))?)?;
+    ensure!(
+        f["exchanges"][0]["request"]["headers"]["X-Auth"]
+            == json!(["hmac-sha256=TEST_SIGNATURE_REGENERATED_AT_REPLAY_1"])
+    );
+    Ok(())
+}
+
 #[path = "support/record_key_sets.rs"]
 mod key_sets;
 

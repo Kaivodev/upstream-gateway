@@ -99,8 +99,11 @@ impl std::fmt::Display for UnresolvedSlot {
     }
 }
 impl std::error::Error for UnresolvedSlot {}
-fn fixed(e: anyhow::Error, stage: &'static str) -> anyhow::Error {
+fn fixed(e: anyhow::Error, stage: &'static str, diag: &Diagnosis) -> anyhow::Error {
     if let Some(location) = e.downcast_ref::<RecipeLocation>() {
+        if matches!(diag.detail, Detail::HeaderPrefix(_)) {
+            return anyhow!("record: {location}: {}", diag.detail);
+        }
         return anyhow!("record: {location}");
     }
     if e.is::<UnresolvedSlot>() {
@@ -177,7 +180,7 @@ fn dispatch_inner(
     let (r, shapes, code) =
         declarations(family, role, &source, recipe, &recipes, diag).map_err(|e| {
             diag.observe(&e);
-            fixed(e, "invalid recipe")
+            fixed(e, "invalid recipe", diag)
         })?;
     *diag = Diagnosis::global("config");
     if options.check_recipe {

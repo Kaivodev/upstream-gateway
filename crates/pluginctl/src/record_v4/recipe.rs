@@ -378,7 +378,9 @@ fn check_shape(
     );
     for (name, values) in s["headers"].as_object().unwrap() {
         for v in values.as_array().unwrap() {
-            check_field(name, v.as_str(), dynamic, labels)?;
+            // validate() verified every header marker against its slot and exact declared prefix.
+            let text = v.as_str().map(|s| s.find("{{slot:").map_or(s, |i| &s[i..]));
+            check_field(name, text, dynamic, labels)?;
         }
     }
     inbound_bytes(

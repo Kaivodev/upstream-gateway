@@ -124,10 +124,17 @@ impl Upstream {
         } else {
             "normal"
         };
-        let ignored = if fault == "header" {
-            "X-Unclassified: extra-private\r\n"
+        let ignored = if case == "success" && fault.starts_with("prefix-") {
+            let prefix = match fault {
+                "prefix-missing" => "",
+                "prefix-case" => "HMAC-sha256=",
+                _ => "hmac-sha256=",
+            };
+            format!("Rb-Signature: {prefix}{}\r\n", self.header_mac(nonce))
+        } else if fault == "header" {
+            "X-Unclassified: extra-private\r\n".into()
         } else {
-            ""
+            String::new()
         };
         write!(
             conn,
@@ -138,6 +145,10 @@ impl Upstream {
         conn.read_to_string(&mut ack)?;
         ensure!(ack.starts_with("HTTP/1.1 200"));
         Ok(())
+    }
+    fn header_mac(&self, nonce: &str) -> String {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &self.resource);
+        plugin_host::package::hex(hmac::sign(&key, nonce.as_bytes()).as_ref())
     }
 }
 fn envelope(nonce: &str, cipher: &str) -> String {
@@ -212,6 +223,7 @@ fn setup_callback_role(repo: &Path) -> Result<()> {
         "callback.route-url@1",
         "callback.event-payment@1",
         "crypto.digest@1",
+        "crypto.hmac@1",
         "crypto.rsa-verify@1"
     ]);
     m["requires"]
@@ -226,7 +238,7 @@ fn setup_callback_role(repo: &Path) -> Result<()> {
     m["secret_placements"] = json!([]);
     m["offline_operations"] = json!(["create_payment"]);
     m["instructions"] = json!(["redirect"]);
-    m["callback"] = json!({"routing":"url","methods":["POST"],"allow_query":true,"headers":["x-key-id","x-buyer","x-condition"],"events":["payment"],
+    m["callback"] = json!({"routing":"url","methods":["POST"],"allow_query":true,"headers":["x-key-id","x-buyer","x-condition","rb-signature"],"events":["payment"],
         "body":{"content_types":["application/json","application/x-www-form-urlencoded"]},"acks":{"ok":{"status":200,"body":"ok","content_type":"text/plain"}}});
     fs::write(path, serde_json::to_vec(&m)?)?;
     build_trade(repo)
@@ -527,6 +539,58 @@ fn replay_published(repo: &Path, recorded_digests: &[u8]) -> Result<()> {
     ensure!(
         std::str::from_utf8(recorded_digests)?.contains(&plugin_host::package::digest(&report))
     );
+    Ok(())
+}
+
+#[test]
+fn header_prefix_callback_records_and_replays_with_fresh_keys() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path();
+    setup_callback_role(repo)?;
+    let upstream = Upstream::new()?;
+    let mut r = recipe();
+    let shape = &mut r["scenarios"][1]["actions"][1]["wait_callback"]["shape"];
+    shape["wire"]["headers"]["rb-signature"] = json!(["hmac-sha256={{slot:2}}"]);
+    shape["slots"].as_array_mut().unwrap().push(json!({
+        "at":{"header":"Rb-Signature","prefix":"hmac-sha256="},
+        "op":"hmac","algorithm":"sha256","encoding":"hex","key":{"secret":"resource","decode":"hex"},
+        "parts_from":[{"json_string":"/resource/nonce"}]
+    }));
+    fs::write(repo.join(RECIPE), serde_json::to_vec(&r)?)?;
+    let parent = repo.join("published");
+    fs::create_dir(&parent)?;
+    let run = |fault| record_callback(repo, &upstream, "http://127.0.0.1:1", fault);
+    let signature = upstream.header_mac("test-nonce-A");
+    let clean = |bytes: &[u8]| {
+        !bytes
+            .windows(signature.len())
+            .any(|v| v == signature.as_bytes())
+    };
+    let o = run("prefix-match")?;
+    ensure!(
+        o.status.success() && clean(&o.stdout) && o.stderr.is_empty(),
+        "prefixed callback capture"
+    );
+    for file in parent.join("set").read_dir()? {
+        ensure!(clean(&fs::read(file?.path())?));
+    }
+    let fixture: Value =
+        serde_json::from_slice(&fs::read(parent.join("set/verify_callback_success.json"))?)?;
+    ensure!(
+        fixture["input"]["raw"]["headers"]["rb-signature"] == json!(["hmac-sha256={{slot:2}}"])
+    );
+    replay_published(repo, &o.stdout)?;
+    ensure!(clean(&fs::read(repo.join("replay.json"))?));
+    for fault in ["prefix-missing", "prefix-case"] {
+        let o = run(fault)?;
+        ensure!(!o.status.success() && o.stdout.is_empty() && clean(&o.stderr));
+        let error = String::from_utf8(o.stderr)?.to_ascii_lowercase();
+        ensure!(
+            error.contains("rb-signature") && error.contains("prefix"),
+            "{fault} diagnostic"
+        );
+        ensure!(parent.read_dir()?.next().is_none());
+    }
     Ok(())
 }
 

@@ -5,6 +5,7 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 ## Unreleased
 
 - Upgraded wasmtime to 48.0.11 for RUSTSEC-2026-0633 to 0643 and 0646 to 0648; a host test pins that guarded loop-invariant work stays metered by fuel (0638).
+- Recorder header selectors support a fixed public prefix before a signature slot, such as `hmac-sha256=`.
 - ABI v4 registration now checks the pinned toolchain and any configured `v4_toolchains` additions, returning `toolchain_not_allowed` for an unlisted tuple.
 - Recorded the S11 reviews for all 32 implemented v4 capabilities and added same-commit CI checks for their implementation files. Reviewed R2 capabilities still require explicit enablement.
 - Conformance now checks host containment of reflected synthetic shared credentials in recorded responses and forwarded callbacks.
@@ -16,11 +17,8 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 - The v4 host can replay recorded payments, refunds and callbacks offline with fresh credentials. Reports compare validated outcomes and ordered HTTP exchanges. Host failures abort evidence generation.
 - The gateway supports the v0.32.0-rc.2 contract and GetHostInfo, preserves existing request digests, and returns NOT_SENT for unsupported ABI v3 inputs.
 - The v4 host validates full and partial refunds and resolves callback subjects, events and acknowledgements. Callback payments follow the query rules. Refunds have a binding, which the host lowers unless it sighted the refund id. Rejections and results that deny a payment or refund no longer rest on a 202, a 409 or a 500, unless the package declares the new `http.conflict-refusal@1` for 409 or `http.fault-500@1` for 500.
-
 - The v4 host supports capability-checked digest, HMAC, RSA signing and verification, constant-time equality, and AES-256-GCM opening with host-side key derivation. Graphs can decode hex and base64 credentials. HTTP placements can apply up to four digest and encoding steps while preserving the journal placeholder.
-
 - The v4 host can execute bounded HTTP operations with manifest endpoints, credential placements, identifier mapping, and dispatch receipts. It now validates create, query and close payment results, including movement totals, instruction destinations and evidence for order binding.
-
 - The host can load ABI v4 release-candidate components and run individual sandbox steps alongside v3. Production admission still rejects v4 packages.
 - `plugin-package`: manifest v4 release candidate and capability registry; the gateway does not use it yet.
 - The host crate is `plugin-host` (was `upstream-host`), the frozen v3 code is under `src/abi/v3`, and the host no longer depends on the guest SDK crate.

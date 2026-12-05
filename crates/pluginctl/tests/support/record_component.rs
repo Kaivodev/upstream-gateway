@@ -79,6 +79,31 @@ impl cb::Guest for Plugin {
             // The recorder authenticates the encrypted resource even when an SDK consumer
             // only checks the signed envelope. Query parsing supplies raw signature bytes.
             let doc = sdk::json::object(&raw.body).unwrap();
+            if let Some((_, values)) = raw
+                .headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("rb-signature"))
+            {
+                let signature = values[0]
+                    .strip_prefix("hmac-sha256=")
+                    .ok_or("bad_signature")?;
+                let nonce = doc.pointer("/resource/nonce").unwrap().string().unwrap();
+                let mut graph = Graph::default();
+                let key = graph
+                    .decode(SecretName::new("resource").unwrap(), Decode::Hex)
+                    .unwrap();
+                graph
+                    .hmac(
+                        Hash::Sha256,
+                        key,
+                        vec![data(nonce.as_bytes())],
+                        Encoding::Hex,
+                    )
+                    .unwrap();
+                if !equal(&graph.compute().unwrap(), signature.as_bytes()) {
+                    return Err("bad_signature".into());
+                }
+            }
             doc.pointer("/resource/ciphertext")
                 .unwrap()
                 .string()

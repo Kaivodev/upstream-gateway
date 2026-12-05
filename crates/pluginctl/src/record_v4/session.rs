@@ -454,7 +454,7 @@ pub(super) fn record(
         if let Some(ScenarioFailure(index)) = e.downcast_ref() {
             anyhow!("record: scenario {index}")
         } else {
-            fixed(e, "capture failed")
+            fixed(e, "capture failed", diag)
         }
     })?;
     *diag = Diagnosis::global("scan");

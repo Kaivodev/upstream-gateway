@@ -10,6 +10,8 @@ pub enum Location {
     Header {
         header: String,
         index: Option<usize>,
+        #[serde(default, deserialize_with = "header_prefix")]
+        prefix: Option<String>,
     },
     Body {
         body: bool,
@@ -27,6 +29,17 @@ pub enum Location {
         query: bool,
         json: Option<String>,
     },
+}
+
+fn header_prefix<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let s = String::deserialize(d)?;
+    if (1..=64).contains(&s.len()) && s.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+        Ok(Some(s))
+    } else {
+        Err(serde::de::Error::custom("invalid header prefix"))
+    }
 }
 
 // RawValue borrows the original input, including numeric spelling and internal
@@ -178,11 +191,23 @@ pub struct Field {
 impl Location {
     fn member<'a>(&self, msg: &'a mut Value) -> Result<(&'a mut Value, bool)> {
         match self {
-            Self::Header { header, index } => {
-                let values = msg["headers"]
-                    .get_mut(header)
-                    .and_then(Value::as_array_mut)
-                    .context("header")?;
+            Self::Header {
+                header,
+                index,
+                prefix,
+            } => {
+                let headers = msg["headers"].as_object_mut().context("headers")?;
+                let member = if prefix.is_some() {
+                    let mut matches = headers
+                        .iter_mut()
+                        .filter(|(k, _)| k.eq_ignore_ascii_case(header));
+                    let value = matches.next().map(|(_, v)| v);
+                    ensure!(matches.next().is_none(), "ambiguous header");
+                    value
+                } else {
+                    headers.get_mut(header)
+                };
+                let values = member.and_then(Value::as_array_mut).context("header")?;
                 ensure!(index.is_some() || values.len() == 1);
                 Ok((
                     values.get_mut(index.unwrap_or(0)).context("header index")?,
@@ -205,6 +230,23 @@ impl Location {
             text.as_bytes().to_vec()
         };
         let (span, selected, json, form, content) = match self {
+            Self::Header {
+                header,
+                prefix: Some(prefix),
+                ..
+            } => {
+                ensure!(plugin_host::package::token(header), "invalid header name");
+                let remainder = bytes
+                    .strip_prefix(prefix.as_bytes())
+                    .with_context(|| Detail::HeaderPrefix(header.clone()))?;
+                (
+                    prefix.len()..bytes.len(),
+                    remainder.to_vec(),
+                    false,
+                    false,
+                    None,
+                )
+            }
             Self::Json { json } => {
                 let span = json_span(&bytes, json)?;
                 let value = bytes[span.clone()].to_vec();
@@ -302,5 +344,60 @@ impl Field {
         } else {
             Ok(v.as_str().context("field type")?.as_bytes().to_vec())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_prefix_selects_and_replaces_only_the_indexed_remainder() -> Result<()> {
+        let mut message = json!({"headers":{"rb-signature":["other", "Scheme value"]}});
+        let at: Location =
+            serde_json::from_value(json!({"header":"Rb-Signature","index":1,"prefix":"Scheme "}))?;
+        let field = at.read(&mut message)?;
+        assert_eq!(field.material()?, b"value");
+        at.replace(&mut message, field, at.marker(0)?.as_bytes(), true)?;
+        assert_eq!(
+            message["headers"]["rb-signature"],
+            json!(["other", "Scheme {{slot:0}}"])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn header_prefix_refuses_invalid_recipe_bytes() -> Result<()> {
+        let select = |prefix: &str| {
+            serde_json::from_value::<Location>(json!({"header":"rb-signature","prefix":prefix}))
+        };
+        for valid in [" ", "~", &"x".repeat(64)] {
+            select(valid)?;
+        }
+        let too_long = "x".repeat(65);
+        let invalid = ["", "a\rb", "a\nb", "\t", "\u{7f}", "é", &too_long];
+        let accepted: Vec<_> = invalid.into_iter().filter(|s| select(s).is_ok()).collect();
+        ensure!(
+            accepted.is_empty(),
+            "accepted invalid prefixes {accepted:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn header_prefix_requires_an_exact_match_before_reading_the_remainder() -> Result<()> {
+        let at: Location =
+            serde_json::from_value(json!({"header":"rb-signature","prefix":"hmac-sha256="}))?;
+        for value in ["synthetic-remainder", "HMAC-sha256=synthetic-remainder"] {
+            let mut msg = json!({"headers":{"rb-signature":[value]}});
+            let error = at
+                .read(&mut msg)
+                .err()
+                .context("accepted a mismatched prefix")?;
+            let diagnostic = format!("{error:#}");
+            ensure!(diagnostic.contains("rb-signature") && diagnostic.contains("prefix"));
+            ensure!(!diagnostic.contains("synthetic-remainder"));
+        }
+        Ok(())
     }
 }
