@@ -276,16 +276,18 @@ mod admission_tests {
         assert_eq!(result.category, "not_sent");
     }
     /// RUSTSEC-2026-0638: with fuel on, Cranelift must not hoist guarded loop-invariant work
-    /// out of the branch whose fuel accounts for it. Under wasmtime 48.0.10 this module ran for
-    /// about 2.3 s on the standard 50 M fuel (Apple M5); fixed versions exhaust it in
-    /// milliseconds. Fuel must stay the bound on CPU per step (standard 4.10).
+    /// out of the branch whose fuel accounts for it. Under wasmtime 48.0.10 a 64-step chain ran
+    /// 1.4-2.3 s and a 256-step chain about 7.6 s on the standard 50 M fuel; fixed versions
+    /// exhaust it in milliseconds. Fuel must run out before the strictest production wall
+    /// clock: fuel, not the clock, bounds CPU per step (standard 4.10). Under 48.0.10 only the
+    /// wall clock stopped such a step.
     #[test]
     fn guarded_loop_invariant_work_is_metered_by_fuel() {
         let mut options = Options::replay("payment");
         options.pool_slots = 1;
         let host = Host::new(options).unwrap();
         let step = "(local.set $x (f64.sqrt (f64.add (f64.div (local.get $x) (f64.const 1.0000001)) (f64.convert_i32_u (local.get $i)))))";
-        let chain = step.repeat(64);
+        let chain = step.repeat(256);
         let wat = format!(
             r#"(module (memory 1) (func (export "run")
                 (local $i i32) (local $j i32) (local $x f64) (local $flag i32)
@@ -317,9 +319,10 @@ mod admission_tests {
             error.downcast_ref::<wasmtime::Trap>(),
             Some(&wasmtime::Trap::OutOfFuel)
         );
+        let wall_clock = Options::production("payment").step_wall_clock;
         assert!(
-            elapsed < Duration::from_millis(500),
-            "{elapsed:?} for {DEFAULT_FUEL} fuel"
+            elapsed < wall_clock,
+            "{elapsed:?} for {DEFAULT_FUEL} fuel, wall clock {wall_clock:?}"
         );
     }
     #[test]
