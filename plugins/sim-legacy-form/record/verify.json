@@ -1,0 +1,703 @@
+{
+  "version": 1,
+  "role": "verify",
+  "account": "legacy-demo",
+  "endpoints": {
+    "api": "sim"
+  },
+  "credentials": {
+    "read_key": {
+      "sim": "read_key"
+    }
+  },
+  "config": {
+    "base_url": "https://sim.beta.kaivoo.ai"
+  },
+  "public_identities": {
+    "merchant_no": {
+      "config": "merchant_no",
+      "expected": "m_0000000000000159"
+    },
+    "style": {
+      "expected": "sim-legacy-form"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "query_payment/success",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "DIA3t4o6XWkb0haX/xUsrN+QKlk86MpGRUtbw4NdUao=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "lf-paid",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "upstream_id": "ord_2rsqcgtjbzbzvehwyxpvhld2ky",
+                "references": [],
+                "facts": [],
+                "movements": [
+                  {
+                    "kind": "charge",
+                    "money": {
+                      "amount": "150",
+                      "currency": "CNY"
+                    },
+                    "final": true,
+                    "occurred_at": "2031-04-05T12:30:00.123Z"
+                  }
+                ],
+                "status": "paid",
+                "binding": "order-id",
+                "paid_at": "2031-04-05T12:30:00.123Z"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUwIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1OSIsIm9yZGVyX25vIjoib3JkXzJyc3FjZ3RqYnpienZlaHd5eHB2aGxkMmt5Iiwib3V0X29yZGVyX25vIjoibGYtcGFpZCIsInBhaWRfdGltZSI6IjIwMzEtMDQtMDVUMTI6MzA6MDAuMTIzWiIsInN0YXR1cyI6InBhaWQifQ=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/late_payment",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "GOXCVIdBZWYTq+pD1ulrhmpbSf++aqi69n7Ncs14m8I=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": [],
+            "upstream_id": "ord_2rsqcgtjbzbzvehwyxpvhld2ky"
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "lf-paid",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "upstream_id": "ord_2rsqcgtjbzbzvehwyxpvhld2ky",
+                "references": [],
+                "facts": [],
+                "movements": [
+                  {
+                    "kind": "charge",
+                    "money": {
+                      "amount": "150",
+                      "currency": "CNY"
+                    },
+                    "final": true,
+                    "occurred_at": "2031-04-05T12:30:00.123Z"
+                  }
+                ],
+                "status": "paid",
+                "binding": "order-id",
+                "paid_at": "2031-04-05T12:30:00.123Z"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUwIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1OSIsIm9yZGVyX25vIjoib3JkXzJyc3FjZ3RqYnpienZlaHd5eHB2aGxkMmt5Iiwib3V0X29yZGVyX25vIjoibGYtcGFpZCIsInBhaWRfdGltZSI6IjIwMzEtMDQtMDVUMTI6MzA6MDAuMTIzWiIsInN0YXR1cyI6InBhaWQifQ=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/pending",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "dg76MK0GJR6O0lRQHRCttN1u0KyS78zSaeP9mqDl+fM=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-waiting",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-waiting",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "lf-waiting",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "upstream_id": "ord_quckkno7cnqy3laopbzen2zyua",
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "pending",
+                "binding": "order-id"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUwIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1OSIsIm9yZGVyX25vIjoib3JkX3F1Y2trbm83Y25xeTNsYW9wYnplbjJ6eXVhIiwib3V0X29yZGVyX25vIjoibGYtd2FpdGluZyIsInN0YXR1cyI6IndhaXRpbmcifQ=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/closed",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "I5Jvm/Uy4Dgz6Vx3kqTKhAsqimgms9+fKXQIG2Mtww0=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-closed",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-closed",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "lf-closed",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "upstream_id": "ord_lcm4qzy4rir6xlxovufpqprhau",
+                "references": [],
+                "facts": [],
+                "movements": [],
+                "status": "closed",
+                "binding": "order-id"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUwIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1OSIsIm9yZGVyX25vIjoib3JkX2xjbTRxenk0cmlyNnhseG92dWZwcXByaGF1Iiwib3V0X29yZGVyX25vIjoibGYtY2xvc2VkIiwic3RhdHVzIjoiY2xvc2VkIn0="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/rejected",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "N6pXR9jFQ3YSHd1pMlOgrfgsdSXHzOVpmr37PLcUaf0=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-absent",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-absent",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 1,
+            "responses": 1,
+            "code": "not_found"
+          },
+          "response_shape": {
+            "status": 404,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "text/plain; charset=utf-8"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "Tk9UX0ZPVU5E"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/timeout",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "k0Oq27LBn4ppcvIJnlDJDHdVn86xNQpftVVcdHOJf0I=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "disconnect"
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 0,
+            "code": "transport_response"
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/signature_error",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "b5Tu0CAkXzX760mJSIGaycgyA+SaqChXAqRqijmbD3w=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "malformed"
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "malformed"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOg=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/amount_mismatch",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "zB2LxlCwXtOe0NHsIXfcSWPm9R/cEoafniQUQX8XiLY=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "query_amount": 151
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "amount_mismatch"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUxIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1OSIsIm9yZGVyX25vIjoib3JkXzJyc3FjZ3RqYnpienZlaHd5eHB2aGxkMmt5Iiwib3V0X29yZGVyX25vIjoibGYtcGFpZCIsInBhaWRfdGltZSI6IjIwMzEtMDQtMDVUMTI6MzA6MDAuMTIzWiIsInN0YXR1cyI6InBhaWQifQ=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/wrong_payee",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "fpGM1aiQtkQX1KRSrRp5zZtFfxl9eWjYSvQ2cAXdMjI=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "identity_mismatch": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "identity_mismatch"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUwIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1MCIsIm9yZGVyX25vIjoib3JkXzJyc3FjZ3RqYnpienZlaHd5eHB2aGxkMmt5Iiwib3V0X29yZGVyX25vIjoibGYtcGFpZCIsInBhaWRfdGltZSI6IjIwMzEtMDQtMDVUMTI6MzA6MDAuMTIzWiIsInN0YXR1cyI6InBhaWQifQ=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/unavailable",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "ZPx9LqUupaJ60gU5C+sWP+5t9uVRSGZDSPADOtfc8f0=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "query_unknown": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "unavailable"
+          },
+          "response_shape": {
+            "status": 503,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "text/plain; charset=utf-8"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "VU5LTk9XTg=="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/proxy_failure",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "c0lP2Viyqo77DBSFUcQEY+aEBjHQCVymReIXixF0bg4=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "server_error"
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "unexpected_response"
+          },
+          "response_shape": {
+            "status": 502,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "text/plain"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "YmFkIGdhdGV3YXk="
+          }
+        }
+      ]
+    },
+    {
+      "name": "query_payment/closed_with_paid_at",
+      "clock": "2031-04-05T12:30:00.123Z",
+      "random_seed": "zK2hS5bTLXWOvtBu88pgKA6hMwC2OH4DiE52FD637nw=",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/legacy-demo/lf-paid",
+            "json": {
+              "callback_disabled": true,
+              "content_query_closed_with_paid_time": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "lf-paid",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2031-04-04T00:00:00Z",
+            "references": [],
+            "facts": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "closed_with_paid_time"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJhbW91bnQiOiIxLjUwIiwiY3VycmVuY3kiOiJDTlkiLCJtZXJjaGFudF9ubyI6Im1fMDAwMDAwMDAwMDAwMDE1OSIsIm9yZGVyX25vIjoib3JkXzJyc3FjZ3RqYnpienZlaHd5eHB2aGxkMmt5Iiwib3V0X29yZGVyX25vIjoibGYtcGFpZCIsInBhaWRfdGltZSI6IjIwMzEtMDQtMDVUMTI6MzA6MDAuMTIzWiIsInN0YXR1cyI6ImNsb3NlZCJ9"
+          }
+        }
+      ]
+    }
+  ]
+}

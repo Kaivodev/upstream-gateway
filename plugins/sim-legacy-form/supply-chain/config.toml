@@ -1,0 +1,20 @@
+
+# cargo-vet config file
+
+[cargo-vet]
+version = "0.10"
+
+[imports.bytecodealliance]
+url = "https://raw.githubusercontent.com/bytecodealliance/wasmtime/main/supply-chain/audits.toml"
+
+[imports.google]
+url = "https://raw.githubusercontent.com/google/supply-chain/main/audits.toml"
+
+[imports.kaivo-guest]
+url = "https://raw.githubusercontent.com/Kaivodev/upstream-gateway/main/guest/supply-chain/audits.toml"
+
+[imports.kaivo-sdk]
+url = "https://raw.githubusercontent.com/Kaivodev/upstream-gateway/main/sdk/rust/supply-chain/audits.toml"
+
+[imports.mozilla]
+url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"

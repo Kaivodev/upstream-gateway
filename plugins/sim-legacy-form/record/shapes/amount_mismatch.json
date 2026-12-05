@@ -1,0 +1,48 @@
+{
+  "wire": {
+    "method": "PUT",
+    "path_suffix": "",
+    "raw_query": "cm91dGU9bGVnYWN5JmFtb3VudD0xLjUxJmN1cnJlbmN5PUNOWSZtZXJjaGFudF9ubz1tXzAwMDAwMDAwMDAwMDAxNTkmbm90aWZ5X2lkPW50Zl94bmRlZXZ0dmhpdjZkYXg2bnJqNW9wbjNxYSZub3RpZnlfdGltZT0yMDMxLTA0LTA1VDEyJTNBMzAlM0EwMC4xMjNaJm5vdGlmeV90eXBlPW9yZGVyLmNsb3NlZCZvcmRlcl9ubz1vcmRfcHc2YjUyZDd6a2h0enV6d3ZwNG02anhvdnEmb3V0X29yZGVyX25vPWxmLWNiLWFtb3VudCZzdGF0dXM9Y2xvc2Vk",
+    "headers": {
+      "accept-encoding": [
+        "gzip"
+      ],
+      "user-agent": [
+        "Go-http-client/1.1"
+      ],
+      "x-legacy-sign": [
+        "{{slot:0}}"
+      ]
+    },
+    "body": ""
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "x-legacy-sign"
+      },
+      "op": "hmac",
+      "algorithm": "sha256",
+      "encoding": "hex",
+      "key": {
+        "secret": "notify_key",
+        "decode": "hex"
+      },
+      "parts_from": [
+        {
+          "fields": {
+            "source": "query",
+            "exclude": [
+              "route"
+            ],
+            "separator": "\n",
+            "sort": true
+          }
+        },
+        {
+          "literal": "Cg=="
+        }
+      ]
+    }
+  ]
+}

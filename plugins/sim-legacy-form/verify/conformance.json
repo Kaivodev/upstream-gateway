@@ -1,0 +1,94 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/merchant_no"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/out_order_no"
+      },
+      "class": "order_id"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/amount"
+      },
+      "class": "amount"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/status"
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/paid_time"
+      },
+      "class": "paid_time"
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed"
+    ],
+    "evidence": "Frozen v1 sections 4.1 and 4.3–4.4. The response must match both order identifiers, payee, amount and currency."
+  },
+  "unsigned_messages": [
+    {
+      "operation": "query_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Frozen v1 section 1 specifies unsigned API responses."
+    }
+  ],
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/api/v1/orders/query",
+      "credential": "read_key",
+      "use": "placement",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "read_key",
+      "scope": "read_only",
+      "evidence": "Frozen v1 section 2 confines this key to the JSON order query."
+    }
+  ]
+}

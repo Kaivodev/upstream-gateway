@@ -1,0 +1,219 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "form",
+        "name": "merchant_no",
+        "occurrence": 0
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "form",
+        "name": "out_order_no",
+        "occurrence": 0
+      },
+      "class": "order_id"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "form",
+        "name": "amount",
+        "occurrence": 0
+      },
+      "class": "amount"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "form",
+        "name": "status",
+        "occurrence": 0
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "form",
+        "name": "paid_time",
+        "occurrence": 0
+      },
+      "class": "paid_time"
+    },
+    {
+      "fixture": "query_payment/closed",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "form",
+        "name": "status",
+        "occurrence": 0
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "merchant_no",
+        "occurrence": 0
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "out_order_no",
+        "occurrence": 0
+      },
+      "class": "order_id"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "amount",
+        "occurrence": 0
+      },
+      "class": "amount"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "status",
+        "occurrence": 0
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "verify_callback/paid_query",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "status",
+        "occurrence": 0
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "verify_callback/paid_query",
+      "message": {
+        "callback": "query"
+      },
+      "selector": {
+        "kind": "query",
+        "name": "paid_time",
+        "occurrence": 0
+      },
+      "class": "paid_time"
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed"
+    ],
+    "evidence": "Frozen v1 sections 4.1 and 4.3–4.4. The response must match both order identifiers, payee, amount and currency."
+  },
+  "unsigned_messages": [
+    {
+      "operation": "create_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Frozen v1 section 1 specifies unsigned API responses."
+    },
+    {
+      "operation": "query_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Frozen v1 section 1 specifies unsigned API responses."
+    },
+    {
+      "operation": "query_payment",
+      "message": {
+        "exchange": 1
+      },
+      "evidence": "Frozen v1 section 1 specifies unsigned API responses."
+    },
+    {
+      "operation": "close_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Frozen v1 section 1 specifies unsigned API responses."
+    },
+    {
+      "operation": "close_payment",
+      "message": {
+        "exchange": 1
+      },
+      "evidence": "Frozen v1 section 1 specifies unsigned API responses."
+    }
+  ],
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/gateway/query",
+      "credential": "api_key",
+      "use": "placement",
+      "authority": "read_only"
+    },
+    {
+      "endpoint": "api",
+      "method": "POST",
+      "path": "/gateway/recover",
+      "credential": "api_key",
+      "use": "placement",
+      "authority": "read_only"
+    }
+  ],
+  "callback": {
+    "statuses": [
+      "paid",
+      "closed"
+    ],
+    "evidence": "Frozen v1 section 6 defines authenticated order.paid and order.closed hints."
+  }
+}

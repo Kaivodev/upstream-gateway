@@ -1,0 +1,41 @@
+{
+  "wire": {
+    "method": "PUT",
+    "path_suffix": "",
+    "raw_query": "cm91dGU9bGVnYWN5",
+    "headers": {
+      "accept-encoding": [
+        "gzip"
+      ],
+      "user-agent": [
+        "Go-http-client/1.1"
+      ],
+      "x-legacy-sign": [
+        "{{slot:0}}"
+      ],
+      "content-type": [
+        "text/plain; charset=utf-8"
+      ]
+    },
+    "body": "YW1vdW50PTEuNTAKY3VycmVuY3k9Q05ZCm1lcmNoYW50X25vPW1fMDAwMDAwMDAwMDAwMDE1OQpub3RpZnlfaWQ9bnRmX280M21pcjNkd3hsYzJxZGpkcGh2NHU0eGdxCm5vdGlmeV90aW1lPTIwMzEtMDQtMDVUMTI6MzA6MDAuMTIzWgpub3RpZnlfdHlwZT1vcmRlci5wYWlkCm9yZGVyX25vPW9yZF9jZHF0YnZ5NWU2a2FidDdranoybzR0d3pieQpvdXRfb3JkZXJfbm89bGYtY2ItbGF0ZQpwYWlkX3RpbWU9MjAzMS0wNC0wNVQxMjozMDowMC4xMjNaCnN0YXR1cz1wYWlkCg=="
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "x-legacy-sign"
+      },
+      "op": "hmac",
+      "algorithm": "sha256",
+      "encoding": "hex",
+      "key": {
+        "secret": "notify_key",
+        "decode": "hex"
+      },
+      "parts_from": [
+        {
+          "body": true
+        }
+      ]
+    }
+  ]
+}
