@@ -4,6 +4,7 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 
 ## Unreleased
 
+- Upgraded wasmtime to 48.0.11 for RUSTSEC-2026-0633 to 0643 and 0646 to 0648; a host test pins that guarded loop-invariant work stays metered by fuel (0638).
 - ABI v4 registration now checks the pinned toolchain and any configured `v4_toolchains` additions, returning `toolchain_not_allowed` for an unlisted tuple.
 - Recorded the S11 reviews for all 32 implemented v4 capabilities and added same-commit CI checks for their implementation files. Reviewed R2 capabilities still require explicit enablement.
 - Published isolated draft WIT packages and added stub promotion estimates to v4 admission refusals and capability listings.

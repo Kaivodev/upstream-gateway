@@ -275,6 +275,53 @@ mod admission_tests {
         assert_eq!(result.error_code.as_deref(), Some("host_service"));
         assert_eq!(result.category, "not_sent");
     }
+    /// RUSTSEC-2026-0638: with fuel on, Cranelift must not hoist guarded loop-invariant work
+    /// out of the branch whose fuel accounts for it. Under wasmtime 48.0.10 this module ran for
+    /// about 2.3 s on the standard 50 M fuel (Apple M5); fixed versions exhaust it in
+    /// milliseconds. Fuel must stay the bound on CPU per step (standard 4.10).
+    #[test]
+    fn guarded_loop_invariant_work_is_metered_by_fuel() {
+        let mut options = Options::replay("payment");
+        options.pool_slots = 1;
+        let host = Host::new(options).unwrap();
+        let step = "(local.set $x (f64.sqrt (f64.add (f64.div (local.get $x) (f64.const 1.0000001)) (f64.convert_i32_u (local.get $i)))))";
+        let chain = step.repeat(64);
+        let wat = format!(
+            r#"(module (memory 1) (func (export "run")
+                (local $i i32) (local $j i32) (local $x f64) (local $flag i32)
+                (local.set $flag (i32.load (i32.const 0)))
+                (loop $outer
+                  (local.set $j (i32.const 0))
+                  (loop $inner
+                    (if (local.get $flag) (then
+                      (local.set $x (f64.convert_i32_u (local.get $i)))
+                      {chain}
+                      (f64.store (i32.const 8) (local.get $x))))
+                    (local.set $j (i32.add (local.get $j) (i32.const 1)))
+                    (br_if $inner (i32.lt_u (local.get $j) (i32.const 2))))
+                  (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                  (br $outer))))"#
+        );
+        let module = wasmtime::Module::new(&host.engine, wat::parse_str(&wat).unwrap()).unwrap();
+        let mut store = Store::new(&host.engine, ());
+        store.set_fuel(DEFAULT_FUEL).unwrap();
+        store.set_epoch_deadline(u64::MAX / 2);
+        let instance = wasmtime::Instance::new(&mut store, &module, &[]).unwrap();
+        let run = instance
+            .get_typed_func::<(), ()>(&mut store, "run")
+            .unwrap();
+        let started = Instant::now();
+        let error = run.call(&mut store, ()).unwrap_err();
+        let elapsed = started.elapsed();
+        assert_eq!(
+            error.downcast_ref::<wasmtime::Trap>(),
+            Some(&wasmtime::Trap::OutOfFuel)
+        );
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "{elapsed:?} for {DEFAULT_FUEL} fuel"
+        );
+    }
     #[test]
     fn options_use_frozen_fuel_and_separate_live_and_replay_clocks() {
         assert_eq!(Options::production("payment").fuel_per_step, 50_000_000);
