@@ -52,6 +52,89 @@ fn gateway_with_caps(role: Role, mode: Mode, caps: &[&str]) -> Gateway {
     }))
 }
 
+async fn check_callback_boundaries(g: Gateway, digest: Vec<u8>, loaded: LoadedPackage) {
+    use crate::tests::{callback_boundaries, callback_rpcs};
+    use std::sync::atomic::Ordering;
+    use tonic::Code;
+
+    let v4 = matches!(loaded, LoadedPackage::V4(_));
+    g.0.cache
+        .write()
+        .unwrap()
+        .insert(digest.clone(), PackageState::Loaded(loaded));
+    g.0.pool.close();
+    let ctx = OperationContext {
+        channel_account_id: Uuid::now_v7().to_string(),
+        package_sha256: digest,
+        credentials_ref: "ref".into(),
+        credentials_sha256: vec![2; 32],
+        config_json: b"{}".to_vec(),
+        control_version: 1,
+        ..Default::default()
+    };
+    for (name, raw, accepted) in callback_boundaries(v4) {
+        // The pool is closed. Only an admitted request starts a worker and reaches claim.
+        let workers = g.0.workers.subscribe();
+        let codes = callback_rpcs(&g, &ctx, raw)
+            .await
+            .map(|r| r.unwrap_err().code());
+        let code = if accepted {
+            Code::Unavailable
+        } else {
+            Code::InvalidArgument
+        };
+        assert_eq!(codes, [code; 2], "{name}");
+        assert_eq!(workers.has_changed().unwrap(), accepted, "{name}");
+    }
+    assert_eq!(g.0.fingerprints.screen_calls.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn v4_callback_boundaries_before_claim() {
+    use crate::tests::v4::{EXEC_CAPS, execution_package};
+    let mode = Mode::Development {
+        allow_private_http: false,
+        allow_loopback_http: false,
+        allow_uncommitted: false,
+    };
+    let g = gateway_with_caps(Role::Trade, mode, EXEC_CAPS);
+    let p = execution_package(true);
+    let packages = &g.0.packages;
+    let admitted = plugin_package::admit(
+        &p.manifest_json,
+        Registry::host(),
+        &packages.enabled,
+        mode.into(),
+    )
+    .unwrap();
+    let loaded = packages.host.load_v4(&admitted, &p.plugin_wasm).unwrap();
+    check_callback_boundaries(g, p.package_sha256, LoadedPackage::V4(loaded)).await;
+}
+
+#[tokio::test]
+#[ignore = "requires the packaged sim_form_md5 component"]
+async fn v3_callback_boundaries_before_claim() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .join("dist/packages/sim_form_md5");
+    let p = plugin_host::package::Package::read(&dir).unwrap();
+    let g = gateway(
+        Role::Trade,
+        Mode::Development {
+            allow_private_http: false,
+            allow_loopback_http: false,
+            allow_uncommitted: true,
+        },
+    );
+    let loaded = g.0.packages.host.load(&p).unwrap();
+    let digest =
+        plugin_package::package_sha256(&std::fs::read(dir.join("manifest.json")).unwrap(), &p.wasm)
+            .to_vec();
+    check_callback_boundaries(g, digest, LoadedPackage::V3(loaded)).await;
+}
+
 #[tokio::test]
 async fn get_host_info_reports_registry_and_runtime_limits() {
     let dev = Mode::Development {

@@ -279,16 +279,24 @@ impl Gateway {
         ctx: OperationContext,
         input: Input,
     ) -> Result<M, Status> {
-        let m = if input.needs_v4_contract() {
-            // Resolve only generation-dependent structural errors before claiming the key.
-            let m = input.material_v4(self.0.role, caller.name(), ctx)?;
-            if !self.has_v4_manifest(&m.context.package_sha256).await? {
-                return Err(invalid());
-            }
-            m
+        let needs_v4 = input.needs_v4_contract();
+        let m = if needs_v4 {
+            input.material_v4(self.0.role, caller.name(), ctx)?
         } else {
             input.material(self.0.role, caller.name(), ctx)?
         };
+        let long_suffix = m
+            .input
+            .callback()
+            .and_then(|raw| raw.path_suffix.as_ref())
+            .is_some_and(|s| s.len() > business::V4_CALLBACK_PATH_SUFFIX_BYTES);
+        // Resolve the immutable generation only for generation-dependent wire limits.
+        if needs_v4 || long_suffix {
+            let v4 = self.has_v4_manifest(&m.context.package_sha256).await?;
+            if (v4 && long_suffix) || (!v4 && needs_v4) {
+                return Err(invalid());
+            }
+        }
         let cancel = Cancellation {
             deadline: Some(caller.deadline()),
             ..Default::default()

@@ -53,6 +53,8 @@ impl Material {
 // Both generations share these gateway limits; a test keeps them equal to the v4 host's.
 pub(crate) const CALLBACK_QUERY_BYTES: usize = 16384;
 pub(crate) const CALLBACK_BODY_BYTES: usize = 65536;
+const CALLBACK_METHOD_BYTES: usize = 256;
+pub(crate) const V4_CALLBACK_PATH_SUFFIX_BYTES: usize = 200;
 fn positive_money(m: &Money) -> bool {
     plugin_host::valid_money(&m.amount, &m.currency) && m.amount != "0"
 }
@@ -91,7 +93,7 @@ fn merged_headers(v: &CallbackPayload) -> Vec<(String, Vec<String>)> {
 }
 
 fn callback(v: &CallbackPayload) -> Result<Value, Status> {
-    if v.method.is_empty()
+    if v.method.len() > CALLBACK_METHOD_BYTES
         || !plugin_host::package::token(&v.method)
         || v.headers.iter().any(|h| h.values.is_empty())
         || v.raw_query.len() > CALLBACK_QUERY_BYTES
@@ -210,9 +212,10 @@ impl Input {
         let method = format!("/aipay.upstream.v1.UpstreamService/{rpc}");
         let mut e = Encoder::request(caller, &method);
         e.context(&ctx);
-        let put_callback = |e: &mut Encoder, v: &CallbackPayload| {
+        let put_callback = |e: &mut Encoder, v: &CallbackPayload| -> Result<Value, Status> {
+            let raw = callback(v)?;
             e.callback(v);
-            callback(v)
+            Ok(raw)
         };
         let v = match &self {
             Self::Create(v) => {

@@ -8,13 +8,21 @@ use tonic::Status;
 use zeroize::Zeroizing;
 
 const PREFIX: usize = 16;
-pub(crate) struct Fingerprints(hmac::Key);
+pub(crate) struct Fingerprints {
+    key: hmac::Key,
+    #[cfg(test)]
+    pub(crate) screen_calls: std::sync::atomic::AtomicUsize,
+}
 impl Fingerprints {
     pub fn new(key: &[u8]) -> Self {
-        Self(hmac::Key::new(hmac::HMAC_SHA256, key))
+        Self {
+            key: hmac::Key::new(hmac::HMAC_SHA256, key),
+            #[cfg(test)]
+            screen_calls: Default::default(),
+        }
     }
     fn tag(&self, b: &[u8]) -> [u8; 32] {
-        hmac::sign(&self.0, b).as_ref().try_into().unwrap()
+        hmac::sign(&self.key, b).as_ref().try_into().unwrap()
     }
     pub fn describe(&self, values: &BTreeMap<String, Zeroizing<String>>) -> Vec<Vec<u8>> {
         let mut tags = BTreeSet::new();
@@ -47,6 +55,9 @@ impl Fingerprints {
         config: &BTreeMap<String, String>,
         include_path: bool,
     ) -> Result<bool, Status> {
+        #[cfg(test)]
+        self.screen_calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if markers.is_empty() {
             return Ok(false);
         }

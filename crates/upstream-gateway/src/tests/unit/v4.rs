@@ -780,6 +780,97 @@ fn route_screen(secret: &str) -> impl Fn(&CallbackPayload) -> bool {
 }
 
 #[test]
+#[ignore = "release timing for the complete callback fingerprint screen"]
+fn callback_screen_in_limit_timing() {
+    let mut credential = [0; 24];
+    getrandom::fill(&mut credential).unwrap();
+    let secret = hex(&credential);
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    let scanner = callback::Fingerprints::new(&key);
+    let markers = scanner.describe(&std::collections::BTreeMap::from([(
+        "key".into(),
+        zeroize::Zeroizing::new(secret),
+    )]));
+    let measure = |label: &str, raw: &CallbackPayload, config_json: Vec<u8>| {
+        let m = Input::Route(raw.clone())
+            .material_v4(
+                Role::Trade,
+                "payment",
+                OperationContext {
+                    config_json,
+                    ..vector_context()
+                },
+            )
+            .unwrap();
+        let scan = || {
+            scanner
+                .contains(&markers, std::hint::black_box(raw), &m.config, true)
+                .unwrap()
+        };
+        assert!(!scan());
+        let mut times = [std::time::Duration::ZERO; 11];
+        for elapsed in &mut times {
+            let start = std::time::Instant::now();
+            assert!(!scan());
+            *elapsed = start.elapsed();
+        }
+        times.sort_unstable();
+        println!("{label}, median of 11: {:?}", times[5]);
+    };
+    for kib in [1, 8, 64] {
+        let raw = CallbackPayload {
+            method: "POST".into(),
+            body: vec![b'b'; kib * 1024],
+            raw_query: vec![b'q'; 1024],
+            ..Default::default()
+        };
+        measure(
+            &format!("{kib} KiB body + 1 KiB query"),
+            &raw,
+            b"{}".to_vec(),
+        );
+    }
+
+    // Percent, form and markup decoding each leave a full escaped JSON string to scan.
+    let json_field = |size: usize| {
+        let prefix = r#""%41+&amp;\u0041"#;
+        format!("{prefix}{}\"", "x".repeat(size - prefix.len() - 1))
+    };
+    let mut raw = CallbackPayload {
+        method: format!("%41+{}", "M".repeat(252)),
+        body: json_field(64 << 10).into_bytes(),
+        raw_query: json_field(16 << 10).into_bytes(),
+        headers: vec![HttpHeader {
+            name: "X".into(),
+            values: vec![json_field((16 << 10) - 1)],
+        }],
+        path_suffix: Some(format!("%41+&amp;{}", "p".repeat(191))),
+        source_ip: Some("ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255".into()),
+    };
+    // The query must exercise all five byte views, including NUL stripping.
+    raw.raw_query[32] = 0;
+    let mut views = 0;
+    plugin_host::screen_views_match(&raw.raw_query, |_| {
+        views += 1;
+        false
+    });
+    assert_eq!(views, 5);
+    measure("maximum callback fields", &raw, b"{}".to_vec());
+
+    // Config values are also screened. Fill the separate 64 KiB canonical context budget.
+    let mut value = json_field(32);
+    let config = |value: &str| plugin_host::json::canonical(&serde_json::json!({"k": value}));
+    value.insert_str(
+        value.len() - 1,
+        &"x".repeat((64 << 10) - config(&value).len()),
+    );
+    let config_json = config(&value);
+    assert_eq!(config_json.len(), 64 << 10);
+    measure("maximum callback fields + 64 KiB config", &raw, config_json);
+}
+
+#[test]
 fn route_screen_catches_encoded_credential_echoes() {
     let secret = "Kaivo+S11/merchant=key&0123456789";
     let screened = route_screen(secret);

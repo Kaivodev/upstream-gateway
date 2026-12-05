@@ -1405,6 +1405,7 @@ async fn revoke_unknown_digest_before_publication() -> Result<()> {
 #[ignore = "requires PostgreSQL and packaged components"]
 async fn v3_route_refuses_encoded_credential_echoes() -> Result<()> {
     schema(Role::Trade, |s| async move {
+        let screens = s.g.0.fingerprints.screen_calls.load(Ordering::Relaxed);
         // Percent-encoded query, numeric character references and UTF-16LE: each spelling of a
         // stored credential is refused by the gateway screen before the v3 route step runs.
         let percent: String = s.secret.bytes().map(|b| format!("%{b:02X}")).collect();
@@ -1441,6 +1442,10 @@ async fn v3_route_refuses_encoded_credential_echoes() -> Result<()> {
             assert_eq!(x.error_code, "secret_leak", "{key}");
             assert_eq!(x.category(), ExecutionCategory::NotSent, "{key}");
         }
+        assert_eq!(
+            s.g.0.fingerprints.screen_calls.load(Ordering::Relaxed),
+            screens + 3
+        );
         assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), 0);
         Ok(())
     })
@@ -2363,6 +2368,75 @@ async fn start_url_routed_probe(s: &Suite) -> Result<(Gateway, OperationContext)
         ..s.ctx.clone()
     };
     Ok((g, ctx))
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
+async fn callback_boundaries_claim_and_screen_only_admitted_requests() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        let (v4, v4_ctx) = start_url_routed_probe(&s).await?;
+        let db = s.pool.get().await?;
+        let counts = || async {
+            let row = db
+                .query_one(
+                    "SELECT (SELECT count(*) FROM operations), (SELECT count(*) FROM attempts)",
+                    &[],
+                )
+                .await?;
+            anyhow::Ok((row.get::<_, i64>(0), row.get::<_, i64>(1)))
+        };
+        // V3 ignores the suffix. Pin both host outcomes to the same request without it.
+        let control = super::callback_rpcs(
+            &s.g,
+            &s.ctx,
+            CallbackPayload {
+                method: "POST".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .map(Result::unwrap);
+        for (g, ctx, is_v4) in [(&s.g, &s.ctx, false), (&v4, &v4_ctx, true)] {
+            for (name, raw, accepted) in super::callback_boundaries(is_v4) {
+                // Also exercise generation resolution from the immutable stored manifest.
+                g.0.cache.write().unwrap().remove(&ctx.package_sha256);
+                let (ops, attempts) = counts().await?;
+                let screens = g.0.fingerprints.screen_calls.load(Ordering::Relaxed);
+                let legacy_suffix = !is_v4 && raw.path_suffix.is_some();
+                for (reply, baseline) in super::callback_rpcs(g, ctx, raw)
+                    .await
+                    .into_iter()
+                    .zip(&control)
+                {
+                    if accepted {
+                        let x = reply?;
+                        if legacy_suffix {
+                            assert_eq!(
+                                (x.category(), &x.error_code, x.steps),
+                                (baseline.category(), &baseline.error_code, baseline.steps),
+                                "{name}"
+                            );
+                        }
+                    } else {
+                        assert_eq!(reply.unwrap_err().code(), Code::InvalidArgument, "{name}");
+                    }
+                }
+                let added = if accepted { 2 } else { 0 };
+                let after = counts().await?;
+                assert_eq!(after.0, ops + added, "{name}");
+                if !accepted {
+                    assert_eq!(after.1, attempts, "{name}");
+                }
+                assert_eq!(
+                    g.0.fingerprints.screen_calls.load(Ordering::Relaxed),
+                    screens + added as usize,
+                    "{name}"
+                );
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
