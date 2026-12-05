@@ -112,6 +112,13 @@ impl Sample {
                     .is_some_and(|o| o.values().all(Value::is_object))),
             "expected named members"
         );
+        ensure!(
+            visit(&v, &|s| !has_reflection_marker(s.as_bytes())
+                && !BASE64_STANDARD
+                    .decode(s)
+                    .is_ok_and(|b| has_reflection_marker(&b))),
+            "null member or reserved replay marker"
+        );
         let entries = v
             .as_object_mut()
             .unwrap()

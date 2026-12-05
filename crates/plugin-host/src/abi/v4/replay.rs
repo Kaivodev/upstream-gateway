@@ -27,11 +27,21 @@ pub(super) const SLOT_BYTES: usize = 1 << 20;
 mod codec;
 mod keys;
 mod record;
+#[cfg(feature = "reflection")]
+mod reflection;
+#[cfg(feature = "reflection")]
+pub use reflection::Reflection;
 mod sample;
 mod signature;
 mod slots;
 mod spelling;
 pub(super) use record::Recorder;
+
+const REFLECTION_MARKER: &[u8] = b"TEST_REFLECTED_CREDENTIAL";
+
+fn has_reflection_marker(bytes: &[u8]) -> bool {
+    memchr::memmem::find(bytes, REFLECTION_MARKER).is_some()
+}
 
 fn contains_marker(b: &[u8]) -> bool {
     memchr::memmem::find(b, b"{{slot:").is_some()
@@ -93,7 +103,7 @@ impl Replay {
         let mut names = BTreeSet::new();
         for (path, raw) in samples {
             ensure!(
-                !contains_marker(path.as_bytes()),
+                !contains_marker(path.as_bytes()) && !has_reflection_marker(path.as_bytes()),
                 "slot marker in sample path"
             );
             let f = sample::Sample::parse(raw, manifest)
@@ -142,7 +152,23 @@ impl Replay {
     }
     fn case(&self, f: &sample::Sample, run: &mut keys::RunKeys) -> Result<(Value, bool)> {
         let m = self.loaded.manifest();
-        let mut keys = run.case(m, &f.credentials)?;
+        let keys = run.case(m, &f.credentials)?;
+        let (input, recorder, mut protected) = Self::prepare_case(f, keys)?;
+        let mut exec = self.execute_case(input, &recorder, recorder.clone());
+        recorder.check_transport(&exec.result)?;
+        recorder.project_instruction(m, &f.operation, &mut exec)?;
+        let actual = project(exec)?;
+        recorder.scan(&mut protected)?;
+        ensure!(
+            !protected.value(&actual),
+            "secret_leak: regenerated value in actual"
+        );
+        Ok((actual, recorder.matched()))
+    }
+    fn prepare_case(
+        f: &sample::Sample,
+        mut keys: keys::Keys,
+    ) -> Result<(Input, Arc<Recorder>, Scanner)> {
         let mut slots = Vec::new();
         let mut protected = Scanner::default();
         let mut fixed = Vec::new();
@@ -157,24 +183,23 @@ impl Replay {
         }
         let (input, exchanges) = f.materialize(&slots)?;
         let recorder = Arc::new(Recorder::new(f, exchanges, keys));
-        let mut state = State::new(&self.loaded, recorder.clone(), Default::default(), &[]);
+        Ok((input, recorder, protected))
+    }
+
+    fn execute_case(
+        &self,
+        input: Input,
+        recorder: &Arc<Recorder>,
+        env: Arc<dyn crate::environment::Environment>,
+    ) -> Execution {
+        let mut state = State::new(&self.loaded, env, Default::default(), &[]);
         state.replay = Some(recorder.clone());
         #[cfg(test)]
         if let Some(configure) = self.configure_state {
             configure(&mut state);
         }
-        let mut exec = self
-            .host
-            .run_operation(&self.loaded, input, state, self.loaded.class());
-        recorder.check_transport(&exec.result)?;
-        recorder.project_instruction(m, &f.operation, &mut exec)?;
-        let actual = project(exec)?;
-        recorder.scan(&mut protected)?;
-        ensure!(
-            !protected.value(&actual),
-            "secret_leak: regenerated value in actual"
-        );
-        Ok((actual, recorder.matched()))
+        self.host
+            .run_operation(&self.loaded, input, state, self.loaded.class())
     }
 }
 fn offline_create(m: &Manifest, op: &str, requests: usize) -> bool {
@@ -215,6 +240,13 @@ fn instruction_fields(
 }
 
 fn project(e: Execution) -> Result<Value> {
+    if let Outcome::Unknown { code, .. } | Outcome::NotSent { code, .. } = &e.result {
+        check_host_code(code)?;
+    }
+    Ok(serde_json::to_value(project_fields(e))?)
+}
+
+fn project_fields(e: Execution) -> sample::Expected {
     let mut actual = sample::Expected {
         category: String::new(),
         code: None,
@@ -244,15 +276,15 @@ fn project(e: Execution) -> Result<Value> {
             ("completed", None, None)
         }
         Outcome::Rejected { code, diagnostic } => ("rejected", Some(code), diagnostic),
-        Outcome::Unknown { code, diagnostic } => ("unknown", Some(host_code(code)?), diagnostic),
-        Outcome::NotSent { code, diagnostic } => ("not_sent", Some(host_code(code)?), diagnostic),
+        Outcome::Unknown { code, diagnostic } => ("unknown", Some(code.into()), diagnostic),
+        Outcome::NotSent { code, diagnostic } => ("not_sent", Some(code.into()), diagnostic),
     };
     actual.category = category.into();
     actual.code = code;
     actual.diagnostic = diagnostic;
-    Ok(serde_json::to_value(actual)?)
+    actual
 }
-fn host_code(code: &'static str) -> Result<String> {
+fn check_host_code(code: &str) -> Result<()> {
     ensure!(
         !matches!(
             code,
@@ -265,7 +297,7 @@ fn host_code(code: &'static str) -> Result<String> {
         ),
         "replay host failure: {code}"
     );
-    Ok(code.into())
+    Ok(())
 }
 
 #[cfg(test)]

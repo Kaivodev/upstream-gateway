@@ -45,6 +45,29 @@ esac
                        "mutations": "passed", "identity_binding": "passed"},
                        "baseline": dict.fromkeys(("package_sha256", "fixtures_sha256", "regression_sha256"), "0" * 64)}
 
+    def test_reflection_failure_is_a_host_gap(self):
+        report = dict(self.report, checks={**self.report["checks"], "mutations": "failed"})
+        report["mutations"] = [{"fixture": "q.json", "operator": "reflected_credential",
+                                "verdict": {"status": "failed", "field": "token",
+                                            "label": "host_containment", "reason": "completed"}}]
+        report["findings"] = [{"severity": "error", "path": "/checks/mutations/q.json/reflected_credential",
+                               "message": "token: completed"}]
+        result = self.gate(report, 1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reflected_credential", result.stderr)
+
+    def test_unexpected_route_containment_remains_a_reported_exemption(self):
+        row = {"fixture": "route.json", "operator": "reflected_credential",
+               "verdict": {"status": "not_applicable", "field": "token",
+                           "reason": "route loads no credentials (standard 4.16)"}}
+        message = "token: route returned not_sent / secret_leak (credential in output: false)"
+        report = dict(self.report, mutations=[row], findings=[{
+            "severity": "review", "path": "/checks/mutations/route.json/reflected_credential",
+            "message": message}])
+        result = self.gate(report, 0, strict=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(message, result.stdout)
+
     def gate(self, report, code, *, strict=False, lint=0):
         path = self.root / "report.json"
         path.write_text(report if isinstance(report, str) else json.dumps(report))

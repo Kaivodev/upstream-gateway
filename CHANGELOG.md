@@ -7,18 +7,14 @@ Versions are repository tags. Plugin packages have their own versions, listed in
 - Upgraded wasmtime to 48.0.11 for RUSTSEC-2026-0633 to 0643 and 0646 to 0648; a host test pins that guarded loop-invariant work stays metered by fuel (0638).
 - ABI v4 registration now checks the pinned toolchain and any configured `v4_toolchains` additions, returning `toolchain_not_allowed` for an unlisted tuple.
 - Recorded the S11 reviews for all 32 implemented v4 capabilities and added same-commit CI checks for their implementation files. Reviewed R2 capabilities still require explicit enablement.
+- Conformance now checks host containment of reflected synthetic shared credentials in recorded responses and forwarded callbacks.
 - Published isolated draft WIT packages and added stub promotion estimates to v4 admission refusals and capability listings.
 - Published the ABI v4 rc.1 plugin author standard, manifest and replay fixture schemas, and checked registry references.
 - Development trade plugins can persist encrypted per-order state with their terminal journal record after opting in to draft migration 003 and enabling `order.state@1`.
-
 - Development ABI v4 packages now execute payments, refunds and single-payment callbacks through the gateway with journaled evidence.
-
 - The gateway admits, replays and registers ABI v4 packages in development, checks stored packages against configured capabilities on load, and offers a read-only predeployment `check`.
-
 - The v4 host can replay recorded payments, refunds and callbacks offline with fresh credentials. Reports compare validated outcomes and ordered HTTP exchanges. Host failures abort evidence generation.
-
 - The gateway supports the v0.32.0-rc.2 contract and GetHostInfo, preserves existing request digests, and returns NOT_SENT for unsupported ABI v3 inputs.
-
 - The v4 host validates full and partial refunds and resolves callback subjects, events and acknowledgements. Callback payments follow the query rules. Refunds have a binding, which the host lowers unless it sighted the refund id. Rejections and results that deny a payment or refund no longer rest on a 202, a 409 or a 500, unless the package declares the new `http.conflict-refusal@1` for 409 or `http.fault-500@1` for 500.
 
 - The v4 host supports capability-checked digest, HMAC, RSA signing and verification, constant-time equality, and AES-256-GCM opening with host-side key derivation. Graphs can decode hex and base64 credentials. HTTP placements can apply up to four digest and encoding steps while preserving the journal placeholder.

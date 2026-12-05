@@ -45,6 +45,15 @@ def check_report(report, has_fixtures, exit_code, partial_reviews):
         if has_fixtures and finding["severity"] == "review" and partial_reviews.get(path) == finding["message"]:
             continue
         detail = f"{path} {finding['message']}"
+        if path.startswith("/checks/mutations/") and path.endswith("/reflected_credential"):
+            if has_fixtures and finding["severity"] == "review" and any(
+                    m["operator"] == "reflected_credential" and m["verdict"]["status"] == "not_applicable"
+                    and path == f"/checks/mutations/{m['fixture']}/reflected_credential"
+                    for m in report["mutations"]):
+                print(f"REVIEW {detail}", flush=True)
+            else:
+                errors.append(detail)
+            continue
         parts = path.split("/", 3)
         if (has_fixtures and parts[:2] == ["", "checks"] and len(parts) >= 3
                 and parts[2] in FAMILY_CHECKS and checks[parts[2]] in {"failed", "uncovered"}):
@@ -122,6 +131,10 @@ def main():
                 print(f"{name} {time.monotonic()-start:.2f}s {report['checks']} "
                       f"probes={len(report['resource_probes'])} partial_probes={len(partial_reviews)} "
                       f"unmeasured_steps={unmeasured} peaks={report['resource_peaks']}", flush=True)
+                reflection = [m["verdict"]["status"] for m in report["mutations"]
+                              if m["operator"] == "reflected_credential"]
+                print(f"{name} reflected_credential passed={reflection.count('passed')} "
+                      f"not_applicable={reflection.count('not_applicable')}", flush=True)
                 family, errors = check_report(report, has_fixtures, result.returncode, partial_reviews)
                 if has_fixtures:
                     family_findings[name] = family

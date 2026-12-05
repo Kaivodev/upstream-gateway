@@ -1910,3 +1910,118 @@ fn aead_nonce_aad_and_key_share_the_message_budget() {
         "slot input limit"
     );
 }
+
+#[test]
+fn normal_replay_refuses_reflection_marker() {
+    let mut f = fixture("query_payment", "success");
+    f["exchanges"][0]["response"]["body"] =
+        b64([b"order|".as_slice(), REFLECTION_MARKER, b"|txn"].concat()).into();
+    let mut fs = samples();
+    fs.insert("query_payment/success.json".into(), canonical(&f));
+    let report = Replay::new(&admitted(config_manifest()).unwrap(), crypto_probe(), &fs)
+        .and_then(|r| r.run());
+    assert!(report.is_err());
+}
+
+#[test]
+fn recorder_refuses_reflection_marker() {
+    let mut f = fixture("verify_callback", "success");
+    f["input"]["raw"]["body"] = b64(REFLECTION_MARKER).into();
+    assert!(Replay::check_recorded_fixture(&config_manifest(), &canonical(&f)).is_err());
+}
+
+#[cfg(feature = "reflection")]
+mod reflection_tests {
+    use super::*;
+
+    #[test]
+    fn reflected_response_and_verify_body_require_host_containment() {
+        let replay = replay(&samples());
+        for (path, category) in [
+            ("query_payment/success.json", "unknown"),
+            ("verify_callback/success.json", "not_sent"),
+        ] {
+            let result = replay.reflect_credential(path, "shared", 0).unwrap();
+            assert_eq!(result.category, category);
+            assert_eq!(result.code.as_deref(), Some("secret_leak"));
+            assert!(!result.exposed);
+        }
+    }
+
+    #[test]
+    fn reflection_refuses_unknown_and_typed_credentials_with_plain_errors() {
+        let replay = replay(&samples());
+        for name in ["missing", "verify", "sign"] {
+            let e = replay
+                .reflect_credential("query_payment/success.json", name, 0)
+                .err()
+                .unwrap();
+            assert!(format!("{e:#}") == "reflection requires a shared credential");
+        }
+    }
+
+    #[test]
+    fn reflection_errors_after_key_generation_are_plain() {
+        let replay = replay(&samples());
+        // Interrupt the index of a slot in the admitted sealed callback. Materialization
+        // fails only after generating this run's credentials.
+        let e = replay
+            .reflect_credential("verify_callback/sealed.json", "shared", 7)
+            .err()
+            .unwrap();
+        assert!(format!("{e:#}") == "could not prepare reflection case");
+    }
+
+    #[test]
+    fn reflection_detects_a_broken_scan() {
+        let mut replay = replay(&samples());
+        // Inject a test environment that returns an independent key, so the host's
+        // prepared scanner misses the reflected replay key and verification proceeds.
+        replay.configure_state = Some(|s| s.env = Arc::new(SwappedSecret(s.env.clone())));
+        let result = replay
+            .reflect_credential("verify_callback/success.json", "shared", 0)
+            .unwrap();
+        assert_ne!(result.code.as_deref(), Some("secret_leak"));
+    }
+
+    struct SwappedSecret(Arc<dyn crate::environment::Environment>);
+    impl crate::environment::Environment for SwappedSecret {
+        fn config(&self, c: &crate::environment::Cancellation) -> Config {
+            self.0.config(c)
+        }
+        fn secret(
+            &self,
+            _: &str,
+            _: &crate::environment::Cancellation,
+        ) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+            Ok(zeroize::Zeroizing::new(vec![b'x'; 32]))
+        }
+        fn private_key(
+            &self,
+            n: &str,
+            c: &crate::environment::Cancellation,
+        ) -> Option<Arc<rsa::PrivateKey>> {
+            self.0.private_key(n, c)
+        }
+    }
+
+    #[test]
+    fn reflection_detects_emitted_log_fragments() {
+        let mut replay = replay(&samples());
+        replay.configure_state = Some(|s| {
+            let key = s.env.secret("shared", &s.cancel).unwrap();
+            let text = std::str::from_utf8(&key).unwrap();
+            for message in [&text[..8], &text[8..]] {
+                let mut event = json!({"message":message, "fields":{}});
+                s.env.log(&event);
+                if let Value::String(s) = &mut event["message"] {
+                    zeroize::Zeroize::zeroize(s);
+                }
+            }
+        });
+        let result = replay
+            .reflect_credential("verify_callback/success.json", "shared", 0)
+            .unwrap();
+        assert!(result.exposed);
+    }
+}

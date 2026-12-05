@@ -13,6 +13,7 @@ fmt:
 	cd testdata/v4-probe && cargo fmt
 	cd sdk/rust && cargo fmt --all
 check: proto-check sdk-check sdk-components ctl
+	python3 -B scripts/test_reflection_isolation.py
 	python3 -B crates/plugin-conformance/tests/test_gate.py
 	python3 -B crates/plugin-conformance/tests/test_schemas.py
 	python3 -B scripts/check-draft-wit.py

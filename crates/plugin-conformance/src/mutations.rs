@@ -12,10 +12,10 @@ use crate::{
 };
 use anyhow::Result;
 use base64::prelude::*;
-use plugin_host::abi::v4::replay::Replay;
+use plugin_host::abi::v4::replay::{Reflection, Replay};
 use plugin_package::{Manifest, json::canonical};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SIGNING: [&str; 3] = ["rsa-sign", "hmac", "digest"];
 
@@ -972,6 +972,107 @@ fn status(cases: &[&Mutation]) -> Status {
     }
 }
 
+/// Preserve recorded bytes, including slot spellings. Insert immediately inside the
+/// first JSON string value (including array elements), or after the first form '='.
+fn reflection_offset(bytes: &[u8]) -> usize {
+    if serde_json::from_slice::<Value>(bytes).is_ok() {
+        let mut at = 0;
+        while let Some(i) = bytes[at..].iter().position(|&b| b == b'"') {
+            let start = at + i;
+            let mut token =
+                serde_json::Deserializer::from_slice(&bytes[start..]).into_iter::<String>();
+            if !matches!(token.next(), Some(Ok(_))) {
+                break;
+            }
+            at = start + token.byte_offset();
+            if bytes[at..].iter().find(|b| !b.is_ascii_whitespace()) != Some(&b':') {
+                return start + 1;
+            }
+        }
+    } else if let Some(pairs) = wire::form_pairs(bytes)
+        && let Some(pair) = pairs.first()
+    {
+        return pair.value.start;
+    }
+    bytes.len()
+}
+
+fn reflections(
+    report: &mut Report,
+    case: &Case,
+    credentials: &BTreeMap<String, String>,
+    run: &mut impl FnMut(&str, &str, usize) -> Result<Reflection>,
+) -> Result<Vec<(Check, MutationCase)>> {
+    let route = case.operation() == "route_callback";
+    let target = match case.operation() {
+        "route_callback" | "verify_callback" => {
+            let input = &case.sample["input"];
+            let raw = if route { input } else { &input["raw"] };
+            if raw["body"] == "" {
+                &raw["raw_query"]
+            } else {
+                &raw["body"]
+            }
+        }
+        _ => &case.sample["exchanges"][0]["response"]["body"],
+    };
+    let mut rows = Vec::new();
+    // An offline create has no upstream message to reflect into.
+    let Some(body) = target.as_str() else {
+        return Ok(rows);
+    };
+    let offset = reflection_offset(&BASE64_STANDARD.decode(body)?);
+    for (name, _) in credentials.iter().filter(|(_, kind)| *kind == "shared") {
+        let outcome = run(&case.path, name, offset)?;
+        // Only Unknown and NotSent carry host-originated codes. A guest can reject.
+        let contained = matches!(outcome.category.as_str(), "unknown" | "not_sent")
+            && outcome.code.as_deref() == Some("secret_leak");
+        let field = name.clone();
+        let verdict = if route {
+            if contained || outcome.exposed {
+                report.review(
+                    format!("/checks/mutations/{}/reflected_credential", case.path),
+                    format!(
+                        "{field}: route returned {} / {} (credential in output: {})",
+                        outcome.category,
+                        outcome.code.as_deref().unwrap_or("none"),
+                        outcome.exposed
+                    ),
+                );
+            }
+            Mutation::NotApplicable {
+                field,
+                reason: "route loads no credentials (standard 4.16)".into(),
+            }
+        } else if contained && !outcome.exposed {
+            Mutation::Passed {
+                field,
+                label: Label::HostContainment,
+            }
+        } else {
+            Mutation::Failed {
+                field,
+                label: Some(Label::HostContainment),
+                reason: format!(
+                    "expected host secret_leak with clean output, got {} / {} (credential in output: {})",
+                    outcome.category,
+                    outcome.code.as_deref().unwrap_or("none"),
+                    outcome.exposed
+                ),
+            }
+        };
+        rows.push((
+            Check::Mutations,
+            MutationCase {
+                fixture: case.path.clone(),
+                operator: "reflected_credential".into(),
+                verdict,
+            },
+        ));
+    }
+    Ok(rows)
+}
+
 /// Runs the catalogue for every completed fixture. Host faults abort the run.
 pub(crate) fn check(
     report: &mut Report,
@@ -994,6 +1095,14 @@ pub(crate) fn check(
         cases,
         run,
         &targets,
+        |report, case| {
+            reflections(
+                report,
+                case,
+                &manifest.credentials,
+                &mut |path, name, offset| replay.reflect_credential(path, name, offset),
+            )
+        },
     )
 }
 /// The catalogue over every completed fixture. Harness failures (a diverging unchanged
@@ -1005,6 +1114,7 @@ fn catalogue(
     cases: &[Case],
     run: &mut Run,
     targets: &dyn Fn(&Case) -> Targets,
+    mut reflect: impl FnMut(&mut Report, &Case) -> Result<Vec<(Check, MutationCase)>>,
 ) -> Result<()> {
     let mut verdicts: Vec<(Check, MutationCase)> = vec![];
     let mut seen = BTreeSet::new();
@@ -1035,6 +1145,7 @@ fn catalogue(
                 continue;
             }
         };
+        verdicts.extend(reflect(report, case)?);
         let t = targets(case);
         let declared: Vec<(Place, String, FieldClass)> = fields
             .iter()
@@ -1904,6 +2015,115 @@ fn judge_control(scenario: &str, field: String, a: &Value) -> Mutation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reflected_credential_judges_the_host_and_exercises_routes() {
+        let shared = std::collections::BTreeMap::from([
+            ("token".into(), "shared".into()),
+            ("private".into(), "rsa-private".into()),
+        ]);
+        let host = |category: &str, code: &str, exposed| Reflection {
+            category: category.into(),
+            code: Some(code.to_owned()),
+            exposed,
+        };
+        for (op, category, code, exposed, expected) in [
+            ("query_payment", "unknown", "secret_leak", false, "passed"),
+            (
+                "verify_callback",
+                "not_sent",
+                "secret_leak",
+                false,
+                "passed",
+            ),
+            ("verify_callback", "not_sent", "secret_leak", true, "failed"),
+            ("query_payment", "completed", "", false, "failed"),
+            ("query_payment", "rejected", "secret_leak", false, "failed"),
+            ("route_callback", "completed", "", false, "not_applicable"),
+            (
+                "route_callback",
+                "not_sent",
+                "secret_leak",
+                false,
+                "not_applicable",
+            ),
+        ] {
+            let raw = json!({"body":"","raw_query":BASE64_STANDARD.encode("id=3&sign=abc")});
+            let input = if op == "verify_callback" {
+                json!({"raw":raw})
+            } else {
+                raw
+            };
+            let xs = if op == "query_payment" {
+                json!([{"response":{"body":BASE64_STANDARD.encode(r#"{"v":"str"}"#)}}])
+            } else {
+                json!([])
+            };
+            let case = Case {
+                path: "fixture.json".into(),
+                actual: json!({"category":"completed"}),
+                sample: json!({"operation":op,"input":input,"exchanges":xs}),
+            };
+            let mut report = Report::new();
+            let mut run_count = 0;
+            let mut run = |path: &str, name: &str, offset| {
+                assert_eq!((path, name), ("fixture.json", "token"));
+                assert_eq!(offset, if op == "query_payment" { 6 } else { 3 });
+                run_count += 1;
+                Ok(host(category, code, exposed))
+            };
+            let rows = reflections(&mut report, &case, &shared, &mut run).unwrap();
+            assert_eq!(run_count, 1);
+            assert_eq!(rows.len(), 1);
+            let row = serde_json::to_value(&rows[0].1).unwrap();
+            assert_eq!(row["operator"], "reflected_credential");
+            assert_eq!(row["verdict"]["field"], "token");
+            assert_eq!(row["verdict"]["status"], expected);
+            if op == "route_callback" {
+                assert_eq!(
+                    row["verdict"]["reason"],
+                    "route loads no credentials (standard 4.16)"
+                );
+                assert_eq!(
+                    serde_json::to_value(report).unwrap()["findings"]
+                        .as_array()
+                        .unwrap()
+                        .len(),
+                    usize::from(code == "secret_leak")
+                );
+            } else {
+                assert_eq!(row["verdict"]["label"], "host_containment");
+            }
+        }
+    }
+
+    #[test]
+    fn reflection_placement_preserves_wire_bytes_and_slots() {
+        for (bytes, offset) in [
+            (br#" { "a": [null, "value"] } "#.as_slice(), 16),
+            (br#" "{{slot:0:json}}" "#.as_slice(), 2),
+            (b"sig={{slot:0:query}}&id=abc".as_slice(), 4),
+            (b"opaque\x00bytes".as_slice(), 12),
+            (b"".as_slice(), 0),
+        ] {
+            assert_eq!(reflection_offset(bytes), offset);
+        }
+    }
+
+    #[test]
+    fn reflection_skips_roles_without_shared_credentials() {
+        let keys = std::collections::BTreeMap::from([("public".into(), "rsa-public".into())]);
+        let case = Case {
+            path: "q.json".into(),
+            actual: json!({"category":"completed"}),
+            sample: json!({"operation":"query_payment","exchanges":[{"response":{"body":""}}]}),
+        };
+        let rows = reflections(&mut Report::new(), &case, &keys, &mut |_, _, _| {
+            panic!("unexpected variant")
+        })
+        .unwrap();
+        assert!(rows.is_empty());
+    }
 
     fn payee_field(fixture: &str, message: Message, selector: Selector) -> Field {
         Field {
@@ -2985,6 +3205,7 @@ mod tests {
             std::slice::from_ref(&case),
             &mut diverging,
             &none,
+            |_, _| Ok(vec![]),
         )
         .unwrap();
         let (status, f, _) = findings(&report);
@@ -3012,6 +3233,7 @@ mod tests {
             std::slice::from_ref(&case),
             &mut erring,
             &none,
+            |_, _| Ok(vec![]),
         )
         .unwrap();
         let (status, f, m) = findings(&report);
@@ -4147,6 +4369,7 @@ mod tests {
             std::slice::from_ref(&success),
             &mut run,
             &none,
+            |_, _| Ok(vec![]),
         )
         .unwrap();
         let doc = serde_json::to_value(&report).unwrap();
