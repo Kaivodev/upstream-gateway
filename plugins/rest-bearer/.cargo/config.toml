@@ -1,0 +1,8 @@
+[net]
+offline = true
+
+[source.crates-io]
+replace-with = "sdk-vendor"
+
+[source.sdk-vendor]
+directory = "../../third_party/cargo"

@@ -1,0 +1,60 @@
+{
+  "wire": {
+    "method": "POST",
+    "path_suffix": "rb-cb-amount-mismatch",
+    "raw_query": "",
+    "headers": {
+      "user-agent": [
+        "Go-http-client/1.1"
+      ],
+      "content-type": [
+        "application/json"
+      ],
+      "rb-delivery": [
+        "ev_jx6bqkfisrb4kacskyjpwkzgjq"
+      ],
+      "rb-timestamp": [
+        "1767323045000"
+      ],
+      "accept-encoding": [
+        "gzip"
+      ],
+      "rb-signature": [
+        "hmac-sha256={{slot:0}}"
+      ]
+    },
+    "body": "eyJjcmVhdGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS4wMDBaIiwiZXZlbnRfaWQiOiJldl9qeDZicWtmaXNyYjRrYWNza3lqcHdremdqcSIsIm9iamVjdCI6eyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MSIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiLwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkPCfjJDwn4yQ8J+MkCIsImV4cGlyZXNfYXQiOiIyMDI2LTAxLTAyVDAzOjE5OjA1LjAwMFoiLCJmZWUiOiIwLjAwIiwiaWQiOiJwbV9tNnVvNm8yNmQ1Y3ZhcnY0bTZ2bTI2cGh4NCIsIm1lcmNoYW50X3JlZmVyZW5jZSI6InJiLWNiLWFtb3VudC1taXNtYXRjaCIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUxIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MSIsInJlZnVuZGVkIjoiMC4wMCIsInNlcXVlbmNlIjoyLCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9LCJ0eXBlIjoicGF5bWVudC51cGRhdGVkIn0="
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "rb-signature",
+        "prefix": "hmac-sha256="
+      },
+      "op": "hmac",
+      "algorithm": "sha256",
+      "encoding": "hex",
+      "key": {
+        "secret": "webhook_secret",
+        "decode": "hex"
+      },
+      "parts_from": [
+        {
+          "header": "rb-timestamp"
+        },
+        {
+          "literal": "Og=="
+        },
+        {
+          "header": "rb-delivery"
+        },
+        {
+          "literal": "Og=="
+        },
+        {
+          "body": true
+        }
+      ]
+    }
+  ]
+}

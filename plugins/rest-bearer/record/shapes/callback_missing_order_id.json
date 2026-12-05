@@ -1,0 +1,60 @@
+{
+  "wire": {
+    "method": "POST",
+    "path_suffix": "rb-unbound-parent",
+    "raw_query": "",
+    "headers": {
+      "user-agent": [
+        "Go-http-client/1.1"
+      ],
+      "content-type": [
+        "application/json"
+      ],
+      "rb-delivery": [
+        "ev_rn2vufy5w3hmtzeolauqbbwv3e"
+      ],
+      "rb-timestamp": [
+        "1767323045000"
+      ],
+      "accept-encoding": [
+        "gzip"
+      ],
+      "rb-signature": [
+        "hmac-sha256={{slot:0}}"
+      ]
+    },
+    "body": "eyJjcmVhdGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS4wMDBaIiwiZXZlbnRfaWQiOiJldl9ybjJ2dWZ5NXczaG10emVvbGF1cWJid3YzZSIsIm9iamVjdCI6eyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiLTAuMjUiLCJjb21wbGV0ZWRfYXQiOm51bGwsImNyZWF0ZWRfYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoiLCJjdXJyZW5jeSI6IkNOWSIsImZhaWx1cmVfcmVhc29uIjpudWxsLCJpZCI6InBtX2N4bHk2Y2l3ajNueDZ4NzJrN3VsYXJsM3N1IiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItaW5kZXBlbmRlbnQtcmV0dXJuIiwicGFyZW50X2lkIjoicG1fNDYyN3A2eDRhNHRkenV5aXdpc2s1cmp5M3EiLCJzZXF1ZW5jZSI6MSwic3RhdHVzIjoicGVuZGluZyIsInR5cGUiOiJyZWZ1bmQifSwidHlwZSI6InJlZnVuZC51cGRhdGVkIn0="
+  },
+  "slots": [
+    {
+      "at": {
+        "header": "rb-signature",
+        "prefix": "hmac-sha256="
+      },
+      "op": "hmac",
+      "algorithm": "sha256",
+      "encoding": "hex",
+      "key": {
+        "secret": "webhook_secret",
+        "decode": "hex"
+      },
+      "parts_from": [
+        {
+          "header": "rb-timestamp"
+        },
+        {
+          "literal": "Og=="
+        },
+        {
+          "header": "rb-delivery"
+        },
+        {
+          "literal": "Og=="
+        },
+        {
+          "body": true
+        }
+      ]
+    }
+  ]
+}

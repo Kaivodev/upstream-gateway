@@ -1,0 +1,11 @@
+[package]
+name = "rest-bearer-protocol"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kaivo-upstream-sdk = { path = "../../../sdk/rust", default-features = false }
+
+[lints]
+workspace = true

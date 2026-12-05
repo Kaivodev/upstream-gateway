@@ -1,0 +1,240 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/account"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/merchant_reference"
+      },
+      "class": "order_id"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/status"
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/paid_at"
+      },
+      "class": "paid_time"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/amount"
+      },
+      "class": "amount"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/object/account"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/object/merchant_reference"
+      },
+      "class": "order_id"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/object/status"
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/object/paid_at"
+      },
+      "class": "paid_time"
+    },
+    {
+      "fixture": "verify_callback/success",
+      "message": {
+        "callback": "body"
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/object/amount"
+      },
+      "class": "amount"
+    },
+    {
+      "fixture": "create_payment/deferred",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/status"
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "query_payment/driver_30_3",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/status"
+      },
+      "class": "native_status"
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Frozen REST Bearer v1 sections 4 and 6. Confirmed paid, open or provisional, expired or cancelled, and contradictory or refunded snapshots are projected by protocol/src/observation.rs."
+  },
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "GET",
+      "path": "/v1/payments",
+      "credential": "trade_token",
+      "use": "placement",
+      "authority": "read_only"
+    }
+  ],
+  "callback": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Section 6 delivers full charge snapshots. A refund update is an unknown hint bound to the parent payment. See protocol/src/callback.rs."
+  },
+  "refunds": {
+    "partial": true
+  },
+  "unsigned_messages": [
+    {
+      "operation": "create_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "close_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "close_payment",
+      "message": {
+        "exchange": 1
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "close_payment",
+      "message": {
+        "exchange": 2
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "close_payment",
+      "message": {
+        "exchange": 3
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "create_refund",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "create_refund",
+      "message": {
+        "exchange": 1
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "query_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "query_refund",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "query_refund",
+      "message": {
+        "exchange": 1
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    }
+  ]
+}

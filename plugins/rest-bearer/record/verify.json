@@ -1,0 +1,926 @@
+{
+  "version": 1,
+  "role": "verify",
+  "account": "rest-demo",
+  "endpoints": {
+    "api": "sim"
+  },
+  "credentials": {
+    "read_token": {
+      "sim": "read_token"
+    }
+  },
+  "config": {
+    "base_url": "https://sim.beta.kaivoo.ai"
+  },
+  "public_identities": {
+    "merchant_account": {
+      "config": "account",
+      "expected": "acct_0000000000000159"
+    },
+    "style": {
+      "expected": "rest-bearer"
+    }
+  },
+  "scenarios": [
+    {
+      "name": "query_payment/success",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "rb-verify-charge",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "status": "paid",
+                "binding": "order-id",
+                "references": [],
+                "movements": [
+                  {
+                    "kind": "charge",
+                    "money": {
+                      "amount": "150",
+                      "currency": "CNY"
+                    },
+                    "final": true,
+                    "occurred_at": "2026-01-02T03:04:05Z"
+                  }
+                ],
+                "facts": [],
+                "upstream_id": "pm_6rftwyoss322zhv6lvv2es3nva",
+                "paid_at": "2026-01-02T03:04:05Z"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtXzZyZnR3eW9zczMyMnpodjZsdnYyZXMzbnZhIiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LWNoYXJnZSIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4wMCIsInNlcXVlbmNlIjozLCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "FxppIXVsLk3d4nwO56Y0Nswh2+bwqrdwedXeoWnIZ9o="
+    },
+    {
+      "name": "query_payment/late_payment",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": [],
+            "upstream_id": "pm_6rftwyoss322zhv6lvv2es3nva"
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "rb-verify-charge",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "status": "paid",
+                "binding": "order-id",
+                "references": [],
+                "movements": [
+                  {
+                    "kind": "charge",
+                    "money": {
+                      "amount": "150",
+                      "currency": "CNY"
+                    },
+                    "final": true,
+                    "occurred_at": "2026-01-02T03:04:05Z"
+                  }
+                ],
+                "facts": [],
+                "upstream_id": "pm_6rftwyoss322zhv6lvv2es3nva",
+                "paid_at": "2026-01-02T03:04:05Z"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtXzZyZnR3eW9zczMyMnpodjZsdnYyZXMzbnZhIiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LWNoYXJnZSIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4wMCIsInNlcXVlbmNlIjozLCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "9XJ0gcX6pcbWCzhy4rInH7uRic4CxdSJq8OShq/QaUk="
+    },
+    {
+      "name": "query_payment/rejected",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true,
+              "query_not_found": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 1,
+            "responses": 1,
+            "code": "not_found"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbXX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "Yr3VxEvaY4Gu8+jVurSSBvaSwgnJ0l/eCpWkzIF2C4k="
+    },
+    {
+      "name": "query_payment/timeout",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "disconnect"
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 0,
+            "code": "transport_response"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "OhG6gYP7NGetEWyWMxVzCZDH46eNPy40bjdnvIY3/jE="
+    },
+    {
+      "name": "query_payment/signature_error",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "malformed"
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "malformed"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJlcnJvciI6"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "my1pWwmXXyW9sjmzlbkHE9SHbeoyG4BXqxLruCQQ5ZA="
+    },
+    {
+      "name": "query_payment/amount_mismatch",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true,
+              "query_amount": 151
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "amount_mismatch"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MSIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtXzZyZnR3eW9zczMyMnpodjZsdnYyZXMzbnZhIiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LWNoYXJnZSIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4wMCIsInNlcXVlbmNlIjozLCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "1ZZ2YphcLiZDsQ6hb3aWV9szT/2JvhIyYkIhrTEgZlg="
+    },
+    {
+      "name": "query_payment/wrong_payee",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true,
+              "identity_mismatch": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 1,
+            "responses": 1,
+            "code": "upstream_unknown",
+            "diagnostic": "identity_mismatch"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTUwIiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtXzZyZnR3eW9zczMyMnpodjZsdnYyZXMzbnZhIiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LWNoYXJnZSIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4wMCIsInNlcXVlbmNlIjozLCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "sHXtoQFLLkSma22P8aOdvO80sIC/znL4Digvs3lfETg="
+    },
+    {
+      "name": "query_refund/success",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent-r1",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "rb-verify-parent",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2026-01-01T00:00:00Z",
+              "facts": [],
+              "references": []
+            },
+            "refund_id": "rb-verify-parent-r1",
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            },
+            "total": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 2,
+            "responses": 2,
+            "result": {
+              "refund": {
+                "order_id": "rb-verify-parent",
+                "refund_id": "rb-verify-parent-r1",
+                "money": {
+                  "amount": "25",
+                  "currency": "CNY"
+                },
+                "total": {
+                  "amount": "25",
+                  "currency": "CNY"
+                },
+                "upstream_refund_id": "pm_zxpfs3mvsbl7ypuueqjsmqx5ba",
+                "status": "succeeded",
+                "binding": "refund-id",
+                "facts": [],
+                "succeeded_at": "2026-01-02T03:04:05Z"
+              }
+            }
+          },
+          "response_shape": [
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtX2JpYzJocmFjZ3NucTZicGRrZ3R4NnUzbGZ1IiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LXBhcmVudCIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4zMiIsInNlcXVlbmNlIjo0LCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+            },
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiLTAuMjUiLCJjb21wbGV0ZWRfYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoiLCJjcmVhdGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS4wMDBaIiwiY3VycmVuY3kiOiJDTlkiLCJmYWlsdXJlX3JlYXNvbiI6bnVsbCwiaWQiOiJwbV96eHBmczNtdnNibDd5cHV1ZXFqc21xeDViYSIsIm1lcmNoYW50X3JlZmVyZW5jZSI6InJiLXZlcmlmeS1wYXJlbnQtcjEiLCJwYXJlbnRfaWQiOiJwbV9iaWMyaHJhY2dzbnE2YnBka2d0eDZ1M2xmdSIsInNlcXVlbmNlIjoyLCJzdGF0dXMiOiJzdWNjZWVkZWQiLCJ0eXBlIjoicmVmdW5kIn1dfQo="
+            }
+          ]
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "Yh0O14pOF0d4VROOIXg7vjq27RCym8p7h7xrmFxe9zM="
+    },
+    {
+      "name": "query_refund/rejected",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent-r1",
+            "json": {
+              "callback_disabled": true,
+              "query_not_found": true
+            }
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "rb-verify-parent",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2026-01-01T00:00:00Z",
+              "facts": [],
+              "references": []
+            },
+            "refund_id": "rb-verify-parent-r1",
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            },
+            "total": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "rejected",
+            "requests": 2,
+            "responses": 2,
+            "code": "resource_not_found"
+          },
+          "response_shape": [
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtX2JpYzJocmFjZ3NucTZicGRrZ3R4NnUzbGZ1IiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LXBhcmVudCIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4zMiIsInNlcXVlbmNlIjo0LCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+            },
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbXX0K"
+            }
+          ]
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "JeweqdUGGeZbmy0J4QbsuTificMW0rzltVjL5Il1ZX8="
+    },
+    {
+      "name": "query_refund/timeout",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent-r1",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "disconnect"
+            }
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "rb-verify-parent",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2026-01-01T00:00:00Z",
+              "facts": [],
+              "references": []
+            },
+            "refund_id": "rb-verify-parent-r1",
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            },
+            "total": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 2,
+            "responses": 1,
+            "code": "transport_response"
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtX2JpYzJocmFjZ3NucTZicGRrZ3R4NnUzbGZ1IiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LXBhcmVudCIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4zMiIsInNlcXVlbmNlIjo0LCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "IxpS0Wcr73kTjs43yKzFwoXMHRVmlPs8fQntxLNkRdU="
+    },
+    {
+      "name": "query_refund/signature_error",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent-r1",
+            "json": {
+              "callback_disabled": true,
+              "api_fault": "malformed"
+            }
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "rb-verify-parent",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2026-01-01T00:00:00Z",
+              "facts": [],
+              "references": []
+            },
+            "refund_id": "rb-verify-parent-r1",
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            },
+            "total": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 2,
+            "responses": 2,
+            "code": "upstream_unknown",
+            "diagnostic": "malformed"
+          },
+          "response_shape": [
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtX2JpYzJocmFjZ3NucTZicGRrZ3R4NnUzbGZ1IiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LXBhcmVudCIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4zMiIsInNlcXVlbmNlIjo0LCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+            },
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJlcnJvciI6"
+            }
+          ]
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "pwM61PDzrEdp0McrqQBsVZ4XNc5sRX24KsjQ/hevbW8="
+    },
+    {
+      "name": "query_refund/amount_mismatch",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent",
+            "json": {
+              "callback_disabled": true
+            }
+          }
+        },
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-parent-r1",
+            "json": {
+              "callback_disabled": true,
+              "query_amount": 26
+            }
+          }
+        },
+        {
+          "run": "query_refund",
+          "input": {
+            "order": {
+              "order_id": "rb-verify-parent",
+              "money": {
+                "amount": "150",
+                "currency": "CNY"
+              },
+              "created_at": "2026-01-01T00:00:00Z",
+              "facts": [],
+              "references": []
+            },
+            "refund_id": "rb-verify-parent-r1",
+            "money": {
+              "amount": "25",
+              "currency": "CNY"
+            },
+            "total": {
+              "amount": "25",
+              "currency": "CNY"
+            }
+          },
+          "expect": {
+            "category": "unknown",
+            "requests": 2,
+            "responses": 2,
+            "code": "amount_mismatch"
+          },
+          "response_shape": [
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6dHJ1ZSwiY3JlYXRlZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsImN1cnJlbmN5IjoiQ05ZIiwiZGVzY3JpcHRpb24iOiJWZXJpZmljYXRpb24gc2FtcGxlIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMDM6MTk6MDUuMDAwWiIsImZlZSI6IjAuMDAiLCJpZCI6InBtX2JpYzJocmFjZ3NucTZicGRrZ3R4NnUzbGZ1IiwibWVyY2hhbnRfcmVmZXJlbmNlIjoicmItdmVyaWZ5LXBhcmVudCIsIm1ldGhvZCI6ImJhbmsiLCJuZXQiOiIxLjUwIiwicGFpZF9hdCI6IjIwMjYtMDEtMDJUMDM6MDQ6MDUuMDAwWiIsInBhcnRzIjpbeyJhbW91bnQiOiIxLjUwIiwiYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoifV0sInJlY2VpdmVkIjoiMS41MCIsInJlZnVuZGVkIjoiMC4zMiIsInNlcXVlbmNlIjo0LCJzdGF0dXMiOiJwYWlkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+            },
+            {
+              "status": 200,
+              "headers": {
+                "cache-control": [
+                  "no-store"
+                ],
+                "content-type": [
+                  "application/json"
+                ],
+                "x-content-type-options": [
+                  "nosniff"
+                ]
+              },
+              "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiLTAuMjYiLCJjb21wbGV0ZWRfYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoiLCJjcmVhdGVkX2F0IjoiMjAyNi0wMS0wMlQwMzowNDowNS4wMDBaIiwiY3VycmVuY3kiOiJDTlkiLCJmYWlsdXJlX3JlYXNvbiI6bnVsbCwiaWQiOiJwbV96eHBmczNtdnNibDd5cHV1ZXFqc21xeDViYSIsIm1lcmNoYW50X3JlZmVyZW5jZSI6InJiLXZlcmlmeS1wYXJlbnQtcjEiLCJwYXJlbnRfaWQiOiJwbV9iaWMyaHJhY2dzbnE2YnBka2d0eDZ1M2xmdSIsInNlcXVlbmNlIjoyLCJzdGF0dXMiOiJzdWNjZWVkZWQiLCJ0eXBlIjoicmVmdW5kIn1dfQo="
+            }
+          ]
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "sswGCgYOP4Xv0AUhV52NDShpc/5ZbZobiHRPYnTg280="
+    },
+    {
+      "name": "query_payment/closed_with_paid_at",
+      "actions": [
+        {
+          "control": {
+            "method": "PUT",
+            "path": "/__test/scenarios/rest-demo/rb-verify-charge",
+            "json": {
+              "callback_disabled": true,
+              "content_query_closed_with_paid_time": true
+            }
+          }
+        },
+        {
+          "run": "query_payment",
+          "input": {
+            "order_id": "rb-verify-charge",
+            "money": {
+              "amount": "150",
+              "currency": "CNY"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "facts": [],
+            "references": []
+          },
+          "expect": {
+            "category": "completed",
+            "requests": 1,
+            "responses": 1,
+            "result": {
+              "payment": {
+                "order_id": "rb-verify-charge",
+                "money": {
+                  "amount": "150",
+                  "currency": "CNY"
+                },
+                "status": "unknown",
+                "binding": "order-id",
+                "references": [],
+                "movements": [],
+                "facts": [],
+                "paid_at": "2026-01-02T03:04:05Z"
+              }
+            }
+          },
+          "response_shape": {
+            "status": 200,
+            "headers": {
+              "cache-control": [
+                "no-store"
+              ],
+              "content-type": [
+                "application/json"
+              ],
+              "x-content-type-options": [
+                "nosniff"
+              ]
+            },
+            "body": "eyJkYXRhIjpbeyJhY2NvdW50IjoiYWNjdF8wMDAwMDAwMDAwMDAwMTU5IiwiYW1vdW50IjoiMS41MCIsImNvbmZpcm1lZCI6ZmFsc2UsImNyZWF0ZWRfYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoiLCJjdXJyZW5jeSI6IkNOWSIsImRlc2NyaXB0aW9uIjoiVmVyaWZpY2F0aW9uIHNhbXBsZSIsImV4cGlyZXNfYXQiOiIyMDI2LTAxLTAyVDAzOjE5OjA1LjAwMFoiLCJmZWUiOiIwLjAwIiwiaWQiOiJwbV82cmZ0d3lvc3MzMjJ6aHY2bHZ2MmVzM252YSIsIm1lcmNoYW50X3JlZmVyZW5jZSI6InJiLXZlcmlmeS1jaGFyZ2UiLCJtZXRob2QiOiJiYW5rIiwibmV0IjoiMC4wMCIsInBhaWRfYXQiOiIyMDI2LTAxLTAyVDAzOjA0OjA1LjAwMFoiLCJwYXJ0cyI6W10sInJlY2VpdmVkIjoiMC4wMCIsInJlZnVuZGVkIjoiMC4wMCIsInNlcXVlbmNlIjozLCJzdGF0dXMiOiJleHBpcmVkIiwidHlwZSI6ImNoYXJnZSJ9XX0K"
+          }
+        }
+      ],
+      "clock": "2026-01-02T03:04:05Z",
+      "random_seed": "Ym4dPqwcVSDSgSTAAK/ctE/b4SCksqVzT5eG52G7aw4="
+    }
+  ]
+}

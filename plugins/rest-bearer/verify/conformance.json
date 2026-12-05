@@ -1,0 +1,109 @@
+{
+  "schema": "kaivo.plugin.declarations.v1",
+  "fields": [
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/account"
+      },
+      "class": "payee"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/merchant_reference"
+      },
+      "class": "order_id"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/status"
+      },
+      "class": "native_status"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/paid_at"
+      },
+      "class": "paid_time"
+    },
+    {
+      "fixture": "query_payment/success",
+      "message": {
+        "exchange": 0
+      },
+      "selector": {
+        "kind": "json",
+        "pointer": "/data/0/amount"
+      },
+      "class": "amount"
+    }
+  ],
+  "query": {
+    "statuses": [
+      "pending",
+      "paid",
+      "closed",
+      "unknown"
+    ],
+    "evidence": "Frozen REST Bearer v1 sections 4 and 6. Confirmed paid, open or provisional, expired or cancelled, and contradictory or refunded snapshots are projected by protocol/src/observation.rs."
+  },
+  "routes": [
+    {
+      "endpoint": "api",
+      "method": "GET",
+      "path": "/v1/payments",
+      "credential": "read_token",
+      "use": "placement",
+      "authority": "read_only"
+    }
+  ],
+  "credential_authority": [
+    {
+      "credential": "read_token",
+      "scope": "read_only",
+      "evidence": "Frozen REST Bearer v1 section 2 grants read_token GET access only. POST returns 401."
+    }
+  ],
+  "unsigned_messages": [
+    {
+      "operation": "query_payment",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "query_refund",
+      "message": {
+        "exchange": 0
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    },
+    {
+      "operation": "query_refund",
+      "message": {
+        "exchange": 1
+      },
+      "evidence": "Section 2 authenticates the request with a bearer token. The HTTP response is unsigned."
+    }
+  ]
+}
