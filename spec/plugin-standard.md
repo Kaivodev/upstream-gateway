@@ -451,7 +451,7 @@ Place `{{slot:N}}` (raw bytes), `{{slot:N:query}}` (percent encoded), or `{{slot
 
 **Evidence.** Compare every validated outcome and consume the entire exchange sequence. The canonical report has `version: 4`, `package_sha256`, `passed` and sorted `cases`, each with `path`, `fixture_sha256`, `actual` and `passed`. `actual` has the same shape as `expected`. Only a passing report exposes the three approval digests. Host-originated `sandbox_timeout`, `host_busy`, `cancelled`, `host_service`, `credential_unavailable`, `transport_unavailable` or an unrecorded `transport_error` abort the **whole run**. A guest rejection bearing the same text remains a case result. A protected value in the projected actual also aborts replay.
 
-For each completed fixture with a response or forwarded callback, conformance reflects each freshly generated `shared` credential into the first response body or the forwarded callback body (query if empty) and requires the host's `secret_leak` with no credential in output. Callback routing is not applicable because it loads no credentials (4.16).
+For each completed fixture with a response or forwarded callback, conformance reflects each freshly generated `shared` credential into the first response body or the forwarded callback body (query if empty) and requires the host's `secret_leak` with no credential in output. Callback routing is not applicable because it loads no credentials (4.9).
 
 Every declared operation MUST supply these named replay scenarios:
 

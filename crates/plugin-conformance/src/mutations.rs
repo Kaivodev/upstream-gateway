@@ -1042,7 +1042,7 @@ fn reflections(
             }
             Mutation::NotApplicable {
                 field,
-                reason: "route loads no credentials (standard 4.16)".into(),
+                reason: "route loads no credentials (standard 4.9)".into(),
             }
         } else if contained && !outcome.exposed {
             Mutation::Passed {
@@ -2082,7 +2082,7 @@ mod tests {
             if op == "route_callback" {
                 assert_eq!(
                     row["verdict"]["reason"],
-                    "route loads no credentials (standard 4.16)"
+                    "route loads no credentials (standard 4.9)"
                 );
                 assert_eq!(
                     serde_json::to_value(report).unwrap()["findings"]

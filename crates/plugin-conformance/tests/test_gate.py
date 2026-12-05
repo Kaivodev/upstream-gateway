@@ -59,7 +59,7 @@ esac
     def test_unexpected_route_containment_remains_a_reported_exemption(self):
         row = {"fixture": "route.json", "operator": "reflected_credential",
                "verdict": {"status": "not_applicable", "field": "token",
-                           "reason": "route loads no credentials (standard 4.16)"}}
+                           "reason": "route loads no credentials (standard 4.9)"}}
         message = "token: route returned not_sent / secret_leak (credential in output: false)"
         report = dict(self.report, mutations=[row], findings=[{
             "severity": "review", "path": "/checks/mutations/route.json/reflected_credential",
