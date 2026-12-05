@@ -47,6 +47,9 @@ impl Fingerprints {
         config: &BTreeMap<String, String>,
         include_path: bool,
     ) -> Result<bool, Status> {
+        if markers.is_empty() {
+            return Ok(false);
+        }
         let mut index = BTreeMap::<usize, BTreeMap<&[u8], Vec<(usize, &[u8])>>>::new();
         for m in markers {
             if m.len() != 68 {
@@ -97,7 +100,9 @@ impl Fingerprints {
         }
         fields.extend(config.values().map(String::as_bytes));
         Ok(fields.into_iter().any(|field| {
-            matches(field) || plugin_host::json::escaped_strings_match(field, matches)
+            plugin_host::screen_views_match(field, |view| {
+                matches(view) || plugin_host::json::escaped_strings_match(view, matches)
+            })
         }))
     }
 }

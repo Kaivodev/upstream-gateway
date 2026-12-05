@@ -764,6 +764,86 @@ fn callback_screening_includes_the_address_suffix_only_for_v4() {
     );
 }
 
+fn route_screen(secret: &str) -> impl Fn(&CallbackPayload) -> bool {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).unwrap();
+    let scanner = callback::Fingerprints::new(&key);
+    let markers = scanner.describe(&std::collections::BTreeMap::from([(
+        "key".into(),
+        zeroize::Zeroizing::new(secret.to_owned()),
+    )]));
+    move |raw| {
+        scanner
+            .contains(&markers, raw, &Default::default(), false)
+            .unwrap()
+    }
+}
+
+#[test]
+fn route_screen_catches_encoded_credential_echoes() {
+    let secret = "Kaivo+S11/merchant=key&0123456789";
+    let screened = route_screen(secret);
+    let query = |value: &str| CallbackPayload {
+        method: "GET".into(),
+        raw_query: format!("trade_no=1&param={value}").into_bytes(),
+        ..Default::default()
+    };
+    let body = |body| CallbackPayload {
+        method: "POST".into(),
+        body,
+        ..Default::default()
+    };
+    let pct: String = secret
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    assert!(screened(&query(secret)));
+    let mut missed = Vec::new();
+    for (name, raw) in [
+        ("percent", query(&pct)),
+        ("literal plus", query(&pct.replace("%2B", "+"))),
+        ("named reference", query(&secret.replace('&', "&amp;"))),
+        ("uppercase X", query(&secret.replace('&', "&#X0026;"))),
+        (
+            "UTF-16",
+            body(secret.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        ),
+        (
+            "percent then JSON",
+            body(format!("%22{}%22", pct.replace("%2F", r"\u002f")).into_bytes()),
+        ),
+    ] {
+        if !screened(&raw) {
+            missed.push(name);
+        }
+    }
+    let with_space = secret.replace('/', " ");
+    if !route_screen(&with_space)(&body(
+        format!("param={}", pct.replace("%2F", "+")).into_bytes(),
+    )) {
+        missed.push("form");
+    }
+    assert!(missed.is_empty(), "missed views: {missed:?}");
+}
+
+#[test]
+fn route_screen_known_residual_md5hex_placement_transform_pending_part_b() {
+    use md5::Digest;
+    let secret = "Kaivo+S11/merchant=key&0123456789";
+    let md5hex = hex(&md5::Md5::digest(secret.as_bytes()));
+    assert!(!route_screen(secret)(&CallbackPayload {
+        method: "GET".into(),
+        raw_query: format!("trade_no=1&param={md5hex}").into_bytes(),
+        ..Default::default()
+    }));
+}
+
 #[test]
 fn malformed_refund_amounts_keep_v3_wire_errors_and_reach_the_v4_host_check() {
     for (amount, total) in [

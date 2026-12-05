@@ -1403,6 +1403,52 @@ async fn revoke_unknown_digest_before_publication() -> Result<()> {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL and packaged components"]
+async fn v3_route_refuses_encoded_credential_echoes() -> Result<()> {
+    schema(Role::Trade, |s| async move {
+        // Percent-encoded query, numeric character references and UTF-16LE: each spelling of a
+        // stored credential is refused by the gateway screen before the v3 route step runs.
+        let percent: String = s.secret.bytes().map(|b| format!("%{b:02X}")).collect();
+        let markup: String = s.secret.bytes().map(|b| format!("&#x{b:02X};")).collect();
+        let utf16: Vec<u8> = s.secret.bytes().flat_map(|b| [b, 0]).collect();
+        for (key, query, body) in [
+            (
+                "percent-echo",
+                format!("param={percent}").into_bytes(),
+                None,
+            ),
+            (
+                "markup-echo",
+                Vec::new(),
+                Some(format!("param={markup}").into_bytes()),
+            ),
+            ("utf16-echo", Vec::new(), Some(utf16)),
+        ] {
+            let mut raw = s.raw();
+            raw.raw_query = query;
+            if let Some(body) = body {
+                raw.body = body;
+            }
+            let reply =
+                s.g.route_callback(
+                    s.caller(),
+                    RouteCallbackRequest {
+                        context: s.ctx(key),
+                        input: Some(raw),
+                    },
+                )
+                .await?;
+            let x = reply.execution.unwrap();
+            assert_eq!(x.error_code, "secret_leak", "{key}");
+            assert_eq!(x.category(), ExecutionCategory::NotSent, "{key}");
+        }
+        assert_eq!(s.kms.credential_reads.load(Ordering::SeqCst), 0);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and packaged components"]
 async fn callback_secret_quarantined_without_opening_credentials() -> Result<()> {
     schema(Role::Trade, |s| async move {
         for op in ["route", "verify"] {

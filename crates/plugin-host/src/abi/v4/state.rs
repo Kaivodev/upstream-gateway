@@ -1,3 +1,4 @@
+pub use super::scan::screen_views_match;
 use super::{Check, Config, Loaded, runtime, scan::Scanner, types};
 use crate::environment::{Cancellation, Environment};
 use plugin_package::{
@@ -275,7 +276,11 @@ impl State {
             || fields.values().any(|v| scanner.bytes(v.as_bytes()))
     }
     pub(crate) fn finish(mut self) {
-        if self.opened_plaintext || self.unretained_secret_result || self.logs.is_empty() {
+        if self.route
+            || self.opened_plaintext
+            || self.unretained_secret_result
+            || self.logs.is_empty()
+        {
             return;
         }
         for bytes in &self.compute_results {

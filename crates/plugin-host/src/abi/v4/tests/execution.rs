@@ -311,6 +311,23 @@ fn input_and_output_size_boundaries() {
 }
 
 #[test]
+fn route_logs_are_withheld_and_query_logs_are_released() {
+    let (host, loaded) = shared("payment");
+    let event = json!({"level":"info","message":"record","fields":{"attribute":"sample"}});
+    for (input, expected) in [(query(), vec![event]), (Input::Route(raw()), vec![])] {
+        let env = Arc::new(Services {
+            mode: "log-value:sample".into(),
+            ..Default::default()
+        });
+        let state = State::new(loaded, env.clone(), Default::default(), &[]);
+        let (state, result, _) = host.step_v4(loaded, state, &input, &[]);
+        result.unwrap();
+        state.finish();
+        assert_eq!(*env.logs.lock().unwrap(), expected);
+    }
+}
+
+#[test]
 fn logs_finish_once_and_suppress_private_streams() {
     let (h, l) = shared("payment");
     for (mode, private, n) in [

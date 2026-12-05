@@ -74,6 +74,32 @@ fn markup_decoded(bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     Some(out)
 }
 
+fn zero_stripped(bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    bytes.contains(&0).then(|| {
+        let mut stripped = Zeroizing::new(Vec::with_capacity(bytes.len()));
+        stripped.extend(bytes.iter().copied().filter(|&b| b != 0));
+        stripped
+    })
+}
+
+/// Match a callback field in its original bytes and each independently decoded view.
+pub fn screen_views_match(bytes: &[u8], mut matches: impl FnMut(&[u8]) -> bool) -> bool {
+    if matches(bytes) {
+        return true;
+    }
+    let mut percent_matches = |form| match percent_decoded(bytes, form) {
+        Cow::Borrowed(_) => false,
+        Cow::Owned(view) => {
+            let view = Zeroizing::new(view);
+            view.as_slice() != bytes && matches(&view)
+        }
+    };
+    percent_matches(false)
+        || (bytes.contains(&b'+') && percent_matches(true))
+        || markup_decoded(bytes).is_some_and(|view| matches(&view))
+        || zero_stripped(bytes).is_some_and(|view| matches(&view))
+}
+
 pub(super) fn encoded(bytes: &[u8], form: bool, lower: bool) -> Vec<u8> {
     let digits = if lower {
         b"0123456789abcdef"
@@ -205,11 +231,7 @@ impl Scanner {
             || escaped_match(bytes, matches)
             || decoded_owned(bytes).is_some_and(|d| raw(&d) || escaped_match(&d, raw))
             || markup_decoded(bytes).is_some_and(|d| raw(&d))
-            || (bytes.contains(&0) && {
-                let mut stripped = Zeroizing::new(Vec::with_capacity(bytes.len()));
-                stripped.extend(bytes.iter().copied().filter(|&b| b != 0));
-                raw(&stripped)
-            })
+            || zero_stripped(bytes).is_some_and(|d| raw(&d))
     }
     pub(super) fn value(&self, v: &Value) -> bool {
         match v {
@@ -254,5 +276,29 @@ impl OrderStateScan {
     }
     pub(super) fn echo_scanner(&self) -> &Scanner {
         &self.echo
+    }
+}
+
+#[test]
+fn screen_views_match_url_and_f1_vectors() {
+    let vectors: &[(&[u8], &[u8])] = &[
+        (b"%4a+%2B", b"%4a+%2B"),
+        (b"%4a+%2B", b"J++"),
+        (b"%4a+%2B", b"J +"),
+        (b"&amp;&lt;&gt;&quot;&apos;", b"&<>\"'"),
+        (b"&#X41;&#0065;&#x0041;&#x4a;&#x4A;", b"AAAJJ"),
+        (b"&#65;&#X41", b"A&#X41"),
+        (
+            b"&unknown;&#;&#x;&#-1;&#xD800;&#1114112;&amp&#x96ea;",
+            "&unknown;&#;&#x;&#-1;&#xD800;&#1114112;&amp雪".as_bytes(),
+        ),
+        (b"A\0B\0", b"AB"),
+        (b"\0\0\0A\0\0\0B", b"AB"),
+    ];
+    for &(field, expected) in vectors {
+        assert!(
+            crate::screen_views_match(field, |view| view == expected),
+            "{field:?}"
+        );
     }
 }
