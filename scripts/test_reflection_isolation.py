@@ -6,7 +6,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 for package, enabled in (("plugin-conformance", True), ("upstream-gateway", False)):
     tree = subprocess.check_output(
-        ["cargo", "tree", "--locked", "--offline", "-p", package, "-e", "features", "--format", "{p}|{f}"],
+        ["cargo", "tree", "--locked", "-p", package, "-e", "features", "--format", "{p}|{f}"],
         cwd=ROOT, text=True)
     features = re.findall(r"\bplugin-host v[^|\n]+\|([^\s]*)", tree)
     if not features or any(("reflection" in row.split(",")) != enabled for row in features):
